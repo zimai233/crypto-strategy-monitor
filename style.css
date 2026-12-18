@@ -955,16 +955,7 @@ body:has(#floating:not([hidden])) {
   display: grid;
   gap: 6px;
 }
-.meter {
-  height: 6px;
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--line);
-}
-.meter div {
-  height: 100%;
-  background: var(--green);
-}
+
 .toolLink {
   text-decoration: none;
   border-radius: 10px;
@@ -1677,7 +1668,6 @@ summary {
 }
 
 .route {display:grid; gap:8px; margin-block:12px; font-size:14px; line-height:1.5; overflow-wrap:anywhere}
-.route progress {width:100%;height:9px;accent-color:var(--green)}
 .route > b,.route > button {color:var(--green);text-align:left}
 .route > .row {flex-wrap:wrap}
 
@@ -1748,9 +1738,18 @@ summary {
 #focus .pnlLine {display:grid;gap:4px}
 #focus .pnlLine strong:empty {display:none}
 
-.stepMeter {display:grid;gap:5px;font-variant-numeric:tabular-nums}
-.stepMeter b {font-size:14px;color:var(--green)}
-.route .stepMeter progress {display:block;width:100%;height:10px;appearance:none;background:var(--line);border:0;border-radius:8px;overflow:hidden}
-.stepMeter progress::-webkit-progress-bar {background:var(--line)}
-.stepMeter progress::-webkit-progress-value {background:var(--green);border-radius:8px}
-.stepMeter progress::-moz-progress-bar {background:var(--green);border-radius:8px}
+
+.signalProgress {--accent:var(--green);--tip:#19b793;display:grid;gap:8px;min-width:0;font-variant-numeric:tabular-nums}
+.signalProgress.entryLevel {--accent:var(--blue);--tip:#8396fa}
+.signalProgress.totalTarget {--accent:var(--blue);--tip:#679ee9}
+.progressLabel {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.progressLabel b {color:var(--accent);font-size:13px;line-height:1.5;padding:2px 9px;border-radius:20px;background:color-mix(in srgb,var(--accent) 11%,transparent)}
+.signalProgress .progress {position:relative;--bs-progress-height:10px;--bs-progress-bg:color-mix(in srgb,var(--accent) 8%,var(--line));--bs-progress-border-radius:999px;--bs-progress-bar-bg:var(--accent)}
+.signalProgress .progress-bar {position:relative;border-radius:inherit;background-image:linear-gradient(100deg,var(--accent),var(--tip))}
+.nextTrigger .progress {--bs-progress-height:12px}
+.signalProgress .progress i {position:absolute;top:0;bottom:0;border-left:2px solid var(--card);box-shadow:1px 0 var(--dim)}
+.signalProgress.complete .progressLabel b {background:var(--accent);color:var(--card)}
+.signalProgress.complete .progress-bar {background-image:none}
+.nextLevel {padding:14px;gap:12px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(145deg,color-mix(in srgb,var(--green) 6%,var(--card)),var(--card))}
+.nextLevel > b {font-size:16px}
+.nextLevel > div:last-child:not(.signalProgress) {font-size:13px;color:var(--sub)}

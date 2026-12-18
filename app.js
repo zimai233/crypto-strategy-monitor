@@ -1304,6 +1304,6 @@ function entryDistance(q,m) {
   return '<div class="route">'+detail(t("距观察价","To watch level"),
     (delta > 0 ? t("需涨 ","Rise ") : delta < 0 ? t("需跌 ","Fall ") : "") +
     num(Math.abs(delta)) + " USDT · " + num(pctGap,2) + "%")+
-    '<progress max="100" value="'+proximity+'" aria-label="'+t("观察价接近度","Level proximity")+'"></progress>'+
+    progressWidget(t("观察价接近度","Level proximity"),proximity,"entryLevel")+
     '<small>'+t("相差 ≥1% 为空，触价满格。仍需收盘确认，入场时间未定。","Empty at ≥1% away, full at level. Close confirmation required. Entry time unknown.")+'</small></div>';
 }

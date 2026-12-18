@@ -226,7 +226,10 @@ test("entry distance and action priorities in both directions",()=>{
   const readFile = file=>fs.readFileSync(__dirname+"/"+file,"utf8");
   const app = readFile("app.js");
   vm.runInNewContext([readFile("risk.js"),readFile("trade.js"),app.slice(app.indexOf("function entryDistance"))].join("\n"),ui);
-  assert.match(ui.entryDistance({level:99.5},{price:100}),/需跌 0.5.*value="50"/);
+  const scale=ui.progressWidget("TP",65.56,"totalTarget",[60,85]);
+  assert.match(scale,/role="progressbar".*aria-valuenow="65.5".*width:65.5%.*left:60%.*left:85%/);
+  assert.doesNotMatch(ui.progressWidget("TP",null,"totalTarget"),/role="progressbar"/);
+  assert.match(ui.entryDistance({level:99.5},{price:100}),/需跌 0.5.*aria-valuenow="50"/);
   for(const d of [1,-1]){
     const o={dir:d===1?"LONG":"SHORT",entry:100,sl:100-d,first:100+d,tp2:100+4*d};
     const m={price:100,context:{ema:100+1.5*d,atr:1}};
@@ -237,23 +240,24 @@ test("entry distance and action priorities in both directions",()=>{
     assert.match(view("volatile"),/data-do="protect"/);
     assert.match(view(),/分批止盈.*还差 .*1 USDT.*50%/);
     m.price=100-d*.5;
-    assert.match(view(),/value="0"/);
+    assert.match(view(),/aria-valuenow="0"/);
     m.price=100+d*.75;
-    assert.match(view(),/value="75"/);
+    assert.match(view(),/aria-valuenow="75"/);
     m.price=100+d*.99999;
-    assert.match(view(),/value="99.9"/);
+    assert.match(view(),/aria-valuenow="99.9"/);
     m.price=o.first;
-    assert.match(view(),/已触价.*value="100"/);
+    assert.match(view(),/已触价.*aria-valuenow="100"/);
     assert.match(view("trail",true),/分批止盈价已触及/);
     assert.doesNotMatch(view("trail",true),/data-do="roll"/);
     m.price=100;
     o.hit={kind:"first"};
     assert.match(view(),/避免重复减仓/);
+    assert.match(view(),/已触价.*aria-valuenow="100"/);
     delete o.hit;
     delete o.first;
     m.price=100+d;
-    assert.match(view(),/核对目标成交.*value="25"/);
-    assert.match(view("target"),/value="100"/);
+    assert.match(view(),/核对目标成交.*aria-valuenow="25"/);
+    assert.match(view("target"),/aria-valuenow="100"/);
     assert.match(view("trail",true),/预览滚仓 20%/);
     assert.doesNotMatch(view("stop"),/预览滚仓|下一步/);
   }

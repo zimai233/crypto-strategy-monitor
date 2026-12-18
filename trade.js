@@ -628,6 +628,17 @@ function journalEntry(i) {
   $("#modal").firstElementChild.after(form);
 }
 
+function progressWidget(label, raw, kind, marks=[]) {
+  const live = Number.isFinite(raw);
+  const value = live ? Math.min(100,Math.max(0,Math.floor(raw*10)/10)) : 0;
+  const pins = marks.filter(n=>Number.isFinite(n)&&n>0&&n<100).map(n=>
+    '<i aria-hidden="true" style="left:'+n+'%"></i>').join("");
+  return '<div class="signalProgress '+kind+(value===100?" complete":"")+'">'+
+    '<div class="progressLabel"><small>'+label+'</small><b>'+(live?value+"%":"—")+'</b></div>'+
+    (live ? '<div class="progress" role="progressbar" aria-label="'+label+'" aria-valuenow="'+value+
+      '" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:'+value+
+      '%"></div>'+pins+'</div>' : '')+'</div>';
+}
 function stepMeter(o, price, level, reached) {
   const span = direction(o)*(level-o.entry);
   if (!(span>0) || !Number.isFinite(price)) return "";
@@ -635,8 +646,7 @@ function stepMeter(o, price, level, reached) {
   // Do not round an untriggered level up to 100%.
   const percent = reached ? 100 : Math.min(99.9, Math.floor(1000*Math.max(0,distance)/span)/10);
   const label = reached ? t("已触价 · 待核对","Touched · Verify fills") : t("从均价到触发价","Entry to trigger");
-  return '<div class="stepMeter"><div class="row"><small>'+label+'</small><b>'+percent+'%</b></div>'+
-    '<progress max="100" value="'+percent+'" aria-label="'+label+'"></progress></div>';
+  return progressWidget(label,percent,"nextTrigger");
 }
 function actionGuide(o,m,i,ok,state,plan) {
   if (!ok) return '<div class="strip">'+message(m)+'</div>';
