@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>合约小雷达 — BTC & ETH 实时跟单看板</title>
   <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/nouislider@15.8.1/dist/nouislider.min.css" />
+  <script src="https://unpkg.com/nouislider@15.8.1/dist/nouislider.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@400;500&display=swap" rel="stylesheet" />
@@ -584,6 +586,28 @@
       font-size: 14px;
       outline: none;
     }
+    /* noUiSlider Midnight Vault Theme */
+    .noUi-target {
+      background: var(--obsidian);
+      border: 1px solid var(--graphite);
+      border-radius: 9999px;
+      box-shadow: none;
+      height: 6px;
+    }
+    .noUi-connect { background: var(--copper); }
+    .noUi-horizontal .noUi-handle {
+      width: 16px;
+      height: 16px;
+      right: -8px;
+      top: -6px;
+      border-radius: 9999px;
+      background: var(--white);
+      border: 2px solid var(--copper);
+      box-shadow: none;
+      cursor: grab;
+    }
+    .noUi-handle:before, .noUi-handle:after { display: none; }
+
     .seg-group { display: flex; gap: 8px; }
     .seg-btn {
       flex: 1;
@@ -866,7 +890,7 @@
               <span><span data-i18n="levLabel">杠杆倍数</span> <strong id="levDisplay" style="color:var(--copper);margin-left:6px;font-size:13.5px;">20x</strong></span>
               <button type="button" class="inline-pill-btn" id="useRecLevBtn">按市价推荐: <strong id="recLevVal">--x</strong></button>
             </label>
-            <input type="range" id="calcLevSlider" min="1" max="100" step="1" value="20" style="width:100%;accent-color:var(--copper);cursor:pointer;margin:4px 0 8px;" />
+            <div id="calcLevSlider" style="margin:10px 6px 14px;"></div>
             <div class="seg-bar" style="width:100%;display:flex;">
               <button class="seg-pill" style="flex:1;padding:4px;" data-lev="5">5x</button>
               <button class="seg-pill" style="flex:1;padding:4px;" data-lev="10">10x</button>
@@ -2790,15 +2814,20 @@
       b.className = "seg-pill active-copper";
       runCalc();
     }));
-    function setCalcLeverage(val) {
-      const v = Math.max(1, Math.min(100, Math.round(+val || 15)));
+    const levSliderEl = document.getElementById("calcLevSlider");
+    if (levSliderEl && typeof noUiSlider !== "undefined") {
+      noUiSlider.create(levSliderEl, { start: [20], connect: [true, false], step: 1, range: { min: 1, max: 100 } });
+      levSliderEl.noUiSlider.on("slide", vals => setCalcLeverage(vals[0], true));
+    }
+
+    function setCalcLeverage(val, fromSlider = false) {
+      const v = Math.max(1, Math.min(100, Math.round(+val || 20)));
       document.getElementById("calcLev").value = v;
-      document.getElementById("calcLevSlider").value = v;
+      if (!fromSlider && levSliderEl && levSliderEl.noUiSlider) levSliderEl.noUiSlider.set(v);
       document.getElementById("levDisplay").textContent = `${v}x`;
       document.querySelectorAll("[data-lev]").forEach(x => x.className = +x.getAttribute("data-lev") === v ? "seg-pill active-copper" : "seg-pill");
       runCalc();
     }
-    document.getElementById("calcLevSlider").addEventListener("input", e => setCalcLeverage(e.target.value));
     document.querySelectorAll("[data-lev]").forEach(b => b.addEventListener("click", () => setCalcLeverage(b.getAttribute("data-lev"))));
     document.getElementById("useRecLevBtn").addEventListener("click", () => {
       setCalcLeverage(getRecommendedLev(document.getElementById("calcCoin").value));
