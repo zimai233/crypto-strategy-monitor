@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>VaultPulse — BTC & ETH 策略监控看板</title>
+  <title>VaultPulse — BTC & ETH 策略排行榜与实时监控</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -33,7 +33,6 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { background: var(--obsidian); color: var(--bone); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
     body { min-height: 100dvh; padding: 16px 16px 64px; }
-
     .page { max-width: 1216px; margin: 0 auto; }
 
     /* Top Nav */
@@ -63,7 +62,6 @@
     }
     .nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-    /* Pill Controls */
     .pill-btn {
       background: transparent;
       color: var(--bone);
@@ -106,13 +104,7 @@
     }
     .ghost-btn:hover { border-color: var(--white); }
 
-    .dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 9999px;
-      background: var(--amber);
-      display: inline-block;
-    }
+    .dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--amber); display: inline-block; }
     .dot.live { background: var(--sage); }
 
     /* Hero 15m Outlook Strip */
@@ -129,7 +121,7 @@
     }
     .outlook-headline {
       font-family: var(--serif);
-      font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2.2rem);
+      font-size: clamp(1.45rem, 1.1rem + 1.3vw, 2.1rem);
       font-weight: 400;
       letter-spacing: 0.01em;
       color: var(--white);
@@ -152,10 +144,10 @@
     }
     .metric-box .metric-lbl { font-size: 12px; color: var(--fog); margin-top: 2px; }
 
-    /* Dual Coin Section (BTC Left, ETH Right) */
+    /* Section Header */
     .section-head {
-      margin-top: 40px;
-      margin-bottom: 16px;
+      margin-top: 36px;
+      margin-bottom: 14px;
       display: flex;
       justify-content: space-between;
       align-items: flex-end;
@@ -164,12 +156,71 @@
     }
     .section-title {
       font-family: var(--serif);
-      font-size: clamp(1.4rem, 1.1rem + 1vw, 1.9rem);
+      font-size: clamp(1.35rem, 1.05rem + 0.9vw, 1.8rem);
       font-weight: 400;
       color: var(--white);
       margin-top: 4px;
     }
 
+    /* Strategy Leaderboard */
+    .leaderboard-card {
+      background: var(--onyx);
+      border: 1px solid var(--graphite);
+      border-radius: 10px;
+      padding: 18px 22px;
+      overflow-x: auto;
+    }
+    .lb-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 680px;
+    }
+    .lb-table th {
+      text-align: left;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--fog);
+      padding: 8px 10px 12px;
+      border-bottom: 1px solid var(--graphite);
+      white-space: nowrap;
+    }
+    .lb-table th.num, .lb-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .lb-row {
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .lb-row:hover { background: rgba(255, 255, 255, 0.03); }
+    .lb-row.selected { background: rgba(204, 145, 102, 0.08); }
+    .lb-row td {
+      padding: 12px 10px;
+      border-bottom: 1px solid var(--graphite);
+      font-size: 13.5px;
+      color: var(--bone);
+      vertical-align: middle;
+    }
+    .lb-row:last-child td { border-bottom: none; }
+    .strat-title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .rec-pill {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--copper);
+      border: 1px solid rgba(204, 145, 102, 0.55);
+      border-radius: 9999px;
+      padding: 2px 8px;
+      white-space: nowrap;
+    }
+    .sel-pill {
+      font-size: 11px;
+      font-weight: 600;
+      color: #000;
+      background: var(--white);
+      border-radius: 9999px;
+      padding: 2px 8px;
+      white-space: nowrap;
+    }
+    .lb-sub { font-size: 12px; color: var(--fog); margin-top: 2px; }
+
+    /* Dual Coin Grid (BTC Left, ETH Right) */
     .coin-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -183,18 +234,13 @@
       padding: 22px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 16px;
     }
-    .coin-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-    }
+    .coin-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
     .coin-name { font-size: 14px; font-weight: 600; color: var(--silver); letter-spacing: 0.02em; }
     .coin-price {
       font-family: var(--serif);
-      font-size: clamp(1.75rem, 1.3rem + 1.2vw, 2.4rem);
+      font-size: clamp(1.75rem, 1.3rem + 1.2vw, 2.35rem);
       font-weight: 400;
       color: var(--white);
       font-variant-numeric: tabular-nums;
@@ -211,7 +257,6 @@
     .chg-up { color: var(--sage); border-color: rgba(110, 194, 149, 0.4); }
     .chg-dn { color: var(--rose); border-color: rgba(217, 107, 120, 0.4); }
 
-    /* Chart Container */
     .chart-wrap {
       background: var(--obsidian);
       border: 1px solid var(--graphite);
@@ -238,22 +283,16 @@
       flex-wrap: wrap;
     }
 
-    /* Strategy Panels inside Coin Card */
     .strat-panel {
       background: var(--carbon);
-      border: 1px solid var(--graphite);
+      border: 1px solid var(--slate);
       border-radius: 10px;
-      padding: 14px 16px;
+      padding: 15px 16px;
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
-    .strat-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
+    .strat-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .strat-name { font-size: 15px; font-weight: 600; color: var(--white); }
     .strat-sub { font-size: 12px; color: var(--fog); margin-top: 2px; }
 
@@ -273,14 +312,13 @@
     .distance-bar {
       font-size: 13px;
       color: var(--bone);
-      padding: 8px 10px;
+      padding: 9px 11px;
       background: var(--obsidian);
       border: 1px solid var(--graphite);
       border-radius: 8px;
-      line-height: 1.45;
+      line-height: 1.5;
     }
 
-    /* Hairline Ledger Table */
     .ledger { width: 100%; }
     .ledger-row {
       display: flex;
@@ -295,7 +333,7 @@
     .ledger-k { color: var(--fog); }
     .ledger-v { color: var(--bone); font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
 
-    /* Calculator & Liquidation Grid */
+    /* Tools Grid */
     .tools-grid {
       margin-top: 24px;
       display: grid;
@@ -311,11 +349,7 @@
       flex-direction: column;
       gap: 14px;
     }
-    .form-row {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
-    }
+    .form-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
     .input-group label { display: block; font-size: 12px; color: var(--fog); margin-bottom: 6px; }
     .pill-input, .pill-select {
       width: 100%;
@@ -343,7 +377,6 @@
     .seg-btn.active-long { color: var(--sage); border-color: var(--sage); }
     .seg-btn.active-short { color: var(--rose); border-color: var(--rose); }
 
-    /* Prompt Box */
     .prompt-section {
       margin-top: 24px;
       background: var(--onyx);
@@ -372,34 +405,27 @@
       line-height: 1.55;
       resize: vertical;
     }
-    .footer-note {
-      margin-top: 28px;
-      text-align: center;
-      font-size: 12px;
-      color: var(--ash);
-    }
+    .footer-note { margin-top: 28px; text-align: center; font-size: 12px; color: var(--ash); }
 
-    /* Mobile Responsive */
     @media (max-width: 860px) {
       .outlook-strip { grid-template-columns: 1fr; }
       .outlook-metrics { border-left: none; border-top: 1px solid var(--graphite); padding-left: 0; padding-top: 14px; }
-      .coin-grid { grid-template-columns: 1fr; }
-      .tools-grid { grid-template-columns: 1fr; }
+      .coin-grid, .tools-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 480px) {
       body { padding: 12px 12px 48px; }
-      .coin-card, .panel-card, .outlook-strip, .prompt-section { padding: 16px; }
+      .coin-card, .panel-card, .outlook-strip, .prompt-section, .leaderboard-card { padding: 16px; }
       .form-row { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
   <div class="page">
-    <!-- Top Bar -->
+    <!-- Top Nav -->
     <header class="topbar">
       <div class="brand">
         <span class="brand-title">VaultPulse</span>
-        <span class="eyebrow" data-i18n="subtitle">BTC · ETH 双策略实时监控</span>
+        <span class="eyebrow" data-i18n="subtitle">BTC · ETH 策略排行榜与实时雷达</span>
       </div>
       <div class="nav-actions">
         <span class="pill-btn" id="wsStatusPill"><span class="dot" id="wsDot"></span><span id="wsText">连接行情流...</span></span>
@@ -409,12 +435,12 @@
       </div>
     </header>
 
-    <!-- 15m Overall Market Outlook -->
+    <!-- 15m Market Outlook -->
     <section class="outlook-strip">
       <div>
         <div class="eyebrow" data-i18n="outlookLabel">未来 15 分钟大盘动量研判</div>
         <div class="outlook-headline" id="outlookVerdict">正在计算实时动能...</div>
-        <p class="outlook-desc" id="outlookReason">基于 BTC & ETH 的 15m EMA20 斜率、RSI(14)、1H 共振及实时盘口买卖挂单比综合计算。</p>
+        <p class="outlook-desc" id="outlookReason">基于 BTC & ETH 的 15m EMA20 斜率、RSI(14) 及实时盘口买卖挂单比综合计算。</p>
       </div>
       <div class="outlook-metrics">
         <div class="metric-box">
@@ -436,11 +462,45 @@
       </div>
     </section>
 
-    <!-- Dual Coin Split: Left BTC, Right ETH -->
+    <!-- Strategy Leaderboard -->
     <div class="section-head">
       <div>
-        <div class="eyebrow" data-i18n="liveDesk">双币实时走势与进场雷达</div>
-        <h2 class="section-title" data-i18n="deskTitle">大饼 (BTC) 与 二饼 (ETH) 策略状态</h2>
+        <div class="eyebrow" data-i18n="lbEyebrow">实时历史回测 · 综合评分排序（点击任意策略切换大盘雷达）</div>
+        <h2 class="section-title" data-i18n="lbTitle">策略排行榜</h2>
+      </div>
+      <div class="nav-actions">
+        <button class="pill-btn active" id="lbCoinBTC">BTC 排行</button>
+        <button class="pill-btn" id="lbCoinETH">ETH 排行</button>
+        <button class="pill-btn" data-days="7">过去 7 天</button>
+        <button class="pill-btn active" data-days="30">过去 30 天</button>
+        <button class="pill-btn" data-days="60">过去 60 天</button>
+      </div>
+    </div>
+
+    <section class="leaderboard-card">
+      <table class="lb-table">
+        <thead>
+          <tr>
+            <th data-i18n="thRank">#</th>
+            <th data-i18n="thName">策略名称（点击选中到下方大盘）</th>
+            <th class="num" data-i18n="thTrades">笔数</th>
+            <th class="num" data-i18n="thWin">胜率</th>
+            <th class="num" data-i18n="thNet">净收益</th>
+            <th class="num" data-i18n="thDD">最大回撤</th>
+            <th class="num" data-i18n="thScore">综合评分</th>
+          </tr>
+        </thead>
+        <tbody id="lbBody">
+          <tr><td colspan="7" style="color:var(--fog); padding:16px 10px;">正在拉取历史 K 线并回测 6 套策略...</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- Dual Coin Section (Left BTC, Right ETH) -->
+    <div class="section-head">
+      <div>
+        <div class="eyebrow" id="activeStratEyebrow">当前选中策略：--</div>
+        <h2 class="section-title" data-i18n="deskTitle">大饼 (BTC) 与 二饼 (ETH) 实时走势与入场时机</h2>
       </div>
       <div class="nav-actions">
         <button class="pill-btn active" id="tf15mBtn">15m 走势</button>
@@ -450,7 +510,7 @@
 
     <section class="coin-grid">
       <!-- BTC Left -->
-      <article class="coin-card" id="card-BTCUSDT">
+      <article class="coin-card">
         <div class="coin-top">
           <div>
             <div class="coin-name">BTCUSDT · <span data-i18n="btcName">大饼</span></div>
@@ -461,7 +521,7 @@
 
         <div class="chart-wrap">
           <div class="chart-meta">
-            <span id="chartTitle-BTCUSDT">15m 实时走势 · 虚线为支撑/压力位</span>
+            <span id="chartTitle-BTCUSDT">15m 走势 · 横虚线为支撑/压力位</span>
             <span id="srSummary-BTCUSDT">支撑 -- / 压力 --</span>
           </div>
           <svg class="chart-svg" id="svg-BTCUSDT" viewBox="0 0 480 185" preserveAspectRatio="none"></svg>
@@ -469,39 +529,25 @@
             <span><span style="color:#fff0cc">━━</span> 价格线</span>
             <span><span style="color:#d96b78">╌╌</span> 压力位</span>
             <span><span style="color:#6ec295">╌╌</span> 支撑位</span>
-            <span><span style="color:#cc9166">··</span> EMA20</span>
+            <span><span style="color:#cc9166">··</span> 策略均线</span>
           </div>
         </div>
 
-        <!-- Short-Term Strategy -->
         <div class="strat-panel">
           <div class="strat-head">
             <div>
-              <div class="strat-name" data-i18n="shortTitle">⚡ 短线策略（快进快出）</div>
-              <div class="strat-sub" data-i18n="shortRule">1H 三线同向 (20/50/200) + 15m 回踩 EMA20</div>
+              <div class="strat-name" id="selName-BTCUSDT">--</div>
+              <div class="strat-sub" id="selRule-BTCUSDT">--</div>
             </div>
-            <span class="status-badge status-wait" id="shortBadge-BTCUSDT">--</span>
+            <span class="status-badge status-wait" id="selBadge-BTCUSDT">--</span>
           </div>
-          <div class="distance-bar" id="shortDist-BTCUSDT">计算中...</div>
-          <div class="ledger" id="shortLedger-BTCUSDT"></div>
-        </div>
-
-        <!-- Mid/Long-Term Strategy -->
-        <div class="strat-panel">
-          <div class="strat-head">
-            <div>
-              <div class="strat-name" data-i18n="midTitle">🌊 中长线策略（日内波段）</div>
-              <div class="strat-sub" data-i18n="midRule">4H EMA20 定向 + 1H 回踩 EMA20 + RSI 过滤</div>
-            </div>
-            <span class="status-badge status-wait" id="midBadge-BTCUSDT">--</span>
-          </div>
-          <div class="distance-bar" id="midDist-BTCUSDT">计算中...</div>
-          <div class="ledger" id="midLedger-BTCUSDT"></div>
+          <div class="distance-bar" id="selDist-BTCUSDT">计算中...</div>
+          <div class="ledger" id="selLedger-BTCUSDT"></div>
         </div>
       </article>
 
       <!-- ETH Right -->
-      <article class="coin-card" id="card-ETHUSDT">
+      <article class="coin-card">
         <div class="coin-top">
           <div>
             <div class="coin-name">ETHUSDT · <span data-i18n="ethName">二饼</span></div>
@@ -512,7 +558,7 @@
 
         <div class="chart-wrap">
           <div class="chart-meta">
-            <span id="chartTitle-ETHUSDT">15m 实时走势 · 虚线为支撑/压力位</span>
+            <span id="chartTitle-ETHUSDT">15m 走势 · 横虚线为支撑/压力位</span>
             <span id="srSummary-ETHUSDT">支撑 -- / 压力 --</span>
           </div>
           <svg class="chart-svg" id="svg-ETHUSDT" viewBox="0 0 480 185" preserveAspectRatio="none"></svg>
@@ -520,47 +566,31 @@
             <span><span style="color:#fff0cc">━━</span> 价格线</span>
             <span><span style="color:#d96b78">╌╌</span> 压力位</span>
             <span><span style="color:#6ec295">╌╌</span> 支撑位</span>
-            <span><span style="color:#cc9166">··</span> EMA20</span>
+            <span><span style="color:#cc9166">··</span> 策略均线</span>
           </div>
         </div>
 
-        <!-- Short-Term Strategy -->
         <div class="strat-panel">
           <div class="strat-head">
             <div>
-              <div class="strat-name" data-i18n="shortTitle">⚡ 短线策略（快进快出）</div>
-              <div class="strat-sub" data-i18n="shortRule">1H 三线同向 (20/50/200) + 15m 回踩 EMA20</div>
+              <div class="strat-name" id="selName-ETHUSDT">--</div>
+              <div class="strat-sub" id="selRule-ETHUSDT">--</div>
             </div>
-            <span class="status-badge status-wait" id="shortBadge-ETHUSDT">--</span>
+            <span class="status-badge status-wait" id="selBadge-ETHUSDT">--</span>
           </div>
-          <div class="distance-bar" id="shortDist-ETHUSDT">计算中...</div>
-          <div class="ledger" id="shortLedger-ETHUSDT"></div>
-        </div>
-
-        <!-- Mid/Long-Term Strategy -->
-        <div class="strat-panel">
-          <div class="strat-head">
-            <div>
-              <div class="strat-name" data-i18n="midTitle">🌊 中长线策略（日内波段）</div>
-              <div class="strat-sub" data-i18n="midRule">4H EMA20 定向 + 1H 回踩 EMA20 + RSI 过滤</div>
-            </div>
-            <span class="status-badge status-wait" id="midBadge-ETHUSDT">--</span>
-          </div>
-          <div class="distance-bar" id="midDist-ETHUSDT">计算中...</div>
-          <div class="ledger" id="midLedger-ETHUSDT"></div>
+          <div class="distance-bar" id="selDist-ETHUSDT">计算中...</div>
+          <div class="ledger" id="selLedger-ETHUSDT"></div>
         </div>
       </article>
     </section>
 
-    <!-- Tools Section: Calculator + Liquidation/Liquidity Map -->
+    <!-- Tools Section -->
     <section class="tools-grid">
-      <!-- Position TP/SL Calculator -->
       <div class="panel-card">
         <div>
           <div class="eyebrow" data-i18n="calcEyebrow">智能风控计算器</div>
           <h3 class="section-title" style="font-size:22px" data-i18n="calcTitle">输入开仓价 & 方向，自动算止盈止损</h3>
         </div>
-
         <div class="form-row">
           <div class="input-group">
             <label data-i18n="coinLabel">选择币种</label>
@@ -577,11 +607,10 @@
             </div>
           </div>
         </div>
-
         <div class="form-row">
           <div class="input-group">
             <label data-i18n="entryLabel">你的开仓价</label>
-            <input type="number" step="any" id="calcEntry" class="pill-input" placeholder="输入价格或点右侧填入" />
+            <input type="number" step="any" id="calcEntry" class="pill-input" placeholder="输入价格" />
           </div>
           <div class="input-group">
             <label data-i18n="tfModeLabel">按哪个周期算止损幅度</label>
@@ -591,18 +620,13 @@
             </select>
           </div>
         </div>
-
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="ghost-btn" id="fillLiveBtn" data-i18n="fillLive">填入当前现价</button>
           <button class="primary-btn" id="calcRunBtn" data-i18n="calcBtn">立即计算点位</button>
         </div>
-
-        <div class="ledger" id="calcOutput">
-          <div class="ledger-row"><span class="ledger-k">提示</span><span class="ledger-v">输入开仓价后自动根据最新波动率(ATR)与支撑阻力计算</span></div>
-        </div>
+        <div class="ledger" id="calcOutput"></div>
       </div>
 
-      <!-- Orderbook Liquidity & Liquidation Hotspots -->
       <div class="panel-card">
         <div>
           <div class="eyebrow" data-i18n="liqEyebrow">盘口挂单墙 & 密集清算参考区</div>
@@ -615,12 +639,12 @@
       </div>
     </section>
 
-    <!-- Copyable Prompt for Any AI -->
+    <!-- Copyable Prompt -->
     <section class="prompt-section">
       <div class="prompt-top">
         <div>
           <div class="eyebrow" data-i18n="promptEyebrow">随时问任何 AI 的万能提示词</div>
-          <h3 class="section-title" style="font-size:20px" data-i18n="promptTitle">已自动填入最新实时数据，复制发给任意 AI 即可</h3>
+          <h3 class="section-title" style="font-size:20px" data-i18n="promptTitle">已自动填入当前选中策略与最新实时数据</h3>
         </div>
         <button class="primary-btn" id="copyPromptBtn" data-i18n="copyBtn">一键复制提示词</button>
       </div>
@@ -628,7 +652,7 @@
     </section>
 
     <footer class="footer-note" data-i18n="footer">
-      数据源：Binance 公开行情 WebSocket + REST（免 Key 零交易权限） · 本看板仅作客观数据参考，不构成投资建议，请严格逐仓并设好止损。
+      数据源：Binance 公开行情 WebSocket + REST（免 Key 零交易权限） · 回测已扣除 0.1% 手续费 · 仅作客观数据参考，不构成投资建议。
     </footer>
   </div>
 
@@ -640,6 +664,9 @@
     let chartTf = "15m";
     let soundOn = false;
     let calcDir = "LONG";
+    let lbCoin = "BTCUSDT";
+    let lbDays = 30;
+    let selectedStratId = "mid_rsi";
     let ws = null;
     let lastAlertKey = "";
 
@@ -650,7 +677,7 @@
 
     const I18N = {
       zh: {
-        subtitle: "BTC · ETH 双策略实时监控",
+        subtitle: "BTC · ETH 策略排行榜与实时雷达",
         refresh: "刷新",
         soundOff: "声音提醒: 关",
         soundOn: "声音提醒: 开",
@@ -659,14 +686,18 @@
         timer15m: "本根 15m 收线倒计时",
         timer1h: "本根 1H 收线倒计时",
         timer4h: "本根 4H 收线倒计时",
-        liveDesk: "双币实时走势与进场雷达",
-        deskTitle: "大饼 (BTC) 与 二饼 (ETH) 策略状态",
+        lbEyebrow: "实时历史回测 · 综合评分排序（点击任意策略切换大盘雷达）",
+        lbTitle: "策略排行榜",
+        thRank: "#",
+        thName: "策略名称（点击选中到下方大盘）",
+        thTrades: "笔数",
+        thWin: "胜率",
+        thNet: "净收益",
+        thDD: "最大回撤",
+        thScore: "综合评分",
+        deskTitle: "大饼 (BTC) 与 二饼 (ETH) 实时走势与入场时机",
         btcName: "大饼",
         ethName: "二饼",
-        shortTitle: "⚡ 短线策略（快进快出）",
-        shortRule: "1H 三线同向 (20/50/200) + 15m 回踩 EMA20",
-        midTitle: "🌊 中长线策略（日内波段）",
-        midRule: "4H EMA20 定向 + 1H 回踩 EMA20 + RSI 过滤",
         calcEyebrow: "智能风控计算器",
         calcTitle: "输入开仓价 & 方向，自动算止盈止损",
         coinLabel: "选择币种",
@@ -681,12 +712,12 @@
         liqTitle: "当前大资金阻挡与流动性热点",
         liqDesc: "结合实时深度挂单墙（大单堆积）与近期高低点密集区，标出最容易发生插针扫损或受阻反转的价格带。",
         promptEyebrow: "随时问任何 AI 的万能提示词",
-        promptTitle: "已自动填入最新实时数据，复制发给任意 AI 即可",
+        promptTitle: "已自动填入当前选中策略与最新实时数据",
         copyBtn: "一键复制提示词",
-        footer: "数据源：Binance 公开行情 WebSocket + REST（免 Key 零交易权限） · 本看板仅作客观数据参考，不构成投资建议，请严格逐仓并设好止损。"
+        footer: "数据源：Binance 公开行情 WebSocket + REST（免 Key 零交易权限） · 回测已扣除 0.1% 手续费 · 仅作客观数据参考，不构成投资建议。"
       },
       en: {
-        subtitle: "BTC · ETH Live Dual-Strategy Monitor",
+        subtitle: "BTC · ETH Strategy Leaderboard & Live Radar",
         refresh: "Refresh",
         soundOff: "Alert Sound: OFF",
         soundOn: "Alert Sound: ON",
@@ -695,14 +726,18 @@
         timer15m: "15m Candle Close In",
         timer1h: "1H Candle Close In",
         timer4h: "4H Candle Close In",
-        liveDesk: "Live Charts & Entry Radar",
-        deskTitle: "BTC & ETH Strategy Status",
+        lbEyebrow: "Live Backtest · Ranked by Composite Score (Click any row to apply)",
+        lbTitle: "Strategy Leaderboard",
+        thRank: "#",
+        thName: "Strategy (Click to Apply to Live Desk)",
+        thTrades: "Trades",
+        thWin: "Win Rate",
+        thNet: "Net Return",
+        thDD: "Max DD",
+        thScore: "Score",
+        deskTitle: "BTC & ETH Live Charts & Entry Timing",
         btcName: "Bitcoin",
         ethName: "Ethereum",
-        shortTitle: "⚡ Short-Term (Scalp/Intraday)",
-        shortRule: "1H Aligned (20/50/200) + 15m Pullback EMA20",
-        midTitle: "🌊 Mid-Term (Swing)",
-        midRule: "4H EMA20 Trend + 1H Pullback EMA20 + RSI Filter",
         calcEyebrow: "Risk & TP/SL Calculator",
         calcTitle: "Enter Entry Price & Side for Live TP/SL",
         coinLabel: "Asset",
@@ -715,16 +750,16 @@
         calcBtn: "Calculate Levels",
         liqEyebrow: "Order Book Walls & Liquidity Zones",
         liqTitle: "Live Liquidity & Sweep Hotspots",
-        liqDesc: "Combines live resting order-book walls with recent swing highs/lows to highlight likely sweep or reversal zones.",
+        liqDesc: "Combines resting order-book walls with recent swing highs/lows to highlight likely sweep or reversal zones.",
         promptEyebrow: "Universal AI Prompt",
-        promptTitle: "Pre-filled with live market data — copy to any AI",
+        promptTitle: "Pre-filled with selected strategy & live data",
         copyBtn: "Copy Prompt",
-        footer: "Feed: Binance Public WebSocket + REST (No API Key, Read-Only) · Educational & data reference only, not financial advice."
+        footer: "Feed: Binance Public WebSocket + REST (No API Key, Read-Only) · 0.1% fee included · Data reference only, not financial advice."
       }
     };
 
     function fmt(n, sym = "BTCUSDT") {
-      if (!n && n !== 0) return "--";
+      if (n === null || n === undefined || isNaN(n)) return "--";
       return sym.startsWith("BTC") ? Number(n).toFixed(1) : Number(n).toFixed(2);
     }
 
@@ -732,6 +767,17 @@
       const k = 2 / (p + 1);
       const res = [closes[0]];
       for (let i = 1; i < closes.length; i++) res.push(closes[i] * k + res[i - 1] * (1 - k));
+      return res;
+    }
+
+    function calcMA(closes, p) {
+      const res = new Array(closes.length).fill(null);
+      let sum = 0;
+      for (let i = 0; i < closes.length; i++) {
+        sum += closes[i];
+        if (i >= p) sum -= closes[i - p];
+        if (i >= p - 1) res[i] = sum / p;
+      }
       return res;
     }
 
@@ -763,61 +809,388 @@
       return a;
     }
 
-    function beep() {
-      if (!soundOn) return;
-      try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.value = 660;
-        gain.gain.setValueAtTime(0.08, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.35);
-      } catch (e) {}
-    }
-
     function parseK(raw) {
       return raw.map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] }));
     }
 
+    async function fetchKlinesMulti(sym, interval, totalBars) {
+      let all = [];
+      let endTime = null;
+      while (all.length < totalBars) {
+        let url = `${REST_BASE}/klines?symbol=${sym}&interval=${interval}&limit=1000`;
+        if (endTime) url += `&endTime=${endTime}`;
+        const batch = await fetch(url).then(r => r.json());
+        if (!batch.length) break;
+        all = batch.concat(all);
+        endTime = batch[0][0] - 1;
+        if (batch.length < 1000) break;
+      }
+      return parseK(all.slice(-totalBars));
+    }
+
     async function loadSymbolData(sym) {
       const [k15, k1, k4, t24, depth] = await Promise.all([
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=15m&limit=260`).then(r => r.json()),
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=1h&limit=260`).then(r => r.json()),
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=4h&limit=260`).then(r => r.json()),
+        fetchKlinesMulti(sym, "15m", 1000),   // ~10.4 days of 15m
+        fetchKlinesMulti(sym, "1h", 1700),    // ~70 days of 1h
+        fetchKlinesMulti(sym, "4h", 600),     // ~100 days of 4h
         fetch(`${REST_BASE}/ticker/24hr?symbol=${sym}`).then(r => r.json()),
         fetch(`${REST_BASE}/depth?symbol=${sym}&limit=100`).then(r => r.json()),
       ]);
-      state[sym].k15 = parseK(k15);
-      state[sym].k1 = parseK(k1);
-      state[sym].k4 = parseK(k4);
+      state[sym].k15 = k15;
+      state[sym].k1 = k1;
+      state[sym].k4 = k4;
       state[sym].price = +t24.lastPrice;
       state[sym].chg = +t24.priceChangePercent;
       state[sym].depth = depth;
     }
 
+    // ================= 6 Strategies Definition =================
+    const STRATEGIES = [
+      {
+        id: "short_aligned",
+        nameZh: "⚡ 短线：1H三线同向 + 15m回踩EMA20",
+        nameEn: "⚡ Short: 1H Aligned + 15m EMA20",
+        ruleZh: "1H EMA(20/50/200)同向排列 + 15m回踩EMA20收顺向K线",
+        ruleEn: "1H EMA(20/50/200) aligned + 15m pullback to EMA20",
+        tf: "15m",
+        exitMode: "split",
+        evalLive(s, sym) { return evalShortTerm(s, sym); }
+      },
+      {
+        id: "mid_rsi",
+        nameZh: "🌊 中长线：4H EMA20 + 1H回踩 + RSI过滤",
+        nameEn: "🌊 Mid: 4H EMA20 + 1H Pullback + RSI",
+        ruleZh: "4H EMA20定方向 + 1H回踩EMA20 + 1H RSI(多35~58/空42~65)",
+        ruleEn: "4H EMA20 trend + 1H EMA20 pullback + healthy RSI",
+        tf: "1h",
+        exitMode: "split",
+        evalLive(s, sym) { return evalMidBase(s, sym, true, "ema20", "split"); }
+      },
+      {
+        id: "mid_fixed15",
+        nameZh: "⚡ 中长线懒人版：4H EMA20 + 1H回踩(1.5:1全平)",
+        nameEn: "⚡ Mid Fixed 1.5R: 4H EMA20 + 1H Pullback",
+        ruleZh: "4H EMA20定方向 + 1H回踩EMA20，固定1.5倍止盈一次性全平",
+        ruleEn: "4H EMA20 trend + 1H EMA20 pullback, fixed 1.5R target",
+        tf: "1h",
+        exitMode: "fixed1.5",
+        evalLive(s, sym) { return evalMidBase(s, sym, false, "ema20", "fixed1.5"); }
+      },
+      {
+        id: "mid_aligned",
+        nameZh: "🛡️ 强趋势：4H三线同向(20/50/200) + 1H回踩",
+        nameEn: "🛡️ Strong Trend: 4H Aligned + 1H EMA20",
+        ruleZh: "4H EMA(20/50/200)三线同向排列才出手 + 1H回踩EMA20",
+        ruleEn: "4H EMA(20/50/200) aligned + 1H EMA20 pullback",
+        tf: "1h",
+        exitMode: "split",
+        evalLive(s, sym) { return evalMidAligned(s, sym); }
+      },
+      {
+        id: "mid_ema50",
+        nameZh: "🎯 深回踩：4H EMA20 + 1H深踩EMA50",
+        nameEn: "🎯 Deep Pullback: 4H EMA20 + 1H EMA50",
+        ruleZh: "4H EMA20定方向 + 等1H回踩到更深的EMA50附近收确认K线",
+        ruleEn: "4H EMA20 trend + deeper 1H pullback to EMA50",
+        tf: "1h",
+        exitMode: "split",
+        evalLive(s, sym) { return evalMidBase(s, sym, false, "ema50", "split"); }
+      },
+      {
+        id: "mid_boll",
+        nameZh: "📊 均线中轨：4H MA25 + 1H布林中轨(MA20)",
+        nameEn: "📊 Boll Mid: 4H MA25 + 1H BOLL MB",
+        ruleZh: "4H MA25定方向 + 1H回踩布林带中轨(MA20)收确认K线",
+        ruleEn: "4H MA25 trend + 1H Bollinger Mid-Band pullback",
+        tf: "1h",
+        exitMode: "split",
+        evalLive(s, sym) { return evalMidBoll(s, sym); }
+      }
+    ];
+
+    function latestClosedIdx(parentBars, childCloseTime, parentMs) {
+      let best = -1;
+      for (let j = 0; j < parentBars.length; j++) {
+        if (parentBars[j].t + parentMs <= childCloseTime) best = j;
+        else break;
+      }
+      return best;
+    }
+
+    function runBacktest(strat, sym, days) {
+      const s = state[sym];
+      if (!s.k1.length || !s.k4.length || !s.k15.length) return { trades: 0, winRate: 0, netR: 0, maxDD: 0, score: -999 };
+
+      const c1 = s.k1.map(b => b.c), c4 = s.k4.map(b => b.c), c15 = s.k15.map(b => b.c);
+      const e1_20 = calcEMA(c1, 20), e1_50 = calcEMA(c1, 50), e1_200 = calcEMA(c1, 200);
+      const m1_20 = calcMA(c1, 20), r1 = calcRSI(c1, 14);
+      const e4_20 = calcEMA(c4, 20), e4_50 = calcEMA(c4, 50), e4_200 = calcEMA(c4, 200), m4_25 = calcMA(c4, 25);
+      const e15_20 = calcEMA(c15, 20);
+
+      const bars = strat.tf === "15m" ? s.k15 : s.k1;
+      const barMs = strat.tf === "15m" ? 900000 : 3600000;
+      const parentBars = strat.tf === "15m" ? s.k1 : s.k4;
+      const parentMs = strat.tf === "15m" ? 3600000 : 14400000;
+      const lookbackBars = Math.min(bars.length - 30, days * (strat.tf === "15m" ? 96 : 24));
+      let i = Math.max(25, bars.length - lookbackBars);
+
+      const res = [];
+      while (i < bars.length - 2) {
+        const jp = latestClosedIdx(parentBars, bars[i].t + barMs, parentMs);
+        if (jp < 1) { i++; continue; }
+
+        let trend = null;
+        const b = bars[i], bp = bars[i - 1];
+
+        if (strat.id === "short_aligned") {
+          if (parentBars[jp].c > e1_20[jp] && e1_20[jp] > e1_50[jp] && e1_50[jp] > e1_200[jp]) {
+            if ((b.l <= e15_20[i]*1.002 || bp.l <= e15_20[i-1]*1.002) && b.c > b.o && b.c > e15_20[i]) trend = "LONG";
+          } else if (parentBars[jp].c < e1_20[jp] && e1_20[jp] < e1_50[jp] && e1_50[jp] < e1_200[jp]) {
+            if ((b.h >= e15_20[i]*0.998 || bp.h >= e15_20[i-1]*0.998) && b.c < b.o && b.c < e15_20[i]) trend = "SHORT";
+          }
+        } else if (strat.id === "mid_rsi" || strat.id === "mid_fixed15") {
+          if (parentBars[jp].c > e4_20[jp] && e4_20[jp] > e4_20[jp-1]) {
+            const okR = strat.id === "mid_rsi" ? (r1[i] >= 35 && r1[i] <= 58) : true;
+            if (okR && (b.l <= e1_20[i]*1.003 || bp.l <= e1_20[i-1]*1.003) && b.c > b.o && b.c > e1_20[i]) trend = "LONG";
+          } else if (parentBars[jp].c < e4_20[jp] && e4_20[jp] < e4_20[jp-1]) {
+            const okR = strat.id === "mid_rsi" ? (r1[i] >= 42 && r1[i] <= 65) : true;
+            if (okR && (b.h >= e1_20[i]*0.997 || bp.h >= e1_20[i-1]*0.997) && b.c < b.o && b.c < e1_20[i]) trend = "SHORT";
+          }
+        } else if (strat.id === "mid_aligned") {
+          if (parentBars[jp].c > e4_20[jp] && e4_20[jp] > e4_50[jp] && e4_50[jp] > e4_200[jp]) {
+            if ((b.l <= e1_20[i]*1.003 || bp.l <= e1_20[i-1]*1.003) && b.c > b.o && b.c > e1_20[i]) trend = "LONG";
+          } else if (parentBars[jp].c < e4_20[jp] && e4_20[jp] < e4_50[jp] && e4_50[jp] < e4_200[jp]) {
+            if ((b.h >= e1_20[i]*0.997 || bp.h >= e1_20[i-1]*0.997) && b.c < b.o && b.c < e1_20[i]) trend = "SHORT";
+          }
+        } else if (strat.id === "mid_ema50") {
+          if (parentBars[jp].c > e4_20[jp] && e4_20[jp] > e4_20[jp-1]) {
+            if ((b.l <= e1_50[i]*1.003 || bp.l <= e1_50[i-1]*1.003) && b.c > b.o && b.c > e1_50[i]) trend = "LONG";
+          } else if (parentBars[jp].c < e4_20[jp] && e4_20[jp] < e4_20[jp-1]) {
+            if ((b.h >= e1_50[i]*0.997 || bp.h >= e1_50[i-1]*0.997) && b.c < b.o && b.c < e1_50[i]) trend = "SHORT";
+          }
+        } else if (strat.id === "mid_boll") {
+          if (m4_25[jp] && m4_25[jp-1] && m1_20[i] && m1_20[i-1]) {
+            if (parentBars[jp].c > m4_25[jp] && m4_25[jp] > m4_25[jp-1]) {
+              if ((b.l <= m1_20[i]*1.002 || bp.l <= m1_20[i-1]*1.002) && b.c > b.o && b.c > m1_20[i]) trend = "LONG";
+            } else if (parentBars[jp].c < m4_25[jp] && m4_25[jp] < m4_25[jp-1]) {
+              if ((b.h >= m1_20[i]*0.998 || bp.h >= m1_20[i-1]*0.998) && b.c < b.o && b.c < m1_20[i]) trend = "SHORT";
+            }
+          }
+        }
+
+        if (!trend) { i++; continue; }
+
+        const entry = b.c;
+        const sl = trend === "LONG"
+          ? Math.min(bars[i].l, bars[i-1].l, bars[Math.max(0, i-2)].l) * 0.998
+          : Math.max(bars[i].h, bars[i-1].h, bars[Math.max(0, i-2)].h) * 1.002;
+        const risk = Math.abs(entry - sl);
+        const riskPct = risk / entry;
+        if (riskPct < 0.004 || riskPct > 0.04) { i++; continue; }
+
+        const tp1 = trend === "LONG" ? entry + risk : entry - risk;
+        const tp15 = trend === "LONG" ? entry + 1.5 * risk : entry - 1.5 * risk;
+        const tp2 = trend === "LONG" ? entry + 2 * risk : entry - 2 * risk;
+        let half = false, curSL = sl, pnlR = 0, exitIdx = i;
+
+        for (let m = i + 1; m < bars.length; m++) {
+          exitIdx = m;
+          const bar = bars[m];
+          if (strat.exitMode === "fixed1.5") {
+            if (trend === "LONG") {
+              if (bar.l <= curSL) { pnlR = -1.0; break; }
+              if (bar.h >= tp15) { pnlR = 1.5; break; }
+            } else {
+              if (bar.h >= curSL) { pnlR = -1.0; break; }
+              if (bar.l <= tp15) { pnlR = 1.5; break; }
+            }
+          } else {
+            if (trend === "LONG") {
+              if (bar.l <= curSL) { pnlR = half ? 0.5 : -1.0; break; }
+              if (!half && bar.h >= tp1) { half = true; curSL = entry; }
+              if (half && bar.h >= tp2) { pnlR = 1.5; break; }
+            } else {
+              if (bar.h >= curSL) { pnlR = half ? 0.5 : -1.0; break; }
+              if (!half && bar.l <= tp1) { half = true; curSL = entry; }
+              if (half && bar.l <= tp2) { pnlR = 1.5; break; }
+            }
+          }
+        }
+        const netR = pnlR - (0.001 / riskPct);
+        res.push(netR);
+        i = exitIdx + 1;
+      }
+
+      if (!res.length) return { trades: 0, winRate: 0, netR: 0, maxDD: 0, score: -999 };
+      const wins = res.filter(x => x > 0).length;
+      const winRate = (wins / res.length) * 100;
+      const netR = res.reduce((a, b) => a + b, 0);
+      let eq = 0, peak = 0, maxDD = 0;
+      for (const r of res) {
+        eq += r;
+        if (eq > peak) peak = eq;
+        if (peak - eq > maxDD) maxDD = peak - eq;
+      }
+      const score = netR * (winRate / 100) - maxDD * 0.25;
+      return { trades: res.length, winRate, netR, maxDD, score };
+    }
+
+    function renderLeaderboard() {
+      const rows = STRATEGIES.map(st => ({
+        strat: st,
+        stats: runBacktest(st, lbCoin, lbDays)
+      })).sort((a, b) => b.stats.score - a.stats.score);
+
+      const tbody = document.getElementById("lbBody");
+      tbody.innerHTML = rows.map((item, idx) => {
+        const st = item.strat;
+        const r = item.stats;
+        const isSel = st.id === selectedStratId;
+        const isRec = idx < 2 && r.netR > 0 && r.winRate >= 52;
+        const name = lang === "zh" ? st.nameZh : st.nameEn;
+        const rule = lang === "zh" ? st.ruleZh : st.ruleEn;
+        const note15m = st.tf === "15m" && lbDays > 10 ? (lang === "zh" ? " (近10天15m)" : " (10d 15m)") : "";
+        return `
+          <tr class="lb-row ${isSel ? "selected" : ""}" data-id="${st.id}">
+            <td>${idx + 1}</td>
+            <td>
+              <div class="strat-title-cell">
+                <strong>${name}</strong>
+                ${isRec ? `<span class="rec-pill">★ ${lang === "zh" ? "推荐" : "Top Pick"}</span>` : ""}
+                ${isSel ? `<span class="sel-pill">${lang === "zh" ? "当前生效" : "Active"}</span>` : ""}
+              </div>
+              <div class="lb-sub">${rule}${note15m}</div>
+            </td>
+            <td class="num">${r.trades}</td>
+            <td class="num" style="color:${r.winRate >= 55 ? "var(--sage)" : "var(--bone)"}">${r.winRate.toFixed(1)}%</td>
+            <td class="num" style="color:${r.netR >= 0 ? "var(--sage)" : "var(--rose)"}">${r.netR >= 0 ? "+" : ""}${r.netR.toFixed(2)}R</td>
+            <td class="num" style="color:var(--fog)">-${r.maxDD.toFixed(2)}R</td>
+            <td class="num" style="color:var(--copper); font-weight:600">${r.score.toFixed(2)}</td>
+          </tr>
+        `;
+      }).join("");
+
+      tbody.querySelectorAll(".lb-row").forEach(tr => {
+        tr.addEventListener("click", () => {
+          selectedStratId = tr.getAttribute("data-id");
+          renderLeaderboard();
+          renderSelectedDesk();
+        });
+      });
+    }
+
+    // ================= Live Strategy Evaluators =================
+    function evalShortTerm(s, sym) {
+      const c1 = s.k1.map(b => b.c), c15 = s.k15.map(b => b.c);
+      const e1_20 = calcEMA(c1, 20), e1_50 = calcEMA(c1, 50), e1_200 = calcEMA(c1, 200);
+      const e15_20 = calcEMA(c15, 20);
+      const i1 = s.k1.length - 2, i15 = s.k15.length - 2;
+      const b1 = s.k1[i1], b15 = s.k15[i15], b15p = s.k15[i15 - 1];
+      const liveP = s.price || s.k15[s.k15.length - 1].c;
+
+      let trend = "NONE";
+      if (b1.c > e1_20[i1] && e1_20[i1] > e1_50[i1] && e1_50[i1] > e1_200[i1]) trend = "LONG";
+      else if (b1.c < e1_20[i1] && e1_20[i1] < e1_50[i1] && e1_50[i1] < e1_200[i1]) trend = "SHORT";
+
+      let sig = "WAIT";
+      if (trend === "LONG" && (b15.l <= e15_20[i15]*1.002 || b15p.l <= e15_20[i15-1]*1.002) && b15.c > b15.o && b15.c > e15_20[i15]) sig = "LONG";
+      if (trend === "SHORT" && (b15.h >= e15_20[i15]*0.998 || b15p.h >= e15_20[i15-1]*0.998) && b15.c < b15.o && b15.c < e15_20[i15]) sig = "SHORT";
+
+      const target = e15_20[s.k15.length - 1];
+      return buildEvalResult(sym, s.k15, i15, b15, trend, sig, target, liveP, "15m EMA20",
+        `1H EMA(20/50/200)`, `${fmt(e1_20[i1], sym)} / ${fmt(e1_50[i1], sym)} / ${fmt(e1_200[i1], sym)}`, "split");
+    }
+
+    function evalMidBase(s, sym, useRsi, lineType, exitMode) {
+      const c4 = s.k4.map(b => b.c), c1 = s.k1.map(b => b.c);
+      const e4_20 = calcEMA(c4, 20), e1_20 = calcEMA(c1, 20), e1_50 = calcEMA(c1, 50), r1 = calcRSI(c1, 14);
+      const i4 = s.k4.length - 2, i1 = s.k1.length - 2;
+      const b1 = s.k1[i1], b1p = s.k1[i1 - 1];
+      const liveP = s.price || s.k15[s.k15.length - 1].c;
+      const refLine = lineType === "ema50" ? e1_50 : e1_20;
+
+      let trend = "NONE";
+      if (s.k4[i4].c > e4_20[i4] && e4_20[i4] > e4_20[i4 - 1]) trend = "LONG";
+      else if (s.k4[i4].c < e4_20[i4] && e4_20[i4] < e4_20[i4 - 1]) trend = "SHORT";
+
+      let sig = "WAIT";
+      if (trend === "LONG") {
+        const okR = useRsi ? (r1[i1] >= 35 && r1[i1] <= 58) : true;
+        if (okR && (b1.l <= refLine[i1]*1.003 || b1p.l <= refLine[i1-1]*1.003) && b1.c > b1.o && b1.c > refLine[i1]) sig = "LONG";
+      } else if (trend === "SHORT") {
+        const okR = useRsi ? (r1[i1] >= 42 && r1[i1] <= 65) : true;
+        if (okR && (b1.h >= refLine[i1]*0.997 || b1p.h >= refLine[i1-1]*0.997) && b1.c < b1.o && b1.c < refLine[i1]) sig = "SHORT";
+      }
+      const target = refLine[s.k1.length - 1];
+      return buildEvalResult(sym, s.k1, i1, b1, trend, sig, target, liveP, `1H ${lineType.toUpperCase()}`,
+        `4H 收盘 / EMA20`, `${fmt(s.k4[i4].c, sym)} / ${fmt(e4_20[i4], sym)} · RSI ${r1[i1].toFixed(1)}`, exitMode);
+    }
+
+    function evalMidAligned(s, sym) {
+      const c4 = s.k4.map(b => b.c), c1 = s.k1.map(b => b.c);
+      const e4_20 = calcEMA(c4, 20), e4_50 = calcEMA(c4, 50), e4_200 = calcEMA(c4, 200), e1_20 = calcEMA(c1, 20);
+      const i4 = s.k4.length - 2, i1 = s.k1.length - 2;
+      const b1 = s.k1[i1], b1p = s.k1[i1 - 1];
+      const liveP = s.price || s.k15[s.k15.length - 1].c;
+
+      let trend = "NONE";
+      if (s.k4[i4].c > e4_20[i4] && e4_20[i4] > e4_50[i4] && e4_50[i4] > e4_200[i4]) trend = "LONG";
+      else if (s.k4[i4].c < e4_20[i4] && e4_20[i4] < e4_50[i4] && e4_50[i4] < e4_200[i4]) trend = "SHORT";
+
+      let sig = "WAIT";
+      if (trend === "LONG" && (b1.l <= e1_20[i1]*1.003 || b1p.l <= e1_20[i1-1]*1.003) && b1.c > b1.o && b1.c > e1_20[i1]) sig = "LONG";
+      if (trend === "SHORT" && (b1.h >= e1_20[i1]*0.997 || b1p.h >= e1_20[i1-1]*0.997) && b1.c < b1.o && b1.c < e1_20[i1]) sig = "SHORT";
+
+      return buildEvalResult(sym, s.k1, i1, b1, trend, sig, e1_20[s.k1.length - 1], liveP, "1H EMA20",
+        "4H EMA(20/50/200)", `${fmt(e4_20[i4], sym)} / ${fmt(e4_50[i4], sym)} / ${fmt(e4_200[i4], sym)}`, "split");
+    }
+
+    function evalMidBoll(s, sym) {
+      const c4 = s.k4.map(b => b.c), c1 = s.k1.map(b => b.c);
+      const m4_25 = calcMA(c4, 25), m1_20 = calcMA(c1, 20);
+      const i4 = s.k4.length - 2, i1 = s.k1.length - 2;
+      const b1 = s.k1[i1], b1p = s.k1[i1 - 1];
+      const liveP = s.price || s.k15[s.k15.length - 1].c;
+
+      let trend = "NONE";
+      if (s.k4[i4].c > m4_25[i4] && m4_25[i4] > m4_25[i4 - 1]) trend = "LONG";
+      else if (s.k4[i4].c < m4_25[i4] && m4_25[i4] < m4_25[i4 - 1]) trend = "SHORT";
+
+      let sig = "WAIT";
+      if (trend === "LONG" && (b1.l <= m1_20[i1]*1.002 || b1p.l <= m1_20[i1-1]*1.002) && b1.c > b1.o && b1.c > m1_20[i1]) sig = "LONG";
+      if (trend === "SHORT" && (b1.h >= m1_20[i1]*0.998 || b1p.h >= m1_20[i1-1]*0.998) && b1.c < b1.o && b1.c < m1_20[i1]) sig = "SHORT";
+
+      return buildEvalResult(sym, s.k1, i1, b1, trend, sig, m1_20[s.k1.length - 1], liveP, "1H BOLL MB",
+        "4H 收盘 / MA25", `${fmt(s.k4[i4].c, sym)} / ${fmt(m4_25[i4], sym)}`, "split");
+    }
+
+    function buildEvalResult(sym, bars, idx, closedBar, trend, sig, targetLine, liveP, targetLabel, extraKey, extraVal, exitMode) {
+      let sl = 0, tp1 = 0, tp2 = 0;
+      if (sig === "LONG") {
+        sl = Math.min(bars[idx].l, bars[idx-1].l, bars[idx-2].l) * 0.998;
+        const r = closedBar.c - sl;
+        tp1 = exitMode === "fixed1.5" ? closedBar.c + 1.5 * r : closedBar.c + r;
+        tp2 = closedBar.c + 2 * r;
+      } else if (sig === "SHORT") {
+        sl = Math.max(bars[idx].h, bars[idx-1].h, bars[idx-2].h) * 1.002;
+        const r = sl - closedBar.c;
+        tp1 = exitMode === "fixed1.5" ? closedBar.c - 1.5 * r : closedBar.c - r;
+        tp2 = closedBar.c - 2 * r;
+      }
+      return { sym, liveP, trend, sig, targetLine, targetLabel, extraKey, extraVal, entry: closedBar.c, sl, tp1, tp2, exitMode, closedT: closedBar.t };
+    }
+
     function getSupportResistance(bars, livePrice) {
       const recent = bars.slice(-48);
-      const highs = recent.map(b => b.h).filter(h => h > livePrice * 1.0005);
-      const lows = recent.map(b => b.l).filter(l => l < livePrice * 0.9995);
-      const res = highs.length ? Math.min(...highs.slice().sort((a, b) => b - a).slice(0, 3)) : Math.max(...recent.map(b => b.h));
-      const sup = lows.length ? Math.max(...lows.slice().sort((a, b) => a - b).slice(0, 3)) : Math.min(...recent.map(b => b.l));
-      // Better: nearest significant swing or recent range high/low
-      const maxH = Math.max(...recent.map(b => b.h));
-      const minL = Math.min(...recent.map(b => b.l));
-      // Find local swing high/low near price
-      let swingRes = maxH, swingSup = minL;
-      let bestResDist = Infinity, bestSupDist = Infinity;
+      let swingRes = Math.max(...recent.map(b => b.h));
+      let swingSup = Math.min(...recent.map(b => b.l));
+      let bestR = Infinity, bestS = Infinity;
       for (let i = 2; i < recent.length - 2; i++) {
         if (recent[i].h >= recent[i-1].h && recent[i].h >= recent[i+1].h && recent[i].h > livePrice) {
-          if (recent[i].h - livePrice < bestResDist) { bestResDist = recent[i].h - livePrice; swingRes = recent[i].h; }
+          if (recent[i].h - livePrice < bestR) { bestR = recent[i].h - livePrice; swingRes = recent[i].h; }
         }
         if (recent[i].l <= recent[i-1].l && recent[i].l <= recent[i+1].l && recent[i].l < livePrice) {
-          if (livePrice - recent[i].l < bestSupDist) { bestSupDist = livePrice - recent[i].l; swingSup = recent[i].l; }
+          if (livePrice - recent[i].l < bestS) { bestS = livePrice - recent[i].l; swingSup = recent[i].l; }
         }
       }
       return { sup: swingSup, res: swingRes };
@@ -829,37 +1202,27 @@
       if (!bars || bars.length < 50) return;
       const slice = bars.slice(-48);
       const closes = bars.map(b => b.c);
-      const ema20All = calcEMA(closes, 20);
-      const emaSlice = ema20All.slice(-48);
-      const { sup, res } = getSupportResistance(bars, s.price || closes[closes.length - 1]);
+      const emaSlice = calcEMA(closes, 20).slice(-48);
+      const liveP = s.price || closes[closes.length - 1];
+      const { sup, res } = getSupportResistance(bars, liveP);
 
       document.getElementById(`chartTitle-${sym}`).textContent =
-        lang === "zh"
-          ? `${chartTf} 实时走势 · 横虚线为支撑/压力位`
-          : `${chartTf} Live Chart · Dashed = Support / Resistance`;
+        lang === "zh" ? `${chartTf} 走势 · 横虚线为支撑/压力位` : `${chartTf} Chart · Dashed = Sup / Res`;
       document.getElementById(`srSummary-${sym}`).textContent =
-        lang === "zh"
-          ? `支撑 ${fmt(sup, sym)} / 压力 ${fmt(res, sym)}`
-          : `Sup ${fmt(sup, sym)} / Res ${fmt(res, sym)}`;
+        lang === "zh" ? `支撑 ${fmt(sup, sym)} / 压力 ${fmt(res, sym)}` : `Sup ${fmt(sup, sym)} / Res ${fmt(res, sym)}`;
 
       const W = 480, H = 185, padL = 8, padR = 66, padT = 14, padB = 14;
       const allVals = [...slice.map(b => b.h), ...slice.map(b => b.l), sup, res, ...emaSlice];
-      const minV = Math.min(...allVals);
-      const maxV = Math.max(...allVals);
-      const span = maxV - minV || 1;
+      const minV = Math.min(...allVals), maxV = Math.max(...allVals), span = maxV - minV || 1;
       const yOf = v => padT + (1 - (v - minV) / span) * (H - padT - padB);
       const xOf = idx => padL + (idx / (slice.length - 1)) * (W - padL - padR);
 
       const pricePts = slice.map((b, idx) => `${xOf(idx).toFixed(1)},${yOf(b.c).toFixed(1)}`).join(" ");
       const emaPts = emaSlice.map((v, idx) => `${xOf(idx).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+      const yRes = yOf(res).toFixed(1), ySup = yOf(sup).toFixed(1);
+      const lastY = yOf(slice[slice.length - 1].c).toFixed(1), lastX = xOf(slice.length - 1).toFixed(1);
 
-      const yRes = yOf(res).toFixed(1);
-      const ySup = yOf(sup).toFixed(1);
-      const lastY = yOf(slice[slice.length - 1].c).toFixed(1);
-      const lastX = xOf(slice.length - 1).toFixed(1);
-
-      const svg = document.getElementById(`svg-${sym}`);
-      svg.innerHTML = `
+      document.getElementById(`svg-${sym}`).innerHTML = `
         <defs>
           <linearGradient id="gilded-${sym}" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stop-color="rgb(174, 147, 87)" />
@@ -870,177 +1233,88 @@
         </defs>
         <line x1="${padL}" y1="${yRes}" x2="${W - padR}" y2="${yRes}" stroke="#d96b78" stroke-width="1" stroke-dasharray="4 4" opacity="0.85" />
         <text x="${W - padR + 5}" y="${+yRes + 4}" fill="#d96b78" font-size="10" font-family="Inter, sans-serif">${fmt(res, sym)}</text>
-
         <line x1="${padL}" y1="${ySup}" x2="${W - padR}" y2="${ySup}" stroke="#6ec295" stroke-width="1" stroke-dasharray="4 4" opacity="0.85" />
         <text x="${W - padR + 5}" y="${+ySup + 4}" fill="#6ec295" font-size="10" font-family="Inter, sans-serif">${fmt(sup, sym)}</text>
-
         <polyline fill="none" stroke="#cc9166" stroke-width="1.2" stroke-dasharray="2 3" opacity="0.75" points="${emaPts}" />
         <polyline fill="none" stroke="url(#gilded-${sym})" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pricePts}" />
-
         <circle cx="${lastX}" cy="${lastY}" r="3.2" fill="#fff0cc" />
         <text x="${W - padR + 5}" y="${+lastY + 4}" fill="#ffffff" font-size="10.5" font-weight="600" font-family="Inter, sans-serif">${fmt(slice[slice.length - 1].c, sym)}</text>
       `;
     }
 
-    function evaluateCoin(sym) {
-      const s = state[sym];
-      if (!s.k15.length || !s.k1.length || !s.k4.length) return null;
+    function renderSelectedDesk() {
+      const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[1];
+      const stratName = lang === "zh" ? strat.nameZh : strat.nameEn;
+      const stratRule = lang === "zh" ? strat.ruleZh : strat.ruleEn;
+      document.getElementById("activeStratEyebrow").textContent =
+        (lang === "zh" ? "当前选中策略：" : "Active Strategy: ") + stratName;
 
-      const c15 = s.k15.map(b => b.c), c1 = s.k1.map(b => b.c), c4 = s.k4.map(b => b.c);
-      const e15_20 = calcEMA(c15, 20);
-      const e1_20 = calcEMA(c1, 20), e1_50 = calcEMA(c1, 50), e1_200 = calcEMA(c1, 200);
-      const e4_20 = calcEMA(c4, 20);
-      const rsi1 = calcRSI(c1, 14), rsi15 = calcRSI(c15, 14);
+      const evals = {};
+      for (const sym of ["BTCUSDT", "ETHUSDT"]) {
+        const s = state[sym];
+        if (!s.k1.length) continue;
+        const liveP = s.price || s.k15[s.k15.length - 1].c;
+        document.getElementById(`price-${sym}`).textContent = fmt(liveP, sym);
+        const chgEl = document.getElementById(`chg-${sym}`);
+        chgEl.textContent = `${s.chg >= 0 ? "+" : ""}${s.chg.toFixed(2)}%`;
+        chgEl.className = `chg-pill ${s.chg >= 0 ? "chg-up" : "chg-dn"}`;
 
-      const i15 = s.k15.length - 2, i1 = s.k1.length - 2, i4 = s.k4.length - 2;
-      const b15 = s.k15[i15], b15p = s.k15[i15 - 1];
-      const b1 = s.k1[i1], b1p = s.k1[i1 - 1];
-      const liveP = s.price || s.k15[s.k15.length - 1].c;
-      const { sup, res } = getSupportResistance(s.k1, liveP);
+        const res = strat.evalLive(s, sym);
+        evals[sym] = res;
+        const { sup, res: resLevel } = getSupportResistance(s.k1, liveP);
 
-      // Update header price
-      document.getElementById(`price-${sym}`).textContent = fmt(liveP, sym);
-      const chgEl = document.getElementById(`chg-${sym}`);
-      chgEl.textContent = `${s.chg >= 0 ? "+" : ""}${s.chg.toFixed(2)}%`;
-      chgEl.className = `chg-pill ${s.chg >= 0 ? "chg-up" : "chg-dn"}`;
+        document.getElementById(`selName-${sym}`).textContent = stratName;
+        document.getElementById(`selRule-${sym}`).textContent = stratRule;
 
-      // --- Short-Term (1H 20/50/200 aligned + 15m pullback EMA20) ---
-      let shortTrend = "NONE";
-      if (b1.c > e1_20[i1] && e1_20[i1] > e1_50[i1] && e1_50[i1] > e1_200[i1]) shortTrend = "LONG";
-      else if (b1.c < e1_20[i1] && e1_20[i1] < e1_50[i1] && e1_50[i1] < e1_200[i1]) shortTrend = "SHORT";
+        const badge = document.getElementById(`selBadge-${sym}`);
+        const distEl = document.getElementById(`selDist-${sym}`);
 
-      let shortSig = "WAIT";
-      if (shortTrend === "LONG") {
-        const touched = b15.l <= e15_20[i15] * 1.002 || b15p.l <= e15_20[i15 - 1] * 1.002;
-        if (touched && b15.c > b15.o && b15.c > e15_20[i15]) shortSig = "LONG";
-      } else if (shortTrend === "SHORT") {
-        const touched = b15.h >= e15_20[i15] * 0.998 || b15p.h >= e15_20[i15 - 1] * 0.998;
-        if (touched && b15.c < b15.o && b15.c < e15_20[i15]) shortSig = "SHORT";
-      }
-
-      const shortBadge = document.getElementById(`shortBadge-${sym}`);
-      const shortDistEl = document.getElementById(`shortDist-${sym}`);
-      const dist15 = liveP - e15_20[s.k15.length - 1];
-      const dist15Pct = (Math.abs(dist15) / liveP * 100).toFixed(2);
-
-      if (shortSig === "LONG") {
-        shortBadge.className = "status-badge status-long";
-        shortBadge.textContent = lang === "zh" ? "🟢 可进做多" : "🟢 LONG NOW";
-        const sl = Math.min(s.k15[i15].l, s.k15[i15-1].l, s.k15[i15-2].l) * 0.998;
-        const r = b15.c - sl;
-        shortDistEl.innerHTML = lang === "zh"
-          ? `<strong>信号已触发！</strong>刚收完的 15m 回踩站稳阳线。<br>开仓参考 ${fmt(b15.c, sym)} · 止损 ${fmt(sl, sym)} · 1.5倍止盈 ${fmt(b15.c + 1.5 * r, sym)}`
-          : `<strong>Signal Active!</strong> Closed 15m confirmed bounce.<br>Entry ${fmt(b15.c, sym)} · SL ${fmt(sl, sym)} · 1.5R TP ${fmt(b15.c + 1.5 * r, sym)}`;
-      } else if (shortSig === "SHORT") {
-        shortBadge.className = "status-badge status-short";
-        shortBadge.textContent = lang === "zh" ? "🔴 可进做空" : "🔴 SHORT NOW";
-        const sl = Math.max(s.k15[i15].h, s.k15[i15-1].h, s.k15[i15-2].h) * 1.002;
-        const r = sl - b15.c;
-        shortDistEl.innerHTML = lang === "zh"
-          ? `<strong>信号已触发！</strong>刚收完的 15m 反抽受阻阴线。<br>开仓参考 ${fmt(b15.c, sym)} · 止损 ${fmt(sl, sym)} · 1.5倍止盈 ${fmt(b15.c - 1.5 * r, sym)}`
-          : `<strong>Signal Active!</strong> Closed 15m confirmed rejection.<br>Entry ${fmt(b15.c, sym)} · SL ${fmt(sl, sym)} · 1.5R TP ${fmt(b15.c - 1.5 * r, sym)}`;
-      } else if (shortTrend === "NONE") {
-        shortBadge.className = "status-badge status-off";
-        shortBadge.textContent = lang === "zh" ? "⚪ 三线纠缠休战" : "⚪ Choppy / Skip";
-        shortDistEl.textContent = lang === "zh"
-          ? `1H 的 20/50/200 均线还没排成同向队列，短线空仓观望。`
-          : `1H EMA(20/50/200) not aligned yet. Stay flat.`;
-      } else {
-        shortBadge.className = "status-badge status-wait";
-        shortBadge.textContent = lang === "zh" ? (shortTrend === "LONG" ? "🟡 等回踩做多" : "🟡 等反抽做空") : `🟡 Wait ${shortTrend}`;
-        const target = e15_20[s.k15.length - 1];
-        const gap = Math.abs(dist15);
-        shortDistEl.innerHTML = lang === "zh"
-          ? `1H 方向已确认（只找<strong>${shortTrend === "LONG" ? "做多" : "做空"}</strong>），距离 15m EMA20（<strong>${fmt(target, sym)}</strong>）还差 <strong>${fmt(gap, sym)}</strong>（${dist15Pct}%），等碰线收顺向 K 线。`
-          : `1H ${shortTrend} aligned. Price is <strong>${fmt(gap, sym)}</strong> (${dist15Pct}%) away from 15m EMA20 (<strong>${fmt(target, sym)}</strong>).`;
-      }
-
-      document.getElementById(`shortLedger-${sym}`).innerHTML = `
-        <div class="ledger-row"><span class="ledger-k">1H EMA(20/50/200)</span><span class="ledger-v">${fmt(e1_20[i1], sym)} / ${fmt(e1_50[i1], sym)} / ${fmt(e1_200[i1], sym)}</span></div>
-        <div class="ledger-row"><span class="ledger-k">15m EMA20 / 现价</span><span class="ledger-v">${fmt(e15_20[s.k15.length - 1], sym)} / ${fmt(liveP, sym)}</span></div>
-      `;
-
-      // --- Mid/Long-Term (4H EMA20 + 1H pullback EMA20 + RSI filter) ---
-      let midTrend = "NONE";
-      if (s.k4[i4].c > e4_20[i4] && e4_20[i4] > e4_20[i4 - 1]) midTrend = "LONG";
-      else if (s.k4[i4].c < e4_20[i4] && e4_20[i4] < e4_20[i4 - 1]) midTrend = "SHORT";
-
-      const r1Val = rsi1[i1];
-      let midSig = "WAIT";
-      if (midTrend === "LONG") {
-        const touched = b1.l <= e1_20[i1] * 1.003 || b1p.l <= e1_20[i1 - 1] * 1.003;
-        if (touched && b1.c > b1.o && b1.c > e1_20[i1] && r1Val >= 35 && r1Val <= 58) midSig = "LONG";
-      } else if (midTrend === "SHORT") {
-        const touched = b1.h >= e1_20[i1] * 0.997 || b1p.h >= e1_20[i1 - 1] * 0.997;
-        if (touched && b1.c < b1.o && b1.c < e1_20[i1] && r1Val >= 42 && r1Val <= 65) midSig = "SHORT";
-      }
-
-      const midBadge = document.getElementById(`midBadge-${sym}`);
-      const midDistEl = document.getElementById(`midDist-${sym}`);
-      const dist1 = Math.abs(liveP - e1_20[s.k1.length - 1]);
-      const dist1Pct = (dist1 / liveP * 100).toFixed(2);
-
-      if (midSig === "LONG") {
-        midBadge.className = "status-badge status-long";
-        midBadge.textContent = lang === "zh" ? "🟢 可进做多" : "🟢 LONG NOW";
-        const sl = Math.min(s.k1[i1].l, s.k1[i1-1].l, s.k1[i1-2].l) * 0.998;
-        const r = b1.c - sl;
-        midDistEl.innerHTML = lang === "zh"
-          ? `<strong>波段信号触发！</strong>1H 回踩阳线 + RSI(${r1Val.toFixed(1)})健康。<br>开仓 ${fmt(b1.c, sym)} · 止损 ${fmt(sl, sym)} · TP1 ${fmt(b1.c + r, sym)} · TP2 ${fmt(b1.c + 2 * r, sym)}`
-          : `<strong>Swing Signal!</strong> 1H pullback + healthy RSI(${r1Val.toFixed(1)}).<br>Entry ${fmt(b1.c, sym)} · SL ${fmt(sl, sym)} · TP1 ${fmt(b1.c + r, sym)} · TP2 ${fmt(b1.c + 2 * r, sym)}`;
-      } else if (midSig === "SHORT") {
-        midBadge.className = "status-badge status-short";
-        midBadge.textContent = lang === "zh" ? "🔴 可进做空" : "🔴 SHORT NOW";
-        const sl = Math.max(s.k1[i1].h, s.k1[i1-1].h, s.k1[i1-2].h) * 1.002;
-        const r = sl - b1.c;
-        midDistEl.innerHTML = lang === "zh"
-          ? `<strong>波段信号触发！</strong>1H 反抽阴线 + RSI(${r1Val.toFixed(1)})健康。<br>开仓 ${fmt(b1.c, sym)} · 止损 ${fmt(sl, sym)} · TP1 ${fmt(b1.c - r, sym)} · TP2 ${fmt(b1.c - 2 * r, sym)}`
-          : `<strong>Swing Signal!</strong> 1H rejection + healthy RSI(${r1Val.toFixed(1)}).<br>Entry ${fmt(b1.c, sym)} · SL ${fmt(sl, sym)} · TP1 ${fmt(b1.c - r, sym)} · TP2 ${fmt(b1.c - 2 * r, sym)}`;
-      } else if (midTrend === "NONE") {
-        midBadge.className = "status-badge status-off";
-        midBadge.textContent = lang === "zh" ? "⚪ 4H 变盘观望" : "⚪ 4H Transition";
-        midDistEl.textContent = lang === "zh"
-          ? `4H 柱子与 EMA20 (${fmt(e4_20[i4], sym)}) 刚交界或均线未拐头，等下根 4H 收盘确认。`
-          : `4H candle & EMA20 (${fmt(e4_20[i4], sym)}) in transition. Wait for next 4H close.`;
-      } else {
-        midBadge.className = "status-badge status-wait";
-        midBadge.textContent = lang === "zh" ? (midTrend === "LONG" ? "🟡 等 1H 回踩多" : "🟡 等 1H 反抽空") : `🟡 Wait ${midTrend}`;
-        const t1 = e1_20[s.k1.length - 1];
-        midDistEl.innerHTML = lang === "zh"
-          ? `4H 已定方向（只找<strong>${midTrend === "LONG" ? "做多" : "做空"}</strong>），距离 1H EMA20（<strong>${fmt(t1, sym)}</strong>）还差 <strong>${fmt(dist1, sym)}</strong>（${dist1Pct}%），当前 1H RSI=${r1Val.toFixed(1)}。`
-          : `4H ${midTrend} confirmed. <strong>${fmt(dist1, sym)}</strong> (${dist1Pct}%) from 1H EMA20 (<strong>${fmt(t1, sym)}</strong>), RSI=${r1Val.toFixed(1)}.`;
-      }
-
-      document.getElementById(`midLedger-${sym}`).innerHTML = `
-        <div class="ledger-row"><span class="ledger-k">4H 收盘 / EMA20</span><span class="ledger-v">${fmt(s.k4[i4].c, sym)} / ${fmt(e4_20[i4], sym)}</span></div>
-        <div class="ledger-row"><span class="ledger-k">1H 支撑 / 压力位</span><span class="ledger-v">${fmt(sup, sym)} / ${fmt(res, sym)}</span></div>
-      `;
-
-      // Sound alert if active signal
-      if (shortSig !== "WAIT" || midSig !== "WAIT") {
-        const key = `${sym}-${shortSig}-${midSig}-${b15.t}-${b1.t}`;
-        if (key !== lastAlertKey) {
-          lastAlertKey = key;
-          beep();
+        if (res.sig === "LONG") {
+          badge.className = "status-badge status-long";
+          badge.textContent = lang === "zh" ? "🟢 现在可进做多" : "🟢 LONG NOW";
+          distEl.innerHTML = lang === "zh"
+            ? `<strong>已触发做多信号！</strong>刚收盘 K 线确认站稳。<br>参考开仓 ${fmt(res.entry, sym)} · 止损 ${fmt(res.sl, sym)} · ${res.exitMode === "fixed1.5" ? "固定1.5倍止盈 " + fmt(res.tp1, sym) : "TP1 " + fmt(res.tp1, sym) + " / TP2 " + fmt(res.tp2, sym)}`
+            : `<strong>LONG Signal Active!</strong><br>Entry ${fmt(res.entry, sym)} · SL ${fmt(res.sl, sym)} · TP ${fmt(res.tp1, sym)}`;
+        } else if (res.sig === "SHORT") {
+          badge.className = "status-badge status-short";
+          badge.textContent = lang === "zh" ? "🔴 现在可进做空" : "🔴 SHORT NOW";
+          distEl.innerHTML = lang === "zh"
+            ? `<strong>已触发做空信号！</strong>刚收盘 K 线确认受阻。<br>参考开仓 ${fmt(res.entry, sym)} · 止损 ${fmt(res.sl, sym)} · ${res.exitMode === "fixed1.5" ? "固定1.5倍止盈 " + fmt(res.tp1, sym) : "TP1 " + fmt(res.tp1, sym) + " / TP2 " + fmt(res.tp2, sym)}`
+            : `<strong>SHORT Signal Active!</strong><br>Entry ${fmt(res.entry, sym)} · SL ${fmt(res.sl, sym)} · TP ${fmt(res.tp1, sym)}`;
+        } else if (res.trend === "NONE") {
+          badge.className = "status-badge status-off";
+          badge.textContent = lang === "zh" ? "⚪ 趋势未明 · 休战" : "⚪ No Trend · Flat";
+          distEl.textContent = lang === "zh"
+            ? "当前大周期均线过滤未排好队（正在震荡或变盘），该策略建议空仓等待。"
+            : "Higher-timeframe filter not aligned yet. Stay flat.";
+        } else {
+          badge.className = "status-badge status-wait";
+          badge.textContent = lang === "zh" ? (res.trend === "LONG" ? "🟡 等回踩做多" : "🟡 等反抽做空") : `🟡 Wait ${res.trend}`;
+          const gap = Math.abs(liveP - res.targetLine);
+          const pct = (gap / liveP * 100).toFixed(2);
+          distEl.innerHTML = lang === "zh"
+            ? `大方向已定（只找<strong>${res.trend === "LONG" ? "做多" : "做空"}</strong>），距离触发线 ${res.targetLabel}（<strong>${fmt(res.targetLine, sym)}</strong>）还差 <strong>${fmt(gap, sym)}</strong>（${pct}%），请设好价格预警等待。`
+            : `Trend ${res.trend} confirmed. Price is <strong>${fmt(gap, sym)}</strong> (${pct}%) from ${res.targetLabel} (<strong>${fmt(res.targetLine, sym)}</strong>).`;
         }
+
+        document.getElementById(`selLedger-${sym}`).innerHTML = `
+          <div class="ledger-row"><span class="ledger-k">${res.extraKey}</span><span class="ledger-v">${res.extraVal}</span></div>
+          <div class="ledger-row"><span class="ledger-k">${res.targetLabel} / ${lang === "zh" ? "现价" : "Live"}</span><span class="ledger-v">${fmt(res.targetLine, sym)} / ${fmt(liveP, sym)}</span></div>
+          <div class="ledger-row"><span class="ledger-k">${lang === "zh" ? "1H 支撑 / 压力位" : "1H Sup / Res"}</span><span class="ledger-v">${fmt(sup, sym)} / ${fmt(resLevel, sym)}</span></div>
+        `;
+
+        if (res.sig !== "WAIT") {
+          const key = `${sym}-${strat.id}-${res.sig}-${res.closedT}`;
+          if (key !== lastAlertKey) { lastAlertKey = key; beep(); }
+        }
+        drawChart(sym);
       }
 
-      drawChart(sym);
-      return {
-        liveP, sup, res,
-        e15_20: e15_20[s.k15.length - 1],
-        e1_20: e1_20[s.k1.length - 1],
-        e1_50: e1_50[i1], e1_200: e1_200[i1],
-        e4_20: e4_20[i4], c4: s.k4[i4].c,
-        rsi15: rsi15[s.k15.length - 1], rsi1: r1Val,
-        slope15: e15_20[s.k15.length - 1] - e15_20[s.k15.length - 3],
-        shortTrend, shortSig, midTrend, midSig
-      };
+      updateOutlookAndPrompt(evals.BTCUSDT, evals.ETHUSDT, stratName, stratRule);
     }
 
-    function updateOutlookAndLiquidation(btcEval, ethEval) {
-      if (!btcEval || !ethEval) return;
-      // Orderbook imbalance for BTC
+    function updateOutlookAndPrompt(btc, eth, stratName, stratRule) {
+      if (!btc || !eth) return;
       const d = state.BTCUSDT.depth;
       let bidVol = 0, askVol = 0;
       if (d) {
@@ -1050,69 +1324,55 @@
       const bidShare = bidVol + askVol > 0 ? (bidVol / (bidVol + askVol) * 100) : 50;
       document.getElementById("bidAskRatio").textContent = `${bidShare.toFixed(1)}%`;
 
-      // Score 15m momentum
+      const c15b = state.BTCUSDT.k15.map(b => b.c), c15e = state.ETHUSDT.k15.map(b => b.c);
+      const e15b = calcEMA(c15b, 20), e15e = calcEMA(c15e, 20);
+      const r15b = calcRSI(c15b, 14).slice(-1)[0];
+      const r15e = calcRSI(c15e, 14).slice(-1)[0];
       let score = 0;
-      if (btcEval.slope15 > 0) score += 1; else score -= 1;
-      if (ethEval.slope15 > 0) score += 1; else score -= 1;
-      if (btcEval.rsi15 > 52) score += 1; else if (btcEval.rsi15 < 48) score -= 1;
-      if (ethEval.rsi15 > 52) score += 1; else if (ethEval.rsi15 < 48) score -= 1;
-      if (bidShare > 55) score += 1; else if (bidShare < 45) score -= 1;
+      if (e15b[e15b.length - 1] > e15b[e15b.length - 3]) score++; else score--;
+      if (e15e[e15e.length - 1] > e15e[e15e.length - 3]) score++; else score--;
+      if (r15b > 52) score++; else if (r15b < 48) score--;
+      if (r15e > 52) score++; else if (r15e < 48) score--;
+      if (bidShare > 55) score++; else if (bidShare < 45) score--;
 
-      const verdictEl = document.getElementById("outlookVerdict");
-      const reasonEl = document.getElementById("outlookReason");
+      const vEl = document.getElementById("outlookVerdict"), rEl = document.getElementById("outlookReason");
       if (score >= 2) {
-        verdictEl.textContent = lang === "zh" ? "偏涨 · 短线买盘占优" : "Bullish Bias · Buyers Active";
-        verdictEl.style.color = "var(--sage)";
-        reasonEl.textContent = lang === "zh"
-          ? `BTC 与 ETH 15m 均线斜率向上（BTC 15m RSI=${btcEval.rsi15.toFixed(1)}），盘口买盘占比 ${bidShare.toFixed(1)}%，未来 15 分钟偏向震荡上行或测试上方压力。`
-          : `15m slopes turning up (BTC RSI=${btcEval.rsi15.toFixed(1)}) with ${bidShare.toFixed(1)}% bid depth share.`;
+        vEl.textContent = lang === "zh" ? "偏涨 · 短线买盘占优" : "Bullish Bias · Buyers Active";
+        vEl.style.color = "var(--sage)";
+        rEl.textContent = lang === "zh"
+          ? `BTC 与 ETH 15m 均线斜率向上（BTC 15m RSI=${r15b.toFixed(1)}），盘口买盘占比 ${bidShare.toFixed(1)}%，未来 15 分钟偏向震荡上行。`
+          : `15m slopes turning up (BTC RSI=${r15b.toFixed(1)}) with ${bidShare.toFixed(1)}% bid depth.`;
       } else if (score <= -2) {
-        verdictEl.textContent = lang === "zh" ? "偏跌 · 短线抛压占优" : "Bearish Bias · Sellers Active";
-        verdictEl.style.color = "var(--rose)";
-        reasonEl.textContent = lang === "zh"
-          ? `BTC 与 ETH 15m 均线斜率向下（BTC 15m RSI=${btcEval.rsi15.toFixed(1)}），上方抛压较重，未来 15 分钟偏向震荡回落或测试下方支撑。`
-          : `15m slopes turning down (BTC RSI=${btcEval.rsi15.toFixed(1)}) with overhead ask pressure.`;
+        vEl.textContent = lang === "zh" ? "偏跌 · 短线抛压占优" : "Bearish Bias · Sellers Active";
+        vEl.style.color = "var(--rose)";
+        rEl.textContent = lang === "zh"
+          ? `BTC 与 ETH 15m 均线斜率向下（BTC 15m RSI=${r15b.toFixed(1)}），上方抛压较重，未来 15 分钟偏向震荡回落。`
+          : `15m slopes turning down (BTC RSI=${r15b.toFixed(1)}) with overhead ask pressure.`;
       } else {
-        verdictEl.textContent = lang === "zh" ? "窄幅震荡 · 多空均势" : "Neutral Chop · Balanced";
-        verdictEl.style.color = "var(--amber)";
-        reasonEl.textContent = lang === "zh"
-          ? `15m 动能与盘口买卖比（${bidShare.toFixed(1)}%）处于拉锯状态，未来 15 分钟大概率区间震荡，不建议半山腰追单。`
+        vEl.textContent = lang === "zh" ? "窄幅震荡 · 多空均势" : "Neutral Chop · Balanced";
+        vEl.style.color = "var(--amber)";
+        rEl.textContent = lang === "zh"
+          ? `15m 动能与盘口买卖比（${bidShare.toFixed(1)}%）拉锯，未来 15 分钟大概率区间震荡，不建议半山腰追单。`
           : `15m momentum and bid share (${bidShare.toFixed(1)}%) are balanced. Avoid chasing mid-range.`;
       }
 
-      // Liquidity & Orderbook walls
       let topBidP = 0, topBidQ = 0, topAskP = 0, topAskQ = 0;
       if (d) {
         d.bids.forEach(x => { if (+x[1] > topBidQ) { topBidQ = +x[1]; topBidP = +x[0]; } });
         d.asks.forEach(x => { if (+x[1] > topAskQ) { topAskQ = +x[1]; topAskP = +x[0]; } });
       }
+      const srB = getSupportResistance(state.BTCUSDT.k1, btc.liveP);
+      const srE = getSupportResistance(state.ETHUSDT.k1, eth.liveP);
       document.getElementById("liqLedger").innerHTML = `
         <div class="ledger-row"><span class="ledger-k">BTC 上方最大卖单墙（压制/空单清算区）</span><span class="ledger-v" style="color:var(--rose)">${fmt(topAskP, "BTCUSDT")} (${topAskQ.toFixed(2)} BTC)</span></div>
         <div class="ledger-row"><span class="ledger-k">BTC 下方最大买单墙（托底/多单清算区）</span><span class="ledger-v" style="color:var(--sage)">${fmt(topBidP, "BTCUSDT")} (${topBidQ.toFixed(2)} BTC)</span></div>
-        <div class="ledger-row"><span class="ledger-k">BTC 1H 关键支撑 / 压力位</span><span class="ledger-v">${fmt(btcEval.sup, "BTCUSDT")} / ${fmt(btcEval.res, "BTCUSDT")}</span></div>
-        <div class="ledger-row"><span class="ledger-k">ETH 1H 关键支撑 / 压力位</span><span class="ledger-v">${fmt(ethEval.sup, "ETHUSDT")} / ${fmt(ethEval.res, "ETHUSDT")}</span></div>
+        <div class="ledger-row"><span class="ledger-k">BTC 1H 关键支撑 / 压力位</span><span class="ledger-v">${fmt(srB.sup, "BTCUSDT")} / ${fmt(srB.res, "BTCUSDT")}</span></div>
+        <div class="ledger-row"><span class="ledger-k">ETH 1H 关键支撑 / 压力位</span><span class="ledger-v">${fmt(srE.sup, "ETHUSDT")} / ${fmt(srE.res, "ETHUSDT")}</span></div>
       `;
 
-      // Update Universal AI Prompt
-      const pText = lang === "zh" ?
-`请根据最新实时数据，按我固定用的两套策略，用大白话告诉我【BTC大饼】和【ETH二饼】现在分别该怎么做：
-
-【短线策略】1H 三线同向排列(EMA20/50/200) + 15m 回踩 EMA20 收顺向K线。
-【中长线策略】4H EMA20 定方向 + 1H 回踩 EMA20 收顺向K线 + 1H RSI(14)在健康区(多35~58 / 空42~65)。
-【止损止盈】止损放最近3根针尖外侧0.2%；蚂蚁仓挂1.5:1全平，大仓位1:1平一半保本+2:1全平。
-
-当前实时快照 (${new Date().toLocaleTimeString()})：
-- BTC 现价：${fmt(btcEval.liveP, "BTCUSDT")} | 4H收盘 ${fmt(btcEval.c4, "BTCUSDT")} vs 4H EMA20 ${fmt(btcEval.e4_20, "BTCUSDT")} | 1H EMA20/50/200=${fmt(btcEval.e1_20, "BTCUSDT")}/${fmt(btcEval.e1_50, "BTCUSDT")}/${fmt(btcEval.e1_200, "BTCUSDT")} | 1H RSI=${btcEval.rsi1.toFixed(1)} | 15m EMA20=${fmt(btcEval.e15_20, "BTCUSDT")} | 支撑 ${fmt(btcEval.sup, "BTCUSDT")} / 压力 ${fmt(btcEval.res, "BTCUSDT")}
-- ETH 现价：${fmt(ethEval.liveP, "ETHUSDT")} | 4H收盘 ${fmt(ethEval.c4, "ETHUSDT")} vs 4H EMA20 ${fmt(ethEval.e4_20, "ETHUSDT")} | 1H EMA20/50/200=${fmt(ethEval.e1_20, "ETHUSDT")}/${fmt(ethEval.e1_50, "ETHUSDT")}/${fmt(ethEval.e1_200, "ETHUSDT")} | 1H RSI=${ethEval.rsi1.toFixed(1)} | 15m EMA20=${fmt(ethEval.e15_20, "ETHUSDT")} | 支撑 ${fmt(ethEval.sup, "ETHUSDT")} / 压力 ${fmt(ethEval.res, "ETHUSDT")}
-
-请直接回答：BTC 和 ETH 的短线/中长线现在该空仓等还是开多/开空？具体点位和价格预警设在哪？` :
-`Analyze BTCUSDT & ETHUSDT with my two rules and tell me what to do now:
-1. Short-Term: 1H EMA(20/50/200) aligned + 15m pullback to EMA20.
-2. Mid-Term: 4H EMA20 trend + 1H pullback to EMA20 + 1H RSI(14) healthy (Long 35-58 / Short 42-65).
-Live Data:
-- BTC ${fmt(btcEval.liveP, "BTCUSDT")} | 4H EMA20 ${fmt(btcEval.e4_20, "BTCUSDT")} | 1H EMA20 ${fmt(btcEval.e1_20, "BTCUSDT")} | RSI ${btcEval.rsi1.toFixed(1)} | 15m EMA20 ${fmt(btcEval.e15_20, "BTCUSDT")} | Sup ${fmt(btcEval.sup, "BTCUSDT")} / Res ${fmt(btcEval.res, "BTCUSDT")}
-- ETH ${fmt(ethEval.liveP, "ETHUSDT")} | 4H EMA20 ${fmt(ethEval.e4_20, "ETHUSDT")} | 1H EMA20 ${fmt(ethEval.e1_20, "ETHUSDT")} | RSI ${ethEval.rsi1.toFixed(1)} | 15m EMA20 ${fmt(ethEval.e15_20, "ETHUSDT")} | Sup ${fmt(ethEval.sup, "ETHUSDT")} / Res ${fmt(ethEval.res, "ETHUSDT")}`;
-      document.getElementById("aiPrompt").value = pText;
+      document.getElementById("aiPrompt").value = lang === "zh"
+        ? `我当前使用的是【${stratName}】（规则：${stratRule}）。请根据以下实时数据，用大白话告诉我 BTC 和 ETH 现在该空仓等待还是开多/开空，具体点位和价格预警设在哪：\n- BTC 现价：${fmt(btc.liveP, "BTCUSDT")} | ${btc.extraKey}=${btc.extraVal} | 触发线 ${btc.targetLabel}=${fmt(btc.targetLine, "BTCUSDT")} | 支撑 ${fmt(srB.sup, "BTCUSDT")} / 压力 ${fmt(srB.res, "BTCUSDT")}\n- ETH 现价：${fmt(eth.liveP, "ETHUSDT")} | ${eth.extraKey}=${eth.extraVal} | 触发线 ${eth.targetLabel}=${fmt(eth.targetLine, "ETHUSDT")} | 支撑 ${fmt(srE.sup, "ETHUSDT")} / 压力 ${fmt(srE.res, "ETHUSDT")}`
+        : `Using strategy [${stratName}] (${stratRule}), tell me what to do now for BTC & ETH:\n- BTC ${fmt(btc.liveP, "BTCUSDT")} | ${btc.extraKey}=${btc.extraVal} | Trigger ${btc.targetLabel}=${fmt(btc.targetLine, "BTCUSDT")} | Sup ${fmt(srB.sup, "BTCUSDT")} / Res ${fmt(srB.res, "BTCUSDT")}\n- ETH ${fmt(eth.liveP, "ETHUSDT")} | ${eth.extraKey}=${eth.extraVal} | Trigger ${eth.targetLabel}=${fmt(eth.targetLine, "ETHUSDT")} | Sup ${fmt(srE.sup, "ETHUSDT")} / Res ${fmt(srE.res, "ETHUSDT")}`;
     }
 
     function runCalculator() {
@@ -1128,7 +1388,6 @@ Live Data:
         ? Math.min(...bars.slice(-4, -1).map(b => b.l)) * 0.998
         : Math.max(...bars.slice(-4, -1).map(b => b.h)) * 1.002;
       const atrSL = calcDir === "LONG" ? entry - 1.2 * atr : entry + 1.2 * atr;
-      // Pick whichever is safer (wider enough to avoid noise, but anchored to structure)
       const sl = calcDir === "LONG" ? Math.min(structSL, atrSL) : Math.max(structSL, atrSL);
       const risk = Math.abs(entry - sl);
       const riskPct = (risk / entry * 100).toFixed(2);
@@ -1148,20 +1407,12 @@ Live Data:
       const now = Date.now();
       const fmtLeft = ms => {
         const sec = Math.max(0, Math.floor(ms / 1000));
-        const h = Math.floor(sec / 3600);
-        const m = Math.floor((sec % 3600) / 60);
-        const s = sec % 60;
+        const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
         return h > 0 ? `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}` : `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
       };
       document.getElementById("candleTimer15m").textContent = fmtLeft(900000 - (now % 900000));
       document.getElementById("candleTimer1h").textContent = fmtLeft(3600000 - (now % 3600000));
       document.getElementById("candleTimer4h").textContent = fmtLeft(14400000 - (now % 14400000));
-    }
-
-    function renderAll() {
-      const b = evaluateCoin("BTCUSDT");
-      const e = evaluateCoin("ETHUSDT");
-      updateOutlookAndLiquidation(b, e);
     }
 
     function connectWS() {
@@ -1173,11 +1424,9 @@ Live Data:
       };
       ws.onmessage = ev => {
         const msg = JSON.parse(ev.data);
-        const stream = msg.stream || "";
-        const data = msg.data;
-        if (!data) return;
+        const stream = msg.stream || "", data = msg.data;
+        if (!data || !state[data.s]) return;
         const sym = data.s;
-        if (!state[sym]) return;
         if (stream.includes("miniTicker")) {
           state[sym].price = +data.c;
           const o = +data.o;
@@ -1189,11 +1438,7 @@ Live Data:
           const arr = state[sym].k15;
           if (arr.length && arr[arr.length - 1].t === bar.t) arr[arr.length - 1] = bar;
           else if (arr.length) arr.push(bar);
-          if (k.x) {
-            loadAll(); // On 15m close, refresh 1H/4H/depth too
-          } else {
-            renderAll();
-          }
+          if (k.x) loadAll(); else renderSelectedDesk();
         }
       };
       ws.onclose = () => {
@@ -1205,7 +1450,8 @@ Live Data:
 
     async function loadAll() {
       await Promise.all([loadSymbolData("BTCUSDT"), loadSymbolData("ETHUSDT")]);
-      renderAll();
+      renderLeaderboard();
+      renderSelectedDesk();
       if (!document.getElementById("calcEntry").value && state.BTCUSDT.price) {
         document.getElementById("calcEntry").value = fmt(state.BTCUSDT.price, "BTCUSDT");
         runCalculator();
@@ -1218,19 +1464,35 @@ Live Data:
         if (I18N[lang][key]) el.textContent = I18N[lang][key];
       });
       document.getElementById("soundToggle").innerHTML = `🔔 <span>${soundOn ? I18N[lang].soundOn : I18N[lang].soundOff}</span>`;
-      renderAll();
+      renderLeaderboard();
+      renderSelectedDesk();
     }
 
-    // Event bindings
-    document.getElementById("langToggle").addEventListener("click", () => {
-      lang = lang === "zh" ? "en" : "zh";
-      applyI18n();
-    });
-    document.getElementById("soundToggle").addEventListener("click", () => {
-      soundOn = !soundOn;
-      applyI18n();
-    });
+    document.getElementById("langToggle").addEventListener("click", () => { lang = lang === "zh" ? "en" : "zh"; applyI18n(); });
+    document.getElementById("soundToggle").addEventListener("click", () => { soundOn = !soundOn; applyI18n(); });
     document.getElementById("refreshBtn").addEventListener("click", loadAll);
+
+    document.getElementById("lbCoinBTC").addEventListener("click", () => {
+      lbCoin = "BTCUSDT";
+      document.getElementById("lbCoinBTC").classList.add("active");
+      document.getElementById("lbCoinETH").classList.remove("active");
+      renderLeaderboard();
+    });
+    document.getElementById("lbCoinETH").addEventListener("click", () => {
+      lbCoin = "ETHUSDT";
+      document.getElementById("lbCoinETH").classList.add("active");
+      document.getElementById("lbCoinBTC").classList.remove("active");
+      renderLeaderboard();
+    });
+    document.querySelectorAll("[data-days]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        lbDays = +btn.getAttribute("data-days");
+        document.querySelectorAll("[data-days]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderLeaderboard();
+      });
+    });
+
     document.getElementById("tf15mBtn").addEventListener("click", () => {
       chartTf = "15m";
       document.getElementById("tf15mBtn").classList.add("active");
@@ -1257,10 +1519,7 @@ Live Data:
     });
     document.getElementById("fillLiveBtn").addEventListener("click", () => {
       const sym = document.getElementById("calcCoin").value;
-      if (state[sym].price) {
-        document.getElementById("calcEntry").value = fmt(state[sym].price, sym);
-        runCalculator();
-      }
+      if (state[sym].price) { document.getElementById("calcEntry").value = fmt(state[sym].price, sym); runCalculator(); }
     });
     document.getElementById("calcRunBtn").addEventListener("click", runCalculator);
     document.getElementById("calcEntry").addEventListener("input", runCalculator);
