@@ -358,6 +358,12 @@
             <span id="srLabel-BTCUSDT">支撑 -- / 压力 --</span>
           </div>
           <svg class="chart-svg" id="svg-BTCUSDT" viewBox="0 0 460 150" preserveAspectRatio="none"></svg>
+          <div style="display:flex;gap:12px;font-size:11px;color:var(--fog);margin-top:4px;flex-wrap:wrap;">
+            <span><span style="color:#fff0cc">━━</span> <span data-i18n="legReal">实际走势</span></span>
+            <span><span style="color:#cc9166">┈┈</span> <span data-i18n="legPred">预测15m</span></span>
+            <span><span style="color:#6ec295">╌╌</span> <span data-i18n="legSup">支撑</span></span>
+            <span><span style="color:#d96b78">╌╌</span> <span data-i18n="legRes">压力</span></span>
+          </div>
         </div>
       </article>
 
@@ -379,6 +385,12 @@
             <span id="srLabel-ETHUSDT">支撑 -- / 压力 --</span>
           </div>
           <svg class="chart-svg" id="svg-ETHUSDT" viewBox="0 0 460 150" preserveAspectRatio="none"></svg>
+          <div style="display:flex;gap:12px;font-size:11px;color:var(--fog);margin-top:4px;flex-wrap:wrap;">
+            <span><span style="color:#fff0cc">━━</span> <span data-i18n="legReal">实际走势</span></span>
+            <span><span style="color:#cc9166">┈┈</span> <span data-i18n="legPred">预测15m</span></span>
+            <span><span style="color:#6ec295">╌╌</span> <span data-i18n="legSup">支撑</span></span>
+            <span><span style="color:#d96b78">╌╌</span> <span data-i18n="legRes">压力</span></span>
+          </div>
         </div>
       </article>
     </section>
@@ -512,6 +524,7 @@
         entryLabel: "开仓价", sizeLabel: "仓位", fillLive: "填入现价",
         tierAnt: "蚂蚁仓", tierLight: "轻仓", tierMid: "中仓", tierHeavy: "偏重仓",
         pinOrder: "挂单监控", pinnedTitle: "我的挂单实时监控（自动随现价更新）",
+        legReal: "实际走势", legPred: "预测15m", legSup: "支撑", legRes: "压力",
         promptHint: "随时复制发给任何 AI（已填好当前策略 + 实时价格）", togglePrompt: "展开查看", copyBtn: "一键复制提示词",
         footer: "Binance 公开实时流（免 Key 零权限） · 仅作客观数据参考，请用逐仓并带好止损。"
       },
@@ -528,6 +541,7 @@
         entryLabel: "Entry Price", sizeLabel: "Position", fillLive: "Use Live",
         tierAnt: "Tiny", tierLight: "Light", tierMid: "Medium", tierHeavy: "Heavy",
         pinOrder: "Track Position", pinnedTitle: "Tracked Positions (Live Alerts)",
+        legReal: "Actual", legPred: "15m Forecast", legSup: "Support", legRes: "Resistance",
         promptHint: "Copy prompt for any AI (pre-filled with live data)", togglePrompt: "Show", copyBtn: "Copy Prompt",
         footer: "Binance Public Stream (No API Key) · Educational data only, always use Isolated Margin + Stop Loss."
       }
@@ -778,21 +792,67 @@
       return { sup, res };
     }
 
+    function predict15mPath(sym, liveP, sup, res) {
+      const s = state[sym];
+      const k15 = s.k15;
+      if (!k15 || k15.length < 25) return [liveP, liveP, liveP];
+      const c15 = k15.map(b => b.c);
+      const e15 = calcEMA(c15, 20);
+      const r15 = calcRSI(c15, 14).slice(-1)[0] || 50;
+      const atr15 = calcATR(k15.slice(-30), 14) || liveP * 0.002;
+      const slope = e15[e15.length - 1] - e15[e15.length - 3];
+
+      let bidShare = 0.5;
+      if (s.depth && s.depth.bids && s.depth.asks) {
+        let bv = 0, av = 0;
+        s.depth.bids.slice(0, 30).forEach(x => bv += +x[1]);
+        s.depth.asks.slice(0, 30).forEach(x => av += +x[1]);
+        if (bv + av > 0) bidShare = bv / (bv + av);
+      }
+
+      // Direction score (-1 to +1)
+      let bias = 0;
+      bias += slope > 0 ? 0.35 : -0.35;
+      bias += (r15 - 50) / 50 * 0.35;
+      bias += (bidShare - 0.5) * 0.6;
+      bias = Math.max(-1, Math.min(1, bias));
+
+      const stepDelta = bias * atr15 * 0.32;
+      const p1 = liveP + stepDelta * 0.8;
+      const p2 = p1 + stepDelta * 0.9;
+      let p3 = p2 + stepDelta;
+      // Soft clamp within support/resistance band so forecast respects structure
+      p3 = Math.max(sup * 0.999, Math.min(res * 1.001, p3));
+      return [p1, p2, p3];
+    }
+
     function drawChart(sym, tf) {
       const s = state[sym], bars = tf === "15m" ? s.k15 : s.k1;
       if (!bars || bars.length < 50) return;
-      const slice = bars.slice(-40), liveP = s.price || slice[slice.length - 1].c;
+      const slice = bars.slice(-36), liveP = s.price || slice[slice.length - 1].c;
       const { sup, res } = getSR(bars, liveP);
+      const pred = predict15mPath(sym, liveP, sup, res);
       document.getElementById(`srLabel-${sym}`).textContent = lang === "zh" ? `支撑 ${fmt(sup, sym)} / 压力 ${fmt(res, sym)}` : `Sup ${fmt(sup, sym)} / Res ${fmt(res, sym)}`;
 
-      const W = 460, H = 150, padL = 6, padR = 62, padT = 12, padB = 12;
-      const vals = [...slice.map(b => b.h), ...slice.map(b => b.l), sup, res];
+      const W = 460, H = 150, padL = 6, padR = 66, padT = 12, padB = 12;
+      const predSteps = 3;
+      const totalPts = slice.length + predSteps;
+      const vals = [...slice.map(b => b.h), ...slice.map(b => b.l), sup, res, ...pred, liveP];
       const minV = Math.min(...vals), maxV = Math.max(...vals), span = maxV - minV || 1;
       const yOf = v => padT + (1 - (v - minV) / span) * (H - padT - padB);
-      const xOf = idx => padL + (idx / (slice.length - 1)) * (W - padL - padR);
-      const pts = slice.map((b, idx) => `${xOf(idx).toFixed(1)},${yOf(b.c).toFixed(1)}`).join(" ");
+      const xOf = idx => padL + (idx / (totalPts - 1)) * (W - padL - padR);
+
+      // Actual line ends at current liveP
+      const actualPts = slice.map((b, idx) => {
+        const val = idx === slice.length - 1 ? liveP : b.c;
+        return `${xOf(idx).toFixed(1)},${yOf(val).toFixed(1)}`;
+      }).join(" ");
+
+      const lastIdx = slice.length - 1;
+      const lx = xOf(lastIdx).toFixed(1), ly = yOf(liveP).toFixed(1);
+      const predPts = [`${lx},${ly}`, ...pred.map((v, k) => `${xOf(lastIdx + 1 + k).toFixed(1)},${yOf(v).toFixed(1)}`)].join(" ");
+      const pxEnd = xOf(totalPts - 1).toFixed(1), pyEnd = yOf(pred[pred.length - 1]).toFixed(1);
       const yR = yOf(res).toFixed(1), yS = yOf(sup).toFixed(1);
-      const ly = yOf(slice[slice.length - 1].c).toFixed(1), lx = xOf(slice.length - 1).toFixed(1);
 
       document.getElementById(`svg-${sym}`).innerHTML = `
         <defs><linearGradient id="g-${sym}" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="rgb(174,147,87)"/><stop offset="50%" stop-color="rgb(255,240,204)"/><stop offset="100%" stop-color="rgb(204,145,102)"/></linearGradient></defs>
@@ -800,8 +860,11 @@
         <text x="${W-padR+5}" y="${+yR+3}" fill="#d96b78" font-size="10">${fmt(res, sym)}</text>
         <line x1="${padL}" y1="${yS}" x2="${W-padR}" y2="${yS}" stroke="#6ec295" stroke-width="1" stroke-dasharray="4 4" opacity="0.8"/>
         <text x="${W-padR+5}" y="${+yS+3}" fill="#6ec295" font-size="10">${fmt(sup, sym)}</text>
-        <polyline fill="none" stroke="url(#g-${sym})" stroke-width="2" stroke-linecap="round" points="${pts}"/>
-        <circle cx="${lx}" cy="${ly}" r="3" fill="#fff0cc"/>
+        <polyline fill="none" stroke="url(#g-${sym})" stroke-width="2" stroke-linecap="round" points="${actualPts}"/>
+        <polyline fill="none" stroke="#cc9166" stroke-width="1.8" stroke-dasharray="3 3" stroke-linecap="round" points="${predPts}"/>
+        <circle cx="${pxEnd}" cy="${pyEnd}" r="2.5" fill="none" stroke="#cc9166" stroke-width="1.5"/>
+        <text x="${W-padR+5}" y="${+pyEnd+3}" fill="#cc9166" font-size="9.5">${fmt(pred[2], sym)}</text>
+        <circle cx="${lx}" cy="${ly}" r="3.5" fill="#ffffff"/>
       `;
     }
 
