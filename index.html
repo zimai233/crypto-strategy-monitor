@@ -2039,33 +2039,42 @@
       const beThresh = highVol ? 0.90 : isChop ? 0.65 : 0.80, halfThresh = highVol ? 1.15 : isChop ? 0.85 : 1.00, nearSlThresh = highVol ? -0.82 : -0.75;
       const regimeTag = highVol ? (lang==="zh"?"高波动防插针":"High-Vol") : isChop ? (lang==="zh"?"震荡快收":"Chop") : (lang==="zh"?"顺势拿住":"Trend");
       const slBreached = o.dir === "LONG" ? liveP <= o.sl : liveP >= o.sl;
+      const isBeSet = o.dir === "LONG" ? o.sl >= o.entry * 0.9999 : o.sl <= o.entry * 1.0001;
+      const lev = o.lev || 20, origR = Math.abs(o.entry - (o.origSl || o.sl)) / o.entry;
+      const tp1Roi = origR * 100 * lev, tp2Roi = tp1Roi * 2;
+      const cPct = tradePrefs.closePct || 50;
 
       let badgeTxt = lang==="zh"?"拿住":"HOLD", warnTxt = "", warnColor = "var(--amber)", warnIc = "clock";
       if (slBreached || pnlR <= -1.0) {
-        badgeTxt = lang==="zh"?"立刻平仓":"EXIT"; warnTxt = o.halfClosed ? (lang==="zh"?"触及保本，稳赚平仓":"Hit BE SL") : (lang==="zh"?"已破止损！立刻离场":"SL Hit! Close now");
+        badgeTxt = lang==="zh"?"立刻平仓":"EXIT"; warnTxt = o.halfClosed ? (lang==="zh"?"触及保本/移动止损，稳赚平仓":"Hit BE/Trail SL") : (lang==="zh"?"已破止损！立刻离场":"SL Hit! Close now");
         warnColor = "var(--red)"; warnIc = "alert-triangle";
         triggerAlert(`sl_${o.sym}_${o.entry}`, `${symShort} 触发止损`, `现价 ${fmt(liveP, o.sym)} 已触及 ${fmt(o.sl, o.sym)}`, "danger");
-      } else if (o.halfClosed && Math.abs(o.sl - o.entry) < 1e-6) {
-        // Post-Action Strategy: 50% closed + Breakeven set -> House-Money Trailing Strategy
+      } else if (o.halfClosed && isBeSet) {
+        // Post-Action Strategy: Partial closed + Breakeven set -> House-Money Trailing Strategy
         if (pnlR >= 2.0) {
-          badgeTxt = lang==="zh"?"底仓全平":"EXIT ALL"; warnTxt = lang==="zh"?`底仓吃满 TP2 (+${pnlR.toFixed(2)}R)！全部落袋`:`Runner hit TP2! Close all.`;
+          badgeTxt = lang==="zh"?"底仓全平":"EXIT ALL"; warnTxt = lang==="zh"?`底仓吃满 TP2 (${fmt(o.tp2, o.sym)} · +${tp2Roi.toFixed(0)}%)！全部落袋`:`Runner hit TP2 (${fmt(o.tp2, o.sym)})! Close all.`;
           warnColor = "var(--green)"; warnIc = "check-circle";
         } else if (pnlR >= 1.5) {
-          badgeTxt = lang==="zh"?"上移锁利":"TRAIL TP1"; warnTxt = lang==="zh"?`底仓零风险策略：把止损上移到 ${fmt(o.tp1, o.sym)} 锁死利润，剩仓博 TP2`:`Move SL to ${fmt(o.tp1, o.sym)} & ride to TP2.`;
+          badgeTxt = lang==="zh"?"上移锁利":"TRAIL TP1"; warnTxt = lang==="zh"?`已到 +1.5R：把止损移到 TP1 (${fmt(o.tp1, o.sym)}) 锁死利润，剩仓博 TP2 (${fmt(o.tp2, o.sym)})`:`Move SL to TP1 (${fmt(o.tp1, o.sym)}) & ride to TP2.`;
           warnColor = "var(--green)"; warnIc = "check-circle";
         } else if (!trendAligned) {
-          badgeTxt = lang==="zh"?"底仓止盈":"TAKE REST"; warnTxt = lang==="zh"?"底仓策略：大方向已转弱，可随时把剩下一半全平落袋":"Trend weakened: take remaining profit.";
+          badgeTxt = lang==="zh"?"底仓止盈":"TAKE REST"; warnTxt = lang==="zh"?`大方向转弱：可现价全平底仓落袋，或守保本 ${fmt(o.sl, o.sym)} 等 TP2`:`Trend weakened: take remaining profit or hold BE.`;
           warnColor = "var(--amber)"; warnIc = "clock";
         } else {
-          badgeTxt = lang==="zh"?"底仓博弈":"RUNNER"; warnTxt = lang==="zh"?`底仓零风险策略：已平半+保本，拿住底仓博 TP2 (${fmt(o.tp2, o.sym)})`:`House-money runner: hold for TP2 (${fmt(o.tp2, o.sym)}).`;
+          badgeTxt = lang==="zh"?"底仓博弈":"RUNNER"; warnTxt = lang==="zh"?`已平${cPct}%+保本：拿住底仓博 TP2 ${fmt(o.tp2, o.sym)} (+${tp2Roi.toFixed(0)}%)；到 ${fmt(o.tp15, o.sym)} 可上移止损`:`Runner: hold for TP2 ${fmt(o.tp2, o.sym)}; trail at ${fmt(o.tp15, o.sym)}.`;
           warnColor = "var(--green)"; warnIc = "check-circle";
         }
-      } else if (Math.abs(o.sl - o.entry) < 1e-6 && !o.halfClosed) {
+      } else if (isBeSet && !o.halfClosed) {
         // Post-Action Strategy: Breakeven set, full size still open
-        badgeTxt = pnlR >= halfThresh ? (lang==="zh"?"平一半":"CLOSE 50%") : (lang==="zh"?"保本拿着":"BE HOLD");
-        warnTxt = pnlR >= halfThresh
-          ? (lang==="zh"?`保本策略：已到 +${pnlR.toFixed(2)}R，先平一半落袋，底仓继续博 TP2`:`BE strategy: close 50% now & let rest run.`)
-          : (lang==="zh"?`保本防守策略：本金零风险，拿住等 ${fmt(o.tp1, o.sym)} 再平一半`:`BE protected: hold for ${fmt(o.tp1, o.sym)} to trim 50%.`);
+        if (pnlR >= 2.0) {
+          badgeTxt = lang==="zh"?"全平落袋":"EXIT ALL"; warnTxt = lang==="zh"?`已达 TP2 (${fmt(o.tp2, o.sym)} · +${tp2Roi.toFixed(0)}%)，全部止盈落袋`:`Hit TP2 (${fmt(o.tp2, o.sym)})! Take full profit.`;
+        } else if (pnlR >= halfThresh) {
+          badgeTxt = lang==="zh"?`平${cPct}%`:`CLOSE ${cPct}%`;
+          warnTxt = lang==="zh"?`已到第一止盈位：先平 ${cPct}% 落袋，剩仓继续博 TP2 (${fmt(o.tp2, o.sym)} · +${tp2Roi.toFixed(0)}%)`:`Hit TP1: close ${cPct}% now & let rest run to TP2 (${fmt(o.tp2, o.sym)}).`;
+        } else {
+          badgeTxt = lang==="zh"?"保本拿着":"BE HOLD";
+          warnTxt = lang==="zh"?`保本已设 (${fmt(o.sl, o.sym)})：下一止盈看 ${fmt(o.tp1, o.sym)} (+${tp1Roi.toFixed(0)}%) 平 ${cPct}%，终极 TP2 ${fmt(o.tp2, o.sym)}`:`BE set (${fmt(o.sl, o.sym)}): next TP1 ${fmt(o.tp1, o.sym)} (trim ${cPct}%), TP2 ${fmt(o.tp2, o.sym)}.`;
+        }
         warnColor = "var(--green)"; warnIc = "check-circle";
       } else if (pnlR >= 2.0) {
         badgeTxt = lang==="zh"?"全平落袋":"EXIT ALL"; warnTxt = lang==="zh"?"到达 TP2，全部止盈落袋":"Hit TP2! Take full profit";
@@ -2116,6 +2125,7 @@
       const slRoi = -(Math.abs(o.entry - o.sl) / o.entry) * 100 * lev, tp1Roi = origR * 100 * lev, tp2Roi = tp1Roi * 2;
       const canBE = a.pnlR >= a.beThresh && (o.dir === "LONG" ? o.sl < bePrice * 0.9999 : o.sl > bePrice * 1.0001);
       const canHalf = a.pnlR >= a.halfThresh && !o.halfClosed;
+      const canTrailTp1 = o.halfClosed && a.pnlR >= 1.5 && (o.dir === "LONG" ? o.sl < o.tp1 * 0.9999 : o.sl > o.tp1 * 1.0001);
       const isEdit = editingOrderIdx === idx, isHist = histOpenIdx === idx;
       const histArr = o.history || [{ t: "--", action: lang==="zh"?"开仓":"Open", detail: `${lev}x @ ${fmt(o.entry, o.sym)}` }];
       const histHtml = isHist ? `
@@ -2161,6 +2171,7 @@
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             ${a.canRoll?`<button class="pill-btn active act-roll" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;">${lang==="zh"?`滚仓+${tradePrefs.rollPct}%`:`Roll +${tradePrefs.rollPct}%`}</button>`:""}
             ${canHalf?`<button class="pill-btn act-half" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border-color:var(--green);">${lang==="zh"?`平${tradePrefs.closePct}%+保本`:`${tradePrefs.closePct}%+BE`}</button>`:""}
+            ${canTrailTp1?`<button class="pill-btn trail-tp1" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border-color:var(--green);">${lang==="zh"?"移损至TP1":"SL→TP1"}</button>`:""}
             ${canBE?`<button class="pill-btn move-be" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-color:var(--accent);">${lang==="zh"?`移保本`:`BE`}</button>`:""}
             <button class="pill-btn act-edit" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"编辑":"Edit"}</button>
             <button class="pill-btn act-hist" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?`历史(${histArr.length})`:`Log(${histArr.length})`}</button>
@@ -2191,6 +2202,12 @@
         const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i], beP = getBePrice(o);
         o.origSl = o.origSl || o.sl; o.sl = beP;
         addOrderHist(o, lang==="zh"?"移保本":"Move BE", `止损移至 ${fmt(beP, o.sym)}`);
+        savePinned(); renderPinnedOrders(); renderDesk();
+      }));
+      container.querySelectorAll(".trail-tp1").forEach(btn => btn.addEventListener("click", () => {
+        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i];
+        o.origSl = o.origSl || o.sl; o.sl = o.tp1;
+        addOrderHist(o, lang==="zh"?"移动锁利":"Trail TP1", `止损移至 TP1 ${fmt(o.tp1, o.sym)}`);
         savePinned(); renderPinnedOrders(); renderDesk();
       }));
       container.querySelectorAll(".act-hist").forEach(btn => btn.addEventListener("click", () => {
