@@ -605,6 +605,9 @@
       </div>
     </section>
 
+    <!-- Market Regime Shift / High-Risk Safety Guard -->
+    <div id="dangerGuardBanner" style="display:none;margin:10px 0 2px;padding:10px 14px;border-radius:12px;border:1px solid var(--red);background:var(--red-soft);font-size:12.5px;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;"></div>
+
     <!-- PRIMARY FOCUS: BTC & ETH Live Desk -->
     <section class="coin-grid">
       <!-- BTC -->
@@ -941,6 +944,7 @@
           <button class="seg-pill" data-days="365">365D</button>
         </div>
       </div>
+      <div id="lbRegimeBanner" style="margin-bottom:10px;padding:8px 11px;border-radius:10px;border:1px solid var(--border);background:var(--surface-elev);font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"></div>
       <div class="lb-wrap">
         <table class="lb-table">
           <thead>
@@ -1002,7 +1006,7 @@
     let weatherExpanded = false, weatherMonthOffset = 0, lastPinRender = 0, editingOrderIdx = -1, calcWhyOpen = false, floatMinimized = false;
     const chartTfOverride = { BTCUSDT: null, ETHUSDT: null };
     const alertHistory = [], disabledDims = new Set();
-    let liveNewsBias = -0.2, liveUSBias = -0.2, liveUSTag = "预计偏利空", liveUSCls = "tag-bear", liveUSNote = "未开盘·预测偏空";
+    let liveNewsBias = -0.2, liveUSBias = -0.2, liveUSTag = "预计偏利空", liveUSCls = "tag-bear", liveUSNote = "未开盘·预测偏空", liveNewsHotCount = 0;
     let ws = null, audioCtx = null;
     const firedAlerts = new Map();
 
@@ -1406,6 +1410,50 @@
       return { trades: res.length, winRate, netR, maxDD, score: netR * (winRate / 100) - maxDD * 0.25, tradesList };
     }
 
+    const REV_STRATS = new Set(["boll_rev", "fake_2b", "gold_pit", "night_owl"]);
+    function evalMarketDanger() {
+      const reasons = [];
+      let spike15m = false, bigMove24 = false, highAtr = false;
+      for (const sym of ["BTCUSDT", "ETHUSDT"]) {
+        const s = state[sym]; if (!s || s.k1.length < 20) continue;
+        const p = s.price || s.k1[s.k1.length - 1].c;
+        const atrPct = (calcATR(s.k1.slice(-30), 14) || 0) / p;
+        if (atrPct >= 0.015) highAtr = true;
+        const l15 = s.k15.slice(-1)[0];
+        if (l15 && (l15.h - l15.l) / p >= 0.014) spike15m = true;
+        if (Math.abs(s.chg24 || 0) >= 5.5) bigMove24 = true;
+      }
+      const nowD = new Date(Date.now() + 8 * 3600000), bjHr = nowD.getUTCHours(), bjMin = nowD.getUTCMinutes();
+      const usOpenWindow = (bjHr === 21 && bjMin >= 55) || (bjHr === 22 && bjMin <= 59);
+      const hotMacro = liveNewsHotCount >= 2 || Math.abs(liveUSBias) >= 0.45;
+      if (spike15m) reasons.push(lang==="zh"?"15m 剧烈插针":"15m Spike");
+      if (bigMove24) reasons.push(lang==="zh"?"24H 剧烈涨跌 (>5.5%)":"24H >5.5% Move");
+      if (highAtr) reasons.push(lang==="zh"?"波动率飙升":"High ATR");
+      if (usOpenWindow) reasons.push(lang==="zh"?"美股开盘±30m":"US Open Window");
+      if (hotMacro) reasons.push(lang==="zh"?"高危宏观消息":"Hot Macro News");
+      const stopNew = spike15m || bigMove24 || highAtr || (usOpenWindow && hotMacro);
+      const level = stopNew ? "danger" : (usOpenWindow || hotMacro) ? "warn" : "normal";
+      return { level, stopNew, reasons };
+    }
+
+    function evalStratRegimeFit(strat, sym) {
+      const danger = evalMarketDanger();
+      if (danger.stopNew) return { level: "danger", cls: "tag-bear", txt: lang==="zh"?"高危避险":"Avoid Now", note: lang==="zh"?"检测到剧变/高危波动，建议暂停开新单空仓观望":"High-risk shift: pause new trades" };
+      const r7 = runBacktest(strat, sym, 7);
+      const ev = state[sym]?.k1?.length >= 30 ? evalLive(sym, strat) : { trend: "NONE" };
+      const isRev = REV_STRATS.has(strat.id);
+      if (r7.trades >= 2 && r7.netR < -0.8) {
+        return { level: "warn", cls: "tag-bear", txt: lang==="zh"?"近7D走弱":"7D Weak", note: lang==="zh"?`近7天回测 ${r7.netR.toFixed(1)}R（胜率 ${r7.winRate.toFixed(0)}%），当前行情可能已切换`:`Recent 7D weak (${r7.netR.toFixed(1)}R)` };
+      }
+      if (ev.trend === "NONE" && !isRev) {
+        return { level: "warn", cls: "tag-hot", txt: lang==="zh"?"震荡慎用":"Chop Mismatch", note: lang==="zh"?"当前大周期无明确方向，趋势策略易来回打脸，建议轻仓或等走顺":"Choppy market: trend strat prone to whipsaw" };
+      }
+      if (ev.trend !== "NONE" && isRev) {
+        return { level: "warn", cls: "tag-hot", txt: lang==="zh"?"单边慎用":"Trend Risk", note: lang==="zh"?"当前单边趋势明显，逆势震荡策略容易被单边拉爆":"Trending market: mean-reversion risky" };
+      }
+      return { level: "ok", cls: "tag-bull", txt: lang==="zh"?"当前适配":"Fits Now", note: lang==="zh"?"近7天与当前盘面节奏匹配":"Matches recent 7D & live regime" };
+    }
+
     function renderLeaderboard() {
       const cached = getDailyLbCache(lbCoin, lbDays);
       let rows = cached
@@ -1413,13 +1461,25 @@
         : STRATEGIES.map(st => ({ st, r: runBacktest(st, lbCoin, lbDays) })).sort((a, b) => b.r.score - a.r.score);
       if (!cached && lbDays > 30 && extHist[lbCoin][lbDays]) setDailyLbCache(lbCoin, lbDays, rows);
 
+      const dgr = evalMarketDanger();
+      const lbBan = document.getElementById("lbRegimeBanner");
+      if (lbBan) {
+        const curSt = STRATEGIES.find(x => x.id === selectedStrats[lbCoin]) || STRATEGIES[0];
+        const curFit = evalStratRegimeFit(curSt, lbCoin);
+        lbBan.style.borderColor = dgr.stopNew ? "var(--red)" : curFit.level !== "ok" ? "var(--amber)" : "var(--border)";
+        lbBan.innerHTML = dgr.stopNew
+          ? `<span style="color:var(--red);font-weight:600;">⚠ ${lang==="zh"?"兜底避险中：行情剧变/高危消息，建议暂停开新单空仓":"Safety Guard: Pause new trades now"}</span><span style="color:var(--text-2);font-size:11px;">${dgr.reasons.join(" · ")}</span>`
+          : `<span>${lang==="zh"?"当前盘面适配":"Live Regime"}: <span class="badge ${curFit.cls}">${curFit.txt}</span></span><span style="color:var(--text-2);font-size:11px;">${curFit.note}</span>`;
+      }
+
       document.getElementById("lbBody").innerHTML = rows.map((item, idx) => {
         const isSel = item.st.id === selectedStrats[lbCoin];
         const isRec = idx === 0 && item.r.netR > 0;
+        const fit = evalStratRegimeFit(item.st, lbCoin);
         const name = lang === "zh" ? item.st.nameZh : item.st.nameEn;
         return `<tr class="lb-row ${isSel ? "selected" : ""}" data-id="${item.st.id}">
           <td class="num">${idx + 1}</td>
-          <td><span style="display:inline-flex;align-items:center;gap:6px;">${ic(item.st.icon, "var(--text-3)")}<strong>${name}</strong>${isRec ? `<span class="badge tag-hot">★ ${lang==="zh"?"推荐":"Top"}</span>` : ""}</span></td>
+          <td><span style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;">${ic(item.st.icon, "var(--text-3)")}<strong>${name}</strong>${isRec ? `<span class="badge tag-hot">★ ${lang==="zh"?"推荐":"Top"}</span>` : ""}<span class="badge ${fit.cls}" style="font-size:10px;">${fit.txt}</span></span></td>
           <td class="num" style="color:${item.r.winRate>=50?"var(--green)":"var(--text-2)"}">${item.r.winRate.toFixed(1)}%</td>
           <td class="num" style="color:${item.r.netR>=0?"var(--green)":"var(--red)"};font-weight:600;">${item.r.netR>=0?"+":""}${item.r.netR.toFixed(1)}R</td>
           <td class="num" style="color:var(--text-3)">-${item.r.maxDD.toFixed(1)}R</td>
@@ -1882,11 +1942,26 @@
 
     function renderDesk() {
       renderWeather();
+      const dgr = evalMarketDanger(), dBan = document.getElementById("dangerGuardBanner");
+      if (dBan) {
+        if (dgr.level === "normal") { dBan.style.display = "none"; }
+        else {
+          dBan.style.display = "flex";
+          const isRed = dgr.stopNew;
+          dBan.style.borderColor = isRed ? "var(--red)" : "var(--amber)";
+          dBan.style.background = isRed ? "var(--red-soft)" : "var(--amber-soft)";
+          dBan.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="color:${isRed?"var(--red)":"var(--amber)"};">${isRed?(lang==="zh"?"🛑 避险熔断：检测到行情剧变/高危窗口，建议停下交易空仓观望":"🛑 Safety Guard: Pause trading & stay flat"):(lang==="zh"?"⚡ 高波动/消息敏感期：建议减仓降杠杆，严禁追单":"⚡ High-Vol / Macro Window: Trade light")}</strong>
+            <span style="color:var(--text-2);font-size:11.5px;">(${dgr.reasons.join(" · ")})</span>
+          </div>`;
+        }
+      }
       const evals = {};
       for (const sym of ["BTCUSDT", "ETHUSDT"]) {
         if (state[sym].k1.length < 30) continue;
         const strat = STRATEGIES.find(x => x.id === selectedStrats[sym]) || STRATEGIES[0];
         const ev = evalLive(sym, strat); evals[sym] = ev;
+        const fit = evalStratRegimeFit(strat, sym);
         document.getElementById(`price-${sym}`).textContent = fmt(ev.liveP, sym);
         const chg = state[sym].chg24 || 0, fr = (state[sym].funding || 0) * 100;
         document.getElementById(`meta-${sym}`).innerHTML = `24H <span style="color:${chg>=0?"var(--green)":"var(--red)"}">${chg>=0?"+":""}${chg.toFixed(2)}%</span> · ${lang==="zh"?"费率":"Fund"} ${fr>=0?"+":""}${fr.toFixed(3)}%`;
@@ -1894,7 +1969,9 @@
         document.getElementById(`stratLabel-${sym}`).textContent = `${chartTfOverride[sym] || ev.tf} · ${lang === "zh" ? strat.nameZh : strat.nameEn}`;
 
         const badge = document.getElementById(`badge-${sym}`), act = document.getElementById(`action-${sym}`);
-        const pillsHtml = `<div class="check-pills">${ev.checks.map(c => `<span class="chk-pill ${c.ok?"ok":c.bad?"no":""}">${c.ok?"✓":c.bad?"✕":"○"} ${c.text}</span>`).join("")}</div>${ev.timingWarn?`<div class="timing-tip">${ev.timingWarn}</div>`:""}`;
+        const fitWarn = dgr.stopNew ? (lang==="zh"?"🛑 兜底避险：行情剧变中，本信号建议跳过保持空仓":"🛑 Safety Guard: Skip signal & stay flat") : fit.level !== "ok" ? `⚠ ${fit.txt}：${fit.note}` : "";
+        const warnLine = [ev.timingWarn, fitWarn].filter(Boolean).join(" · ");
+        const pillsHtml = `<div class="check-pills">${ev.checks.map(c => `<span class="chk-pill ${c.ok?"ok":c.bad?"no":""}">${c.ok?"✓":c.bad?"✕":"○"} ${c.text}</span>`).join("")}</div>${warnLine?`<div class="timing-tip">${warnLine}</div>`:""}`;
         const quickBtn = (ev.sig === "LONG" || ev.sig === "SHORT") ? `<button type="button" class="pill-btn active quick-track-btn" data-qsym="${sym}" style="padding:3px 10px;font-size:11px;">+ ${lang==="zh"?"一键盯盘":"Track"}</button>` : "";
 
         if (ev.sig === "LONG") {
@@ -2321,21 +2398,22 @@
 
       const focusHtml = `<div class="news-focus-box"><div class="news-focus-head">${ic("star", "var(--accent)")}<span>${lang==="zh"?"接下来重点关注":"Watch Next"}</span></div>${watchItems.map(w => `<div class="news-focus-item"><div class="news-top"><span>${w.when}</span><span class="badge ${w.cls}">${w.tag}</span></div><div style="color:var(--text);font-weight:500;">${w.title}</div></div>`).join("")}</div>`;
 
-      let liveHtml = "", nSum = -0.25, nCnt = 1;
+      let liveHtml = "", nSum = -0.25, nCnt = 1, hotCnt = 0;
       try {
         const d = await fetchJson("https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent("https://www.coindesk.com/arc/outboundfeeds/rss/"), 6000);
         const items = (d.items || []).slice(0, 6).map(it => ({ it, sent: classifySentiment(it.title) })).sort((a, b) => (b.sent.hot ? 1 : 0) - (a.sent.hot ? 1 : 0));
-        items.slice(0, 4).forEach(({ sent }) => { nSum += sent.cls === "tag-bull" ? 0.5 : sent.cls === "tag-bear" ? -0.5 : 0; nCnt++; });
+        items.slice(0, 4).forEach(({ sent }) => { nSum += sent.cls === "tag-bull" ? 0.5 : sent.cls === "tag-bear" ? -0.5 : 0; nCnt++; if (sent.hot) hotCnt++; });
         liveHtml = items.slice(0, 4).map(({ it, sent }) => `<div class="news-item"><div class="news-top"><span>CoinDesk · ${(it.pubDate||"").slice(5,16)}</span><span>${sent.hot?`<span class="badge tag-hot" style="margin-right:4px;">★ ${lang==="zh"?"重点":"Key"}</span>`:""}<span class="badge ${sent.cls}">${lang==="zh"?sent.zh:sent.en}</span></span></div><a class="news-title" href="${it.link}" target="_blank" rel="noopener noreferrer">${it.title}</a></div>`).join("");
       } catch (e) {}
       if (!liveHtml) {
         try {
           const cc = await fetchJson("https://min-api.cryptocompare.com/data/v2/news/?lang=EN", 6000);
           const items = (cc.Data || []).slice(0, 6).map(it => ({ it, sent: classifySentiment(it.title) })).sort((a, b) => (b.sent.hot ? 1 : 0) - (a.sent.hot ? 1 : 0));
-          items.slice(0, 4).forEach(({ sent }) => { nSum += sent.cls === "tag-bull" ? 0.5 : sent.cls === "tag-bear" ? -0.5 : 0; nCnt++; });
+          items.slice(0, 4).forEach(({ sent }) => { nSum += sent.cls === "tag-bull" ? 0.5 : sent.cls === "tag-bear" ? -0.5 : 0; nCnt++; if (sent.hot) hotCnt++; });
           liveHtml = items.slice(0, 4).map(({ it, sent }) => `<div class="news-item"><div class="news-top"><span>${it.source_info?.name || "CryptoCompare"}</span><span>${sent.hot?`<span class="badge tag-hot" style="margin-right:4px;">★ ${lang==="zh"?"重点":"Key"}</span>`:""}<span class="badge ${sent.cls}">${lang==="zh"?sent.zh:sent.en}</span></span></div><a class="news-title" href="${it.url}" target="_blank" rel="noopener noreferrer">${it.title}</a></div>`).join("");
         } catch (e) {}
       }
+      liveNewsHotCount = hotCnt;
       if (!liveHtml) {
         liveHtml = `<div style="padding:12px;text-align:center;color:var(--text-3);font-size:12px;">${lang==="zh"?"新闻源暂时超时，将在下次自动重连刷新":"News feed timed out, retrying automatically"}</div>`;
       }
@@ -2561,10 +2639,11 @@
       lbEl.innerHTML = ranked.map((item, idx) => {
         const isSel = item.st.id === simStratId;
         const isRec = idx === 0 && item.r.netR > 0;
+        const fit = evalStratRegimeFit(item.st, simCoin);
         const name = lang === "zh" ? item.st.nameZh : item.st.nameEn;
         return `<tr class="lb-row ${isSel ? "selected" : ""}" data-simid="${item.st.id}">
           <td class="num">${idx + 1}</td>
-          <td><span style="display:inline-flex;align-items:center;gap:5px;">${ic(item.st.icon, "var(--text-3)")}<strong>${name}</strong>${isRec ? `<span class="badge tag-hot">★ ${lang==="zh"?"推荐":"Top"}</span>` : ""}</span></td>
+          <td><span style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;">${ic(item.st.icon, "var(--text-3)")}<strong>${name}</strong>${isRec ? `<span class="badge tag-hot">★ ${lang==="zh"?"推荐":"Top"}</span>` : ""}<span class="badge ${fit.cls}" style="font-size:10px;">${fit.txt}</span></span></td>
           <td class="num" style="color:${item.r.winRate>=50?"var(--green)":"var(--text-2)"}">${item.r.trades?item.r.winRate.toFixed(1)+"%":"--"}</td>
           <td class="num" style="color:${item.r.netR>=0?"var(--green)":"var(--red)"};font-weight:600;">${item.r.netR>=0?"+":""}${item.r.netR.toFixed(1)}R</td>
           <td class="num" style="color:var(--text-3)">${item.r.trades}</td>
