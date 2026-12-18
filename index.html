@@ -198,7 +198,7 @@
     .power-fill { height: 100%; background: var(--sage); transition: width 0.25s ease; }
     .dim-grid {
       display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 6px;
     }
     .dim-chip {
@@ -829,8 +829,8 @@
     let liveNewsBias = -0.25; // updated dynamically by loadNews()
     let ws = null, lastAlertKey = "";
     const state = {
-      BTCUSDT: { price: 0, k15: [], k1: [], k4: [], k1d: [], depth: null },
-      ETHUSDT: { price: 0, k15: [], k1: [], k4: [], k1d: [], depth: null }
+      BTCUSDT: { price: 0, k15: [], k1: [], k4: [], k1d: [], depth: null, funding: 0 },
+      ETHUSDT: { price: 0, k15: [], k1: [], k4: [], k1d: [], depth: null, funding: 0 }
     };
 
     const I18N = {
@@ -967,15 +967,19 @@
     }
 
     async function loadSymbol(sym) {
-      const [k15, k1, k4, k1d, t24, depth] = await Promise.all([
+      const [k15, k1, k4, k1d, t24, depth, prem] = await Promise.all([
         fetch(`${REST_BASE}/klines?symbol=${sym}&interval=15m&limit=1000`).then(r => r.json()),
         fetch(`${REST_BASE}/klines?symbol=${sym}&interval=1h&limit=1000`).then(r => r.json()),
         fetch(`${REST_BASE}/klines?symbol=${sym}&interval=4h&limit=400`).then(r => r.json()),
         fetch(`${REST_BASE}/klines?symbol=${sym}&interval=1d&limit=120`).then(r => r.json()),
         fetch(`${REST_BASE}/ticker/24hr?symbol=${sym}`).then(r => r.json()),
-        fetch(`${REST_BASE}/depth?symbol=${sym}&limit=80`).then(r => r.json())
+        fetch(`${REST_BASE}/depth?symbol=${sym}&limit=80`).then(r => r.json()),
+        fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then(r => r.json()).catch(() => null)
       ]);
-      state[sym] = { price: +t24.lastPrice, k15: parseK(k15), k1: parseK(k1), k4: parseK(k4), k1d: parseK(k1d), depth };
+      state[sym] = {
+        price: +t24.lastPrice, k15: parseK(k15), k1: parseK(k1), k4: parseK(k4), k1d: parseK(k1d), depth,
+        funding: prem && prem.lastFundingRate ? +prem.lastFundingRate : 0
+      };
     }
 
     function latestClosedIdx(parentBars, childCloseTime, parentMs) {
@@ -1676,7 +1680,21 @@
       const sUS = inUS ? -0.4 : -0.15;
       const nUS = inUS ? "美股交易时段波动大" : "非美股盘(等22:30)";
 
-      // 6. BTC / ETH Resonance
+      // 6. Liquidation Map (magnet pull toward nearest crowded liq cluster + funding rate)
+      const liveP = b.price || b.k1[b.k1.length - 1].c;
+      const srBtc = getSR(b.k1, liveP);
+      const distShortLiq = Math.max(1, srBtc.res * 1.002 - liveP);
+      const distLongLiq = Math.max(1, liveP - srBtc.sup * 0.998);
+      const liqRatio = (distLongLiq - distShortLiq) / (distLongLiq + distShortLiq); // >0 means short liq is closer (bullish squeeze magnet)
+      const fundAdj = Math.max(-0.35, Math.min(0.35, -(b.funding || 0) * 1500)); // negative funding -> crowded shorts -> squeeze up
+      const sLiq = Math.max(-0.85, Math.min(0.85, liqRatio * 0.8 + fundAdj));
+      const nLiq = sLiq > 0.15
+        ? `上方空单清算近(${fmt(srBtc.res, "BTCUSDT")})`
+        : sLiq < -0.15
+        ? `下方多单清算近(${fmt(srBtc.sup, "BTCUSDT")})`
+        : "上下清算磁吸均衡";
+
+      // 7. BTC / ETH Resonance
       const ce1 = e.k1.map(x => x.c), ee1 = calcEMA(ce1, 20), cb1 = b.k1.map(x => x.c), eb1 = calcEMA(cb1, 20);
       const bUp = cb1[cb1.length - 1] > eb1[eb1.length - 1], eUp = ce1[ce1.length - 1] > ee1[ee1.length - 1];
       let sCorr = 0, nCorr = "大饼二饼分化";
@@ -1684,11 +1702,12 @@
       else if (!bUp && !eUp) { sCorr = -0.75; nCorr = "双双受压1H均线"; }
 
       const dims = [
-        { id: "d4h", zh: "4H 趋势线", en: "4H Trend", baseW: 25, score: s4, note: n4 },
-        { id: "d15", zh: "1H/15m 动量", en: "1H/15m Mom", baseW: 20, score: s15, note: n15 },
-        { id: "dsent", zh: "市场情绪", en: "Sentiment", baseW: 15, score: sSent, note: nSent },
-        { id: "dnews", zh: "消息面/宏观", en: "News/Macro", baseW: 15, score: sNews, note: nNews },
-        { id: "dus", zh: "美股影响", en: "US Market", baseW: 15, score: sUS, note: nUS },
+        { id: "d4h", zh: "4H 趋势线", en: "4H Trend", baseW: 22, score: s4, note: n4 },
+        { id: "d15", zh: "1H/15m 动量", en: "1H/15m Mom", baseW: 18, score: s15, note: n15 },
+        { id: "dliq", zh: "清算地图", en: "Liq Map", baseW: 15, score: sLiq, note: nLiq },
+        { id: "dsent", zh: "市场情绪", en: "Sentiment", baseW: 12, score: sSent, note: nSent },
+        { id: "dnews", zh: "消息面/宏观", en: "News/Macro", baseW: 13, score: sNews, note: nNews },
+        { id: "dus", zh: "美股影响", en: "US Market", baseW: 10, score: sUS, note: nUS },
         { id: "dcorr", zh: "大二饼共振", en: "BTC/ETH Sync", baseW: 10, score: sCorr, note: nCorr }
       ];
 
