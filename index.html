@@ -2390,7 +2390,9 @@
           ? (lang === "zh" ? `${regimeTag} · 距止损 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点` : `Trend-aligned · ${fmt(Math.abs(liveP - o.sl), o.sym)} to SL`)
           : (lang === "zh" ? `逆势观察中 · 破 ${fmt(o.sl, o.sym)} 必须走` : `Counter-trend · Strict SL ${fmt(o.sl, o.sym)}`);
       }
-      return { symShort, liveP, pnlPct, pnlR, trendAligned, beThresh, halfThresh, badgeTxt, warnTxt, warnColor, warnIc };
+      const canRoll = pnlR >= 0.85 && trendAligned && !nearSR && !isHeavy && (o.rolled || 0) < 2;
+      const rollAvg = (o.entry + liveP * 0.4) / 1.4;
+      return { symShort, liveP, pnlPct, pnlR, trendAligned, beThresh, halfThresh, canRoll, rollAvg, badgeTxt, warnTxt, warnColor, warnIc };
     }
 
     let editingOrderIdx = -1;
@@ -2407,6 +2409,9 @@
       const canBE = a.pnlR >= a.beThresh && Math.abs(o.sl - o.entry) > 1e-6;
       const canHalf = a.pnlR >= a.halfThresh && !o.halfClosed;
       const isEdit = editingOrderIdx === idx;
+      const rollHintHtml = a.canRoll
+        ? `<div style="font-size:11px;color:var(--copper);margin-top:3px;">💡 顺势浮盈可滚仓：用盈利加 40% 后新均价约 ${fmt(a.rollAvg, o.sym)}，止损自动移到保本不倒亏</div>`
+        : (a.pnlR < -0.15 ? `<div style="font-size:11px;color:var(--fog);margin-top:3px;">⚠️ 浮亏状态严禁补仓/滚仓，按止损执行</div>` : "");
 
       const editHtml = isEdit ? `
         <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--graphite);display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:11px;">
@@ -2423,9 +2428,10 @@
       return `
         <div class="action-box" style="margin-bottom:8px;padding:${compact ? "10px" : "12px"};border-left-color:${a.warnColor};">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap;">
-            <strong style="font-size:${compact ? "12.5px" : "13.5px"};">${a.symShort} ${o.dir==="LONG"?"做多":"做空"} ${lev}x (${tierMap[o.tier]||"轻仓"}${o.halfClosed?"·已平半":""}) @ ${fmt(o.entry, o.sym)}</strong>
+            <strong style="font-size:${compact ? "12.5px" : "13.5px"};">${a.symShort} ${o.dir==="LONG"?"做多":"做空"} ${lev}x (${tierMap[o.tier]||"轻仓"}${o.halfClosed?"·已平半":""}${o.rolled?`·滚${o.rolled}次`:""}) @ ${fmt(o.entry, o.sym)}</strong>
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
               <span class="news-badge" style="color:${a.warnColor};">${a.badgeTxt}</span>
+              ${a.canRoll ? `<button class="pill-btn act-roll" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--copper);border-color:rgba(204,145,102,0.55);">滚仓+40%</button>` : ""}
               ${canHalf ? `<button class="pill-btn act-half" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--sage);border-color:rgba(110,194,149,0.5);">平一半</button>` : ""}
               ${canBE ? `<button class="pill-btn move-be" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--copper);border-color:rgba(204,145,102,0.5);">移保本</button>` : ""}
               <button class="pill-btn act-edit" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">编辑</button>
@@ -2438,12 +2444,34 @@
           <div style="font-size:11px;color:var(--fog);line-height:1.45;">
             现价 ${fmt(a.liveP, o.sym)} · <span style="color:${a.trendAligned?"var(--sage)":"var(--rose)"}">${a.trendAligned?"顺势":"逆势"}</span> · 建议止损回报 ${slRoi.toFixed(0)}% · 止盈回报 +${tp1Roi.toFixed(0)}%~+${tp2Roi.toFixed(0)}%
           </div>
+          ${rollHintHtml}
           ${editHtml}
         </div>
       `;
     }
 
     function bindOrderActions(container) {
+      container.querySelectorAll(".act-roll").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const i = +btn.getAttribute("data-idx");
+          const o = pinnedOrders[i];
+          const liveP = state[o.sym]?.price || o.entry;
+          const oldEntry = o.entry;
+          const newEntry = (oldEntry + liveP * 0.4) / 1.4;
+          o.origSl = o.origSl || o.sl;
+          o.entry = newEntry;
+          o.sl = o.dir === "LONG" ? Math.max(o.sl, oldEntry) : Math.min(o.sl, oldEntry);
+          o.rolled = (o.rolled || 0) + 1;
+          const r = Math.abs(newEntry - o.origSl) || newEntry * 0.008;
+          o.tp1 = o.dir === "LONG" ? newEntry + r : newEntry - r;
+          o.tp15 = o.dir === "LONG" ? newEntry + 1.5 * r : newEntry - 1.5 * r;
+          o.tp2 = o.dir === "LONG" ? newEntry + 2 * r : newEntry - 2 * r;
+          savePinned();
+          renderPinnedOrders();
+          renderDesk();
+          showToast("滚仓已记录", `${o.sym.replace("USDT","")} 新均价 ${fmt(newEntry, o.sym)} · 止损已上移至原开仓价保本`, "good");
+        });
+      });
       container.querySelectorAll(".act-edit").forEach(btn => {
         btn.addEventListener("click", () => {
           const i = +btn.getAttribute("data-idx");
