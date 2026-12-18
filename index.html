@@ -883,8 +883,34 @@
           <h2 style="font-family:var(--serif);font-size:20px;margin:2px 0 0;" data-i18n="reviewTitle">交易复盘本</h2>
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="pill-btn active" id="revToggleAddBtn" style="font-size:11px;padding:3px 10px;" data-i18n="revAddBtn">+ 录入复盘</button>
           <button type="button" class="pill-btn" id="clearReviewsBtn" style="font-size:11px;padding:3px 9px;" data-i18n="clearReviews">清空</button>
           <button type="button" class="pill-btn" id="closeReviewModal">✕</button>
+        </div>
+      </div>
+      <div id="revAddDrawer" style="display:none;background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center;">
+          <select id="revCoin" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:4px 8px;font-size:12px;">
+            <option value="BTCUSDT">BTC</option><option value="ETHUSDT">ETH</option>
+          </select>
+          <select id="revDir" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:4px 8px;font-size:12px;">
+            <option value="LONG">做多 LONG</option><option value="SHORT">做空 SHORT</option>
+          </select>
+          <input type="number" id="revLev" value="20" min="1" max="125" placeholder="杠杆" style="width:66px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:4px 8px;font-size:12px;" />
+          <select id="revPeak" style="flex:1;min-width:140px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:4px 8px;font-size:12px;">
+            <option value="0">盘中走势：基本没浮盈</option>
+            <option value="0.8">盘中走势：曾浮盈 (+0.8R 附近)</option>
+            <option value="1.6">盘中走势：曾大赚 (+1.5R 以上)</option>
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px;">
+          <input type="number" step="any" id="revEntry" placeholder="开仓价 Entry" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:12px;" />
+          <input type="number" step="any" id="revSL" placeholder="止损价 SL" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:12px;" />
+          <input type="number" step="any" id="revExit" placeholder="平仓价 Exit" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:12px;" />
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input type="text" id="revNote" placeholder="简述当时操作/心态（如：追高进场、没移保本、扛单了...）" style="flex:1;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12px;" />
+          <button type="button" class="primary-btn" id="revAnalyzeBtn" style="padding:5px 14px;font-size:12px;">生成分析</button>
         </div>
       </div>
       <div id="reviewSummary" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;"></div>
@@ -990,7 +1016,7 @@
         brandTitle: "合约小雷达", subtitle: "空仓看时机 · 持仓帮盯盘",
         soundOff: "提醒: 关", soundOn: "提醒: 开", histBtn: "记录", backToday: "回今天",
         simBtn: "模拟盘", simEyebrow: "按信号自带止盈止损 · 任意时段逐笔模拟复盘", simTitle: "信号模拟盘", simApply: "应用此策略到大盘", simFrom: "从", simTo: "到",
-        reviewBtn: "复盘", reviewEyebrow: "止损插针诊断 · 浮盈回撤复盘 · 避免重复踩坑", reviewTitle: "交易复盘本", clearReviews: "清空",
+        reviewBtn: "复盘", reviewEyebrow: "止损/盈利全复盘 · 支持手动录入诊断操作问题", reviewTitle: "交易复盘本", clearReviews: "清空", revAddBtn: "+ 录入复盘",
         weatherTitle: "七日晴雨表 + 2日预报", pulseLabel: "多维大盘风向", nextClose: "收线",
         btcName: "大饼", ethName: "二饼",
         lbEyebrow: "BTC / ETH 独立选策略 · 含双边 0.1% 手续费回测", lbTitle: "策略排行榜（15 个实战策略）",
@@ -1008,7 +1034,7 @@
         brandTitle: "Contract Radar", subtitle: "Entry Timing · Live Position Watch",
         soundOff: "Alerts: OFF", soundOn: "Alerts: ON", histBtn: "Log", backToday: "Today",
         simBtn: "Paper Sim", simEyebrow: "Signals traded with exact signal TP/SL across any period", simTitle: "Signal Paper Trading", simApply: "Apply Strategy", simFrom: "From", simTo: "To",
-        reviewBtn: "Review", reviewEyebrow: "SL / Wick-Hunt Diagnosis · Max Profit Drawdown", reviewTitle: "Post-Trade Review", clearReviews: "Clear",
+        reviewBtn: "Review", reviewEyebrow: "Win & Loss Diagnosis · Manual Entry & Critique", reviewTitle: "Post-Trade Review", clearReviews: "Clear", revAddBtn: "+ Add Trade",
         weatherTitle: "7D Weather + 2D Forecast", pulseLabel: "Market Pulse", nextClose: "Close",
         btcName: "Bitcoin", ethName: "Ethereum",
         lbEyebrow: "Independent BTC/ETH selection · 0.1% fee adjusted", lbTitle: "Strategy Leaderboard (15)",
@@ -2646,50 +2672,82 @@
     };
     saveReviews();
 
-    function diagnoseClosedTrade(o, exitPrice) {
+    function diagnoseClosedTrade(o, exitPrice, extra = {}) {
       const a = evalOrderAdvice(o), lev = o.lev || 20;
+      const risk = Math.abs(o.entry - (o.origSl || o.sl)) || o.entry * 0.008;
+      const pnlR = (o.dir === "LONG" ? (exitPrice - o.entry) : (o.entry - exitPrice)) / risk;
       const roiPct = ((o.dir === "LONG" ? (exitPrice - o.entry) : (o.entry - exitPrice)) / o.entry) * 100 * lev;
-      const riskPct = Math.abs(o.entry - (o.origSl || o.sl)) / o.entry;
+      const riskPct = risk / o.entry;
       const k15 = state[o.sym]?.k15 || [], last2 = k15.slice(-2);
       const wickedOut = last2.some(b => {
         const body = Math.max(Math.abs(b.c - b.o), o.entry * 0.0005);
         if (o.dir === "LONG") return b.l <= o.sl && b.c > o.sl && (Math.min(b.o, b.c) - b.l) > body * 1.4;
         return b.h >= o.sl && b.c < o.sl && (b.h - Math.max(b.o, b.c)) > body * 1.4;
       });
+      const noteTxt = (extra.note || "").trim();
+      const maxR = Math.max(o.maxPnlR || 0, extra.maxPnlR || 0, pnlR);
       const tags = [], advices = [];
+      if (lev >= 50) {
+        tags.push({ cls: "tag-hot", txt: lang==="zh"?`高杠杆 (${lev}x)`:`High Lev (${lev}x)` });
+        advices.push(lang==="zh"?`${lev}x 杠杆容错率极低，正常 1% 反向波动就会触发大额回撤或爆仓。`:`${lev}x leverage leaves tiny margin for normal 1% swings.`);
+      }
+      if (/追|fomo|高了|低了/i.test(noteTxt)) {
+        tags.push({ cls: "tag-bear", txt: lang==="zh"?"追单入场":"Chased Entry" });
+        advices.push(lang==="zh"?"未等回踩 1H EMA20 观察位就追单，导致止损空间变差、心态被动。":"Entered without waiting for EMA20 pullback.");
+      }
+      if (/扛|没止损|重仓|梭哈/i.test(noteTxt)) {
+        tags.push({ cls: "tag-bear", txt: lang==="zh"?"风控纪律偏差":"Risk Discipline" });
+        advices.push(lang==="zh"?"扛单或重仓会放大单笔风险，务必开单前就定好逐仓与固定止损。":"Avoid averaging down or oversized positions without hard SL.");
+      }
       if (roiPct < 0) {
         if (wickedOut) {
           tags.push({ cls: "tag-bear", txt: lang==="zh"?"疑似插针扫损":"Wick Hunt" });
-          advices.push(lang==="zh"?"影线刺穿止损后迅速收回：止损贴得过紧或正好放在整数/前高低点密集区，下次参考「保守止损 (1.5x ATR)」留出缓冲。":"Price wicked through SL and snapped back; give more ATR buffer next time.");
+          advices.push(lang==="zh"?"影线刺穿止损后迅速收回：止损贴得过紧或正好放在前高低点密集区，下次参考「保守止损 (1.5x ATR)」留出缓冲。":"Price wicked through SL and snapped back; give more ATR buffer next time.");
         }
         if (riskPct < 0.005) {
           tags.push({ cls: "tag-bear", txt: lang==="zh"?"止损过窄 (<0.5%)":"Tight SL" });
           advices.push(lang==="zh"?"初始止损空间不足 0.5%，正常 15m 波动即可扫损，高杠杆也扛不住噪音。":"SL < 0.5% gets stopped by normal 15m noise.");
+        } else if (riskPct > 0.03) {
+          tags.push({ cls: "tag-bear", txt: lang==="zh"?"止损过宽 (>3%)":"Wide SL" });
+          advices.push(lang==="zh"?"止损幅度超过 3%，单笔亏损偏大，需降低仓位或等更贴近支撑/压力的入场点。":"SL > 3% risks too much; wait for tighter structure.");
         }
         if (!a.trendAligned) {
           tags.push({ cls: "tag-bear", txt: lang==="zh"?"逆势开仓/反转":"Counter-Trend" });
           advices.push(lang==="zh"?"持仓与 4H/1H 大方向相反，逆势单哪怕局部形态好看也极易被扫。":"Trade went against higher-timeframe trend.");
         }
-        if ((o.maxPnlR || 0) >= 0.7 && !o.halfClosed) {
-          tags.push({ cls: "tag-hot", txt: lang==="zh"?`浮盈转亏 (最高 +${o.maxPnlR.toFixed(2)}R)`:`Profit->Loss (+${o.maxPnlR.toFixed(2)}R)` });
-          advices.push(lang==="zh"?`盘中最高曾浮盈 +${o.maxPnlR.toFixed(2)}R，未及时点「移保本」导致利润回吐变亏损。`:`Reached +${o.maxPnlR.toFixed(2)}R before turning red; move SL to BE sooner.`);
+        if (maxR >= 0.7 && !o.halfClosed) {
+          tags.push({ cls: "tag-hot", txt: lang==="zh"?`浮盈转亏 (最高 +${maxR.toFixed(2)}R)`:`Profit->Loss (+${maxR.toFixed(2)}R)` });
+          advices.push(lang==="zh"?`盘中最高曾浮盈 +${maxR.toFixed(2)}R，未及时点「移保本」导致利润回吐变亏损。`:`Reached +${maxR.toFixed(2)}R before turning red; move SL to BE sooner.`);
         }
         if (!tags.length) {
           tags.push({ cls: "tag-neu", txt: lang==="zh"?"正常止损认赔":"Normal SL" });
           advices.push(lang==="zh"?"策略信号失效属于正常交易成本，严格止损本身就是对的，切忌不服气立刻反手追单。":"Valid SL execution; avoid revenge trading.");
         }
       } else {
+        if (!a.trendAligned) {
+          tags.push({ cls: "tag-hot", txt: lang==="zh"?"逆势侥幸盈利":"Counter-Trend Win" });
+          advices.push(lang==="zh"?"这单虽盈利但属于逆 4H/1H 大势，切勿因此养成逆势重仓习惯。":"Profitable but counter-trend; don't rely on counter-trend luck.");
+        }
+        if (maxR >= 1.5 && pnlR < maxR - 0.5) {
+          tags.push({ cls: "tag-hot", txt: lang==="zh"?`利润回吐 (最高 +${maxR.toFixed(2)}R)`:`Giveback (+${maxR.toFixed(2)}R)` });
+          advices.push(lang==="zh"?`盘中曾到 +${maxR.toFixed(2)}R，最终仅兑现 +${pnlR.toFixed(2)}R；下次到 +1.5R 记得把止损推到 TP1 锁利。`:`Gave back profit from +${maxR.toFixed(2)}R; trail SL to TP1 at +1.5R.`);
+        } else if (pnlR < 0.6 && a.trendAligned) {
+          tags.push({ cls: "tag-neu", txt: lang==="zh"?"过早落袋 (卖飞风险)":"Early Exit" });
+          advices.push(lang==="zh"?`顺势单仅拿了 +${pnlR.toFixed(2)}R 就全平了；下次建议先平一半+移保本，留底仓博 1.5R~2R 主浪。`:`Exited early at +${pnlR.toFixed(2)}R while trend aligned; trim 50% + BE and let rest run.`);
+        }
         if (o.halfClosed) tags.push({ cls: "tag-bull", txt: lang==="zh"?"分批+保本稳健":"Scaled + BE" });
         if (o.rolled) tags.push({ cls: "tag-bull", txt: lang==="zh"?`滚仓成功 ×${o.rolled}`:`Rolled ×${o.rolled}` });
-        if (!tags.length) tags.push({ cls: "tag-bull", txt: lang==="zh"?"顺势落袋":"Profitable Exit" });
-        advices.push(lang==="zh"?"执行果断，把盈利单安全落袋，继续保持等待下一个高胜率信号。":"Clean profitable exit; wait patiently for the next setup.");
+        if (!advices.length) {
+          tags.push({ cls: "tag-bull", txt: lang==="zh"?"顺势执行到位":"Clean Execution" });
+          advices.push(lang==="zh"?"入场、止损与止盈节奏都符合规则，把盈利单稳稳落袋，继续保持耐心。":"Solid execution aligned with rules; wait for next high-probability setup.");
+        }
       }
       return {
         id: Date.now() + Math.random().toString(36).slice(2, 6),
         time: new Date().toLocaleString(),
         sym: o.sym, dir: o.dir, lev, entry: o.entry, exitPrice, sl: o.sl,
-        roiPct, maxPnlR: o.maxPnlR || 0, tags, advice: advices[0], userTag: "", note: "",
-        history: o.history || []
+        roiPct, maxPnlR: maxR, tags, advice: advices.join(" · "), userTag: "", note: noteTxt,
+        manual: !!extra.manual, history: o.history || []
       };
     }
 
@@ -2738,9 +2796,11 @@
             <strong class="num" style="color:${win?"var(--green)":"var(--red)"}">${r.roiPct>=0?"+":""}${r.roiPct.toFixed(1)}%</strong>
           </div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0 4px;">
+            ${r.manual?`<span class="badge tag-neu">${lang==="zh"?"手动录入":"Manual"}</span>`:""}
             ${r.tags.map(t => `<span class="badge ${t.cls}">${t.txt}</span>`).join("")}
             <span style="font-size:11px;color:var(--text-3);margin-left:auto;">${r.time}</span>
           </div>
+          ${r.note?`<div style="font-size:11.5px;color:var(--text);margin-bottom:4px;">📝 ${r.note}</div>`:""}
           <div style="color:var(--text-2);line-height:1.5;margin-bottom:6px;">💡 ${r.advice}</div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
             ${selfTags.map(tg => `<button type="button" class="pill-btn rev-tag" data-ridx="${idx}" data-tag="${tg}" style="padding:1px 7px;font-size:10.5px;${r.userTag===tg?"background:var(--accent-soft);color:var(--accent);border-color:var(--accent);":""}">${tg}</button>`).join("")}
@@ -2754,6 +2814,34 @@
       }));
     }
 
+    document.getElementById("revToggleAddBtn").addEventListener("click", () => {
+      const d = document.getElementById("revAddDrawer");
+      const open = d.style.display === "none";
+      d.style.display = open ? "block" : "none";
+      if (open && !document.getElementById("revEntry").value) {
+        const sym = document.getElementById("revCoin").value;
+        const p = state[sym]?.price;
+        if (p) document.getElementById("revEntry").value = fmt(p, sym);
+      }
+    });
+    document.getElementById("revAnalyzeBtn").addEventListener("click", () => {
+      const sym = document.getElementById("revCoin").value, dir = document.getElementById("revDir").value;
+      const lev = Math.max(1, parseFloat(document.getElementById("revLev").value) || 20);
+      const entry = parseFloat(document.getElementById("revEntry").value);
+      const exitP = parseFloat(document.getElementById("revExit").value);
+      let sl = parseFloat(document.getElementById("revSL").value);
+      if (!(entry > 0 && exitP > 0)) { showToast(lang==="zh"?"请填写开仓价和平仓价":"Enter Entry & Exit", "", "danger"); return; }
+      if (!(sl > 0)) sl = dir === "LONG" ? entry * 0.992 : entry * 1.008;
+      const maxPnlR = parseFloat(document.getElementById("revPeak").value) || 0;
+      const note = document.getElementById("revNote").value || "";
+      const rev = diagnoseClosedTrade({ sym, dir, lev, entry, sl, origSl: sl }, exitP, { manual: true, maxPnlR, note });
+      tradeReviews.unshift(rev);
+      if (tradeReviews.length > 30) tradeReviews.pop();
+      saveReviews();
+      document.getElementById("revAddDrawer").style.display = "none";
+      document.getElementById("revNote").value = "";
+      renderReviewModal();
+    });
     document.getElementById("reviewBtn").addEventListener("click", () => {
       document.getElementById("reviewModal").style.display = "flex";
       renderReviewModal();
