@@ -556,6 +556,7 @@
       <div class="nav-actions">
         <span class="pill-btn"><span class="dot" id="wsDot"></span><span id="wsText">连接中</span></span>
         <button class="pill-btn" id="simBtn"><span data-i18n="simBtn">模拟盘</span></button>
+        <button class="pill-btn" id="reviewBtn"><span data-i18n="reviewBtn">复盘</span> <span id="reviewCnt" style="color:var(--accent);font-weight:600;">0</span></button>
         <button class="pill-btn" id="soundToggle"></button>
         <div class="alert-hist-wrap">
           <button class="pill-btn" id="alertHistBtn"><span data-i18n="histBtn">记录</span> <span id="alertHistCnt" style="color:var(--accent);font-weight:600;">0</span></button>
@@ -845,6 +846,24 @@
     </div>
   </div>
 
+  <!-- Post-Trade Review Modal -->
+  <div class="modal-backdrop" id="reviewModal">
+    <div class="modal-card" style="max-width:680px;">
+      <div class="strip-row" style="margin-bottom:12px;">
+        <div>
+          <span class="eyebrow" data-i18n="reviewEyebrow">止损插针诊断 · 浮盈回撤复盘 · 避免重复踩坑</span>
+          <h2 style="font-family:var(--serif);font-size:20px;margin:2px 0 0;" data-i18n="reviewTitle">交易复盘本</h2>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="pill-btn" id="clearReviewsBtn" style="font-size:11px;padding:3px 9px;" data-i18n="clearReviews">清空</button>
+          <button type="button" class="pill-btn" id="closeReviewModal">✕</button>
+        </div>
+      </div>
+      <div id="reviewSummary" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;"></div>
+      <div id="reviewList" style="max-height:52dvh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
   <!-- Strategy Leaderboard Modal -->
   <div class="modal-backdrop" id="stratModal">
     <div class="modal-card">
@@ -943,6 +962,7 @@
         brandTitle: "合约小雷达", subtitle: "空仓看时机 · 持仓帮盯盘",
         soundOff: "提醒: 关", soundOn: "提醒: 开", histBtn: "记录", backToday: "回今天",
         simBtn: "模拟盘", simEyebrow: "按信号自带止盈止损 · 过去 24 小时逐笔模拟复盘", simTitle: "24H 信号模拟盘", simApply: "应用此策略到大盘",
+        reviewBtn: "复盘", reviewEyebrow: "止损插针诊断 · 浮盈回撤复盘 · 避免重复踩坑", reviewTitle: "交易复盘本", clearReviews: "清空",
         weatherTitle: "七日晴雨表 + 2日预报", pulseLabel: "多维大盘风向", nextClose: "收线",
         btcName: "大饼", ethName: "二饼",
         lbEyebrow: "BTC / ETH 独立选策略 · 含双边 0.1% 手续费回测", lbTitle: "策略排行榜（15 个实战策略）",
@@ -960,6 +980,7 @@
         brandTitle: "Contract Radar", subtitle: "Entry Timing · Live Position Watch",
         soundOff: "Alerts: OFF", soundOn: "Alerts: ON", histBtn: "Log", backToday: "Today",
         simBtn: "Paper Sim", simEyebrow: "Past 24H signals traded with exact signal TP/SL", simTitle: "24H Signal Paper Trading", simApply: "Apply Strategy",
+        reviewBtn: "Review", reviewEyebrow: "SL / Wick-Hunt Diagnosis · Max Profit Drawdown", reviewTitle: "Post-Trade Review", clearReviews: "Clear",
         weatherTitle: "7D Weather + 2D Forecast", pulseLabel: "Market Pulse", nextClose: "Close",
         btcName: "Bitcoin", ethName: "Ethereum",
         lbEyebrow: "Independent BTC/ETH selection · 0.1% fee adjusted", lbTitle: "Strategy Leaderboard (15)",
@@ -1942,6 +1963,8 @@
       const r = Math.abs(o.entry - (o.origSl || o.sl)) || o.entry * 0.008;
       const pnlPct = ((o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / o.entry) * 100;
       const pnlR = (o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / r;
+      o.maxPnlR = Math.max(o.maxPnlR || 0, pnlR);
+      o.minPnlR = Math.min(o.minPnlR || 0, pnlR);
 
       let trendAligned = true, nearSR = false, highVol = false, isChop = false, rollZoneOk = false, rollTarget = liveP, rollOverheated = false;
       if (state[o.sym]?.k1?.length >= 30) {
@@ -2023,7 +2046,8 @@
       const rollEligible = pnlR >= 0.85 && trendAligned && !nearSR && !isHeavy && (o.rolled || 0) < 2;
       const canRoll = rollEligible && rollZoneOk;
       const rollWait = rollEligible && !rollZoneOk;
-      return { symShort, liveP, pnlPct, pnlR, trendAligned, beThresh, halfThresh, canRoll, rollWait, rollTarget, rollOverheated, rollAvg: (o.entry + liveP * rollRatio) / (1 + rollRatio), badgeTxt, warnTxt, warnColor, warnIc };
+      const isSlHit = slBreached || pnlR <= -1.0;
+      return { symShort, liveP, pnlPct, pnlR, isSlHit, trendAligned, beThresh, halfThresh, canRoll, rollWait, rollTarget, rollOverheated, rollAvg: (o.entry + liveP * rollRatio) / (1 + rollRatio), badgeTxt, warnTxt, warnColor, warnIc };
     }
 
     let histOpenIdx = -1;
@@ -2087,7 +2111,7 @@
             ${canBE?`<button class="pill-btn move-be" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-color:var(--accent);">${lang==="zh"?`移保本`:`BE`}</button>`:""}
             <button class="pill-btn act-edit" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"编辑":"Edit"}</button>
             <button class="pill-btn act-hist" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?`历史(${histArr.length})`:`Log(${histArr.length})`}</button>
-            <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"平仓":"Close"}</button>
+            <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 8px;font-size:10.5px;${a.isSlHit?"color:var(--red);border-color:var(--red);background:var(--red-soft);font-weight:600;":""}">${a.isSlHit?(lang==="zh"?"平仓并复盘":"Close & Review"):(lang==="zh"?"平仓":"Close")}</button>
           </div>
         </div>
         ${quickPrompt}${rollTip}${editHtml}${histHtml}
@@ -2135,7 +2159,7 @@
         }
       }));
       container.querySelectorAll(".remove-pin").forEach(btn => btn.addEventListener("click", () => {
-        pinnedOrders.splice(+btn.getAttribute("data-idx"), 1); editingOrderIdx = -1; savePinned(); renderPinnedOrders(); renderDesk();
+        closeAndReviewOrder(+btn.getAttribute("data-idx"));
       }));
     }
 
@@ -2472,6 +2496,130 @@
       document.getElementById("simModal").style.display = "none";
       showToast(lang==="zh"?"策略已应用":"Strategy Applied", `${simCoin.replace("USDT","")} → ${(STRATEGIES.find(x=>x.id===simStratId)||STRATEGIES[0]).nameZh}`, "good");
     });
+
+    let tradeReviews = [];
+    try { tradeReviews = JSON.parse(localStorage.getItem("vp_trade_reviews") || "[]"); } catch (e) {}
+    const saveReviews = () => {
+      try { localStorage.setItem("vp_trade_reviews", JSON.stringify(tradeReviews)); } catch (e) {}
+      const cnt = document.getElementById("reviewCnt"); if (cnt) cnt.textContent = String(tradeReviews.length);
+    };
+    saveReviews();
+
+    function diagnoseClosedTrade(o, exitPrice) {
+      const a = evalOrderAdvice(o), lev = o.lev || 20;
+      const roiPct = ((o.dir === "LONG" ? (exitPrice - o.entry) : (o.entry - exitPrice)) / o.entry) * 100 * lev;
+      const riskPct = Math.abs(o.entry - (o.origSl || o.sl)) / o.entry;
+      const k15 = state[o.sym]?.k15 || [], last2 = k15.slice(-2);
+      const wickedOut = last2.some(b => {
+        const body = Math.max(Math.abs(b.c - b.o), o.entry * 0.0005);
+        if (o.dir === "LONG") return b.l <= o.sl && b.c > o.sl && (Math.min(b.o, b.c) - b.l) > body * 1.4;
+        return b.h >= o.sl && b.c < o.sl && (b.h - Math.max(b.o, b.c)) > body * 1.4;
+      });
+      const tags = [], advices = [];
+      if (roiPct < 0) {
+        if (wickedOut) {
+          tags.push({ cls: "tag-bear", txt: lang==="zh"?"疑似插针扫损":"Wick Hunt" });
+          advices.push(lang==="zh"?"影线刺穿止损后迅速收回：止损贴得过紧或正好放在整数/前高低点密集区，下次参考「保守止损 (1.5x ATR)」留出缓冲。":"Price wicked through SL and snapped back; give more ATR buffer next time.");
+        }
+        if (riskPct < 0.005) {
+          tags.push({ cls: "tag-bear", txt: lang==="zh"?"止损过窄 (<0.5%)":"Tight SL" });
+          advices.push(lang==="zh"?"初始止损空间不足 0.5%，正常 15m 波动即可扫损，高杠杆也扛不住噪音。":"SL < 0.5% gets stopped by normal 15m noise.");
+        }
+        if (!a.trendAligned) {
+          tags.push({ cls: "tag-bear", txt: lang==="zh"?"逆势开仓/反转":"Counter-Trend" });
+          advices.push(lang==="zh"?"持仓与 4H/1H 大方向相反，逆势单哪怕局部形态好看也极易被扫。":"Trade went against higher-timeframe trend.");
+        }
+        if ((o.maxPnlR || 0) >= 0.7 && !o.halfClosed) {
+          tags.push({ cls: "tag-hot", txt: lang==="zh"?`浮盈转亏 (最高 +${o.maxPnlR.toFixed(2)}R)`:`Profit->Loss (+${o.maxPnlR.toFixed(2)}R)` });
+          advices.push(lang==="zh"?`盘中最高曾浮盈 +${o.maxPnlR.toFixed(2)}R，未及时点「移保本」导致利润回吐变亏损。`:`Reached +${o.maxPnlR.toFixed(2)}R before turning red; move SL to BE sooner.`);
+        }
+        if (!tags.length) {
+          tags.push({ cls: "tag-neu", txt: lang==="zh"?"正常止损认赔":"Normal SL" });
+          advices.push(lang==="zh"?"策略信号失效属于正常交易成本，严格止损本身就是对的，切忌不服气立刻反手追单。":"Valid SL execution; avoid revenge trading.");
+        }
+      } else {
+        if (o.halfClosed) tags.push({ cls: "tag-bull", txt: lang==="zh"?"分批+保本稳健":"Scaled + BE" });
+        if (o.rolled) tags.push({ cls: "tag-bull", txt: lang==="zh"?`滚仓成功 ×${o.rolled}`:`Rolled ×${o.rolled}` });
+        if (!tags.length) tags.push({ cls: "tag-bull", txt: lang==="zh"?"顺势落袋":"Profitable Exit" });
+        advices.push(lang==="zh"?"执行果断，把盈利单安全落袋，继续保持等待下一个高胜率信号。":"Clean profitable exit; wait patiently for the next setup.");
+      }
+      return {
+        id: Date.now() + Math.random().toString(36).slice(2, 6),
+        time: new Date().toLocaleString(),
+        sym: o.sym, dir: o.dir, lev, entry: o.entry, exitPrice, sl: o.sl,
+        roiPct, maxPnlR: o.maxPnlR || 0, tags, advice: advices[0], userTag: "", note: "",
+        history: o.history || []
+      };
+    }
+
+    function closeAndReviewOrder(idx) {
+      const o = pinnedOrders[idx]; if (!o) return;
+      const liveP = state[o.sym]?.price || o.entry;
+      const rev = diagnoseClosedTrade(o, liveP);
+      tradeReviews.unshift(rev);
+      if (tradeReviews.length > 30) tradeReviews.pop();
+      pinnedOrders.splice(idx, 1); editingOrderIdx = -1;
+      savePinned(); saveReviews(); renderPinnedOrders(); renderDesk();
+      document.getElementById("reviewModal").style.display = "flex";
+      renderReviewModal();
+    }
+
+    const SELF_TAGS_ZH = ["FOMO追单", "没移保本", "止损太紧", "抗单太久", "正常认赔", "执行到位"];
+    const SELF_TAGS_EN = ["FOMO", "Missed BE", "Tight SL", "Held too long", "Valid SL", "Well Executed"];
+    function renderReviewModal() {
+      const sumEl = document.getElementById("reviewSummary"), listEl = document.getElementById("reviewList");
+      const total = tradeReviews.length, losses = tradeReviews.filter(r => r.roiPct < 0);
+      const wicks = tradeReviews.filter(r => r.tags.some(t => /插针|Wick/i.test(t.txt))).length;
+      const avgRoi = total ? tradeReviews.reduce((a, b) => a + b.roiPct, 0) / total : 0;
+      sumEl.innerHTML = `
+        <div style="background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
+          <div style="font-size:11px;color:var(--text-3);">${lang==="zh"?"复盘总单数":"Reviewed"}</div>
+          <div class="num" style="font-size:18px;font-weight:600;margin-top:2px;">${total}</div>
+        </div>
+        <div style="background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
+          <div style="font-size:11px;color:var(--text-3);">${lang==="zh"?"止损 / 插针":"SL / Wick"}</div>
+          <div class="num" style="font-size:18px;font-weight:600;margin-top:2px;color:var(--red);">${losses.length} / ${wicks}</div>
+        </div>
+        <div style="background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
+          <div style="font-size:11px;color:var(--text-3);">${lang==="zh"?"单均 ROI":"Avg ROI"}</div>
+          <div class="num" style="font-size:18px;font-weight:600;margin-top:2px;color:${avgRoi>=0?"var(--green)":"var(--red)"}">${total?(avgRoi>=0?"+":"")+avgRoi.toFixed(1)+"%":"--"}</div>
+        </div>`;
+      if (!total) {
+        listEl.innerHTML = `<div style="text-align:center;padding:28px 12px;color:var(--text-3);font-size:12.5px;">${lang==="zh"?"暂无平仓/止损复盘记录。在持仓盯盘中点击「平仓」或触及止损点「平仓并复盘」，会自动生成插针与盈亏诊断。":"No trade reviews yet. Close any tracked position to auto-generate a post-trade diagnosis."}</div>`;
+        return;
+      }
+      const selfTags = lang==="zh" ? SELF_TAGS_ZH : SELF_TAGS_EN;
+      listEl.innerHTML = tradeReviews.map((r, idx) => {
+        const win = r.roiPct >= 0;
+        return `<div style="background:var(--surface-elev);border:1px solid var(--border);border-left:3px solid ${win?"var(--green)":"var(--red)"};border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>${r.sym.replace("USDT","")} ${r.dir==="LONG"?(lang==="zh"?"做多":"LONG"):(lang==="zh"?"做空":"SHORT")} ${r.lev}x · ${fmt(r.entry, r.sym)} → ${fmt(r.exitPrice, r.sym)}</strong>
+            <strong class="num" style="color:${win?"var(--green)":"var(--red)"}">${r.roiPct>=0?"+":""}${r.roiPct.toFixed(1)}%</strong>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0 4px;">
+            ${r.tags.map(t => `<span class="badge ${t.cls}">${t.txt}</span>`).join("")}
+            <span style="font-size:11px;color:var(--text-3);margin-left:auto;">${r.time}</span>
+          </div>
+          <div style="color:var(--text-2);line-height:1.5;margin-bottom:6px;">💡 ${r.advice}</div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+            ${selfTags.map(tg => `<button type="button" class="pill-btn rev-tag" data-ridx="${idx}" data-tag="${tg}" style="padding:1px 7px;font-size:10.5px;${r.userTag===tg?"background:var(--accent-soft);color:var(--accent);border-color:var(--accent);":""}">${tg}</button>`).join("")}
+          </div>
+        </div>`;
+      }).join("");
+      listEl.querySelectorAll(".rev-tag").forEach(b => b.addEventListener("click", () => {
+        const i = +b.getAttribute("data-ridx"), tg = b.getAttribute("data-tag");
+        tradeReviews[i].userTag = tradeReviews[i].userTag === tg ? "" : tg;
+        saveReviews(); renderReviewModal();
+      }));
+    }
+
+    document.getElementById("reviewBtn").addEventListener("click", () => {
+      document.getElementById("reviewModal").style.display = "flex";
+      renderReviewModal();
+    });
+    document.getElementById("closeReviewModal").addEventListener("click", () => { document.getElementById("reviewModal").style.display = "none"; });
+    document.getElementById("reviewModal").addEventListener("click", e => { if (e.target.id === "reviewModal") document.getElementById("reviewModal").style.display = "none"; });
+    document.getElementById("clearReviewsBtn").addEventListener("click", () => { tradeReviews = []; saveReviews(); renderReviewModal(); });
 
     boot();
     setInterval(refreshFull, 25000);
