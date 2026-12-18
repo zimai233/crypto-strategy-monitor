@@ -326,7 +326,7 @@ function toolbox() {
  ]
    .map(
      ([anchor, cn, en]) =>
-       `<a class="outline toolLink" href="./classic.html#${anchor}">${t(cn, en)} ↗</a>`,
+       `<a class="outline toolLink" href="./classic.html?pair=${sym}#${anchor}">${t(cn, en)} ↗</a>`,
    )
    .join("")}</div>
  <small>${t("经典版沿用原策略。为保留新版的加减仓明细，请在新版管理持仓。", "Classic uses legacy rules. Manage positions in Pulse to retain individual fills.")}</small>${button("settings", 0, t("声音与通知设置", "Sound and notifications"))}`,

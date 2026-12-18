@@ -96,7 +96,7 @@
       border-bottom: 1px solid var(--border);
       flex-wrap: wrap;
     }
-    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand { display: flex; align-items:center; gap:10px; flex-wrap:wrap } @media(max-width:620px){.brand .eyebrow{display:none}.brand{width:100%;justify-content:space-between}}
     .brand-title { font-family: var(--serif); font-size: clamp(1.35rem, 1.1rem + 0.8vw, 1.75rem); color: var(--text); font-weight: 600; letter-spacing: -0.01em; }
     .nav-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
@@ -547,12 +547,12 @@
   </style>
 </head>
 <body>
-<a href="./" style="position:fixed;bottom:18px;left:14px;z-index:9999;border-radius:12px;background:#46e2ba;color:#102923;padding:10px 16px;text-decoration:none;font-weight:600">← Pulse</a>
   <div class="page">
     <!-- Header -->
     <header class="topbar">
       <div class="brand">
         <span class="brand-title" data-i18n="brandTitle">合约小雷达</span>
+        <a class="pill-btn" id="simpleSwitch" href="./" style="text-decoration:none;white-space:nowrap">简约版 ⇄</a>
         <span class="eyebrow" data-i18n="subtitle">空仓看时机 · 持仓帮盯盘</span>
       </div>
       <div class="nav-actions">
@@ -2478,6 +2478,7 @@
     }
 
     function applyLang() {
+      document.getElementById("simpleSwitch").textContent=lang==="zh"?"简约版 ⇄":"Simple ⇄";
       document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
       document.querySelectorAll("[data-i18n]").forEach(el => { const k = el.getAttribute("data-i18n"); if (I18N[lang][k]) el.textContent = I18N[lang][k]; });
       renderStaticIcons();
@@ -2503,11 +2504,13 @@
     }
 
     async function boot() {
+      const pair=new URLSearchParams(location.search).get('pair')==='ETHUSDT'?'ETHUSDT':'BTCUSDT'
+      document.querySelector('[data-calccoin="'+pair+'"]').click()
       applyTheme(); applyLang(); updateTimers();
       // Phase 1: ultra-fast initial paint
       await Promise.all([loadFast("BTCUSDT"), loadFast("ETHUSDT")]);
       renderDesk();
-      if (state.BTCUSDT.price) { document.getElementById("calcEntry").value = fmt(state.BTCUSDT.price, "BTCUSDT"); runCalc(); }
+      if (state[pair].price) { document.getElementById("calcEntry").value = fmt(state[pair].price, pair); runCalc(); }
       renderPinnedOrders();
       connectWS();
       // Phase 2: enrich full history, weather, depth, funding & news in background
@@ -2562,7 +2565,7 @@
     }));
 
     document.querySelectorAll("[data-calccoin]").forEach(b => b.addEventListener("click", () => {
-      const sym = b.getAttribute("data-calccoin"); document.getElementById("calcCoin").value = sym;
+      const sym = b.getAttribute("data-calccoin"); document.getElementById("calcCoin").value = sym;document.getElementById("simpleSwitch").href="./?pair="+sym;
       document.querySelectorAll("[data-calccoin]").forEach(x => x.className = "seg-pill"); b.className = "seg-pill active";
       if (state[sym].price) { calcEntry.value = fmt(state[sym].price, sym); runCalc(); }
     }));
@@ -2978,6 +2981,7 @@
     document.getElementById("reviewModal").addEventListener("click", e => { if (e.target.id === "reviewModal") document.getElementById("reviewModal").style.display = "none"; });
     document.getElementById("clearReviewsBtn").addEventListener("click", () => { tradeReviews = []; saveReviews(); renderReviewModal(); });
 
+    window.addEventListener("pageshow",e=>{if(e.persisted)location.reload()})
     boot();
     setInterval(refreshFull, 25000);
     setInterval(loadNews, 180000);

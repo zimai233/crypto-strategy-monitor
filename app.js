@@ -30,7 +30,10 @@ let orders = read("vp_pinned_orders", []),
     BTCUSDT: "mid_rsi",
     ETHUSDT: "supertrend_4h1h",
   });
-let sym = orders[0]?.sym || coins[0],
+const urlParams = new URLSearchParams(location.search);
+let sym = coins.includes(urlParams.get("pair"))
+    ? urlParams.get("pair")
+    : orders[0]?.sym || coins[0],
   page = "home",
   tf = "1h",
   zh,
@@ -123,6 +126,9 @@ function html(sel, str) {
 }
 function render() {
   initPositions();
+  const switcher = $("#classicSwitch");
+  switcher.textContent = t("经典版 ⇄", "Classic ⇄");
+  switcher.href = "./classic.html?pair=" + sym;
   positionBoard();
   const m = market[sym],
     ok = fresh(m);
@@ -151,14 +157,14 @@ function render() {
   );
   html(
     "footer",
-    `<span>Binance · ${t("现货参考价，非合约标记价 · 仅本地提醒，不执行交易", "Spot reference, not futures mark · Local alerts only, no execution")}</span><a href="./classic.html">${t("经典版", "Classic")} ↗</a>`,
+    `<span>Binance · ${t("现货参考价，非合约标记价 · 仅本地提醒，不执行交易", "Spot reference, not futures mark · Local alerts only, no execution")}</span><a href="./classic.html?pair=${sym}">${t("经典版", "Classic")} ↗</a>`,
   );
   const container = $("#content");
   if (container.dataset.page !== page) {
     container.dataset.page = page;
     container.innerHTML =
       page === "home"
-        ? '<div class="grid"><section class="card" id="market"></section><section class="card" id="focus"></section></div><div id="extra"></div><section class="card list" id="list"></section>'
+        ? '<div class="grid"><section class="card" id="market"></section><section class="card" id="focus"></section><section class="card" id="extra" hidden></section></div><section class="card list" id="list"></section>'
         : '<section class="card list" id="list"></section>';
   }
   if (page === "history") {
@@ -184,22 +190,17 @@ function render() {
     return;
   }
   if (page === "home") {
-    drawMarket(m);
     const active = currentOrder();
-    html(
-      "#focus",
-      active
-        ? holding(active, m)
-        : ok && m.ready
-          ? decision(m)
-          : empty(message(m), true),
+    const entry = ok && m.ready ? decision(m, active) : empty(message(m), true);
+    $("#extra").hidden = !active;
+    $(".grid").classList.toggle("holding", !!active);
+    $(".grid").classList.toggle(
+      "urgentPosition",
+      !!active && !!mainHit(active),
     );
-    html(
-      "#extra",
-      active && m?.ready && ok
-        ? `<div class="card marketPlan"><div class="row"><h3>${t("新开仓观察", "Next entry")} · ${short(sym)}</h3>${button("plan", setup(m).id, t("开仓计划", "Entry plan"), "text")}</div>${detail(name(setup(m)), signalText(setup(m), m) + " · " + side(setup(m).dir) + " · " + num(setup(m).level))}</div>`
-        : "",
-    );
+    html("#extra", active ? entry : "");
+    html("#focus", active ? holding(active, m) : entry);
+    drawMarket(m);
   }
   if (!m?.ready || !ok) {
     $("#list").hidden = page === "home";
@@ -233,10 +234,10 @@ const empty = (msg, retry) =>
 const metric = (a, b) => `<div><small>${a}</small><b>${b}</b></div>`;
 const detail = (a, b) =>
   `<div class="row"><small>${a}</small><b>${b}</b></div>`;
-function decision(m) {
+function decision(m, active) {
   const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
     hit = valid(q, m);
-  return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}</div><div class="lead"><div class="hero">${hit ? side(q.dir) + t("信号", " signal") : q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal")}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
+  return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? side(q.dir) + t("信号", " signal") : q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal")}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
  <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.level)}</b></div><div style="text-align:right"><small>${t("方向", "Bias")} · ${q.tf}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${hit ? detail(t("止损 / 目标", "Stop / target"), num(q.sl) + " / " + num(q.tp)) : detail(t("距观察价", "Distance"), num(gap(q, m) * 100) + "%")}
@@ -821,7 +822,10 @@ function alertText(a) {
     (a.state
       ? labels()[a.state] +
         (a.entry ? " · " + side(a.dir) + " @ " + num(a.entry) : "")
-      : a[zh ? "zh" : "en"] + " · " + side(a.dir)) +
+      : t("入场信号 · ", "Entry signal · ") +
+        a[zh ? "zh" : "en"] +
+        " · " +
+        side(a.dir)) +
     " · " +
     num(a.price)
   );
@@ -845,8 +849,9 @@ function notify(a) {
   alerts.length = Math.min(alerts.length, 30);
   save("pulse_alerts", alerts);
   unread = true;
-  if (!a.touch) toast(alertText(a));
-  else {
+  if (!a.touch) {
+    if (!orders.some((o) => mainHit(o))) toast(alertText(a));
+  } else {
     $("#toast").textContent = "";
     if ($("dialog").open) $("#flash").textContent = alertText(a);
     if (sound) setTimeout(beep, 360);
@@ -903,7 +908,6 @@ function monitor(s) {
   if (
     q &&
     valid(q, m) &&
-    !orders.some((o) => o.sym === s) &&
     !alerts.some((a) => a.sym === s && a.id === q.id && a.end === q.end)
   )
     notify({
@@ -1165,6 +1169,17 @@ for (const s of coins) {
     };
   } catch {}
 }
+try {
+  activeId = sessionStorage.pulseActive;
+} catch {}
+window.addEventListener("pagehide", () => {
+  try {
+    sessionStorage.pulseActive = currentOrder()?.uid || "";
+  } catch {}
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
 locale();
 coins.forEach(sync);
 check();
