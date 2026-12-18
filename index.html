@@ -693,6 +693,20 @@
       .weather-grid { grid-template-columns: repeat(9, minmax(74px, 1fr)); overflow-x: auto; padding-bottom: 4px; }
       .weather-grid.cal-mode { grid-template-columns: repeat(7, minmax(46px, 1fr)); }
     }
+    @media (max-width: 640px) {
+      .toast-stack { top: 10px; left: 10px; right: 10px; bottom: auto; width: auto; max-width: none; }
+      .float-tracker { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; }
+      .float-body { max-height: 38dvh; padding: 8px; }
+      .alert-hist-panel { position: fixed; left: 12px; right: 12px; top: 58px; width: auto; max-width: none; }
+      .strat-modal-backdrop { padding: 10px; align-items: flex-end; }
+      .strat-modal { padding: 14px; max-height: 86dvh; border-radius: 14px; }
+      .strat-modal .nav-actions { width: 100%; flex-direction: column; align-items: stretch; gap: 8px; }
+      .strat-modal .seg-bar { width: 100%; display: flex; }
+      .strat-modal .seg-pill { flex: 1; padding: 5px 4px; font-size: 11px; text-align: center; }
+      .lb-table { min-width: 0; }
+      .lb-table th:first-child, .lb-table td:first-child { display: none; }
+      .lb-row td, .lb-table thead th { padding: 10px 4px; font-size: 12px; }
+    }
     @media (max-width: 480px) {
       body { padding: 12px 12px 44px; }
       .coin-card, .panel-card, .lb-card { padding: 14px; }
