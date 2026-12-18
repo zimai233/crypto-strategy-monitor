@@ -384,6 +384,42 @@
       border-radius: 10px;
       padding: 22px;
     }
+    .news-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .news-item {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--graphite);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .news-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .news-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--fog);
+      flex-wrap: wrap;
+    }
+    .news-source { color: var(--copper); font-weight: 600; letter-spacing: -0.01em; }
+    .news-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--white);
+      line-height: 1.4;
+      text-decoration: none;
+    }
+    .news-title:hover { color: var(--copper); }
+    .news-summary { font-size: 12.5px; color: var(--mist); line-height: 1.5; }
+    .tag-bull { color: var(--sage); border: 1px solid rgba(110, 194, 149, 0.45); border-radius: 9999px; padding: 1px 8px; font-size: 11px; }
+    .tag-bear { color: var(--rose); border: 1px solid rgba(217, 107, 120, 0.45); border-radius: 9999px; padding: 1px 8px; font-size: 11px; }
+    .tag-neu  { color: var(--amber); border: 1px solid rgba(212, 166, 90, 0.45); border-radius: 9999px; padding: 1px 8px; font-size: 11px; }
+    @media (max-width: 860px) { .news-grid { grid-template-columns: 1fr; } }
     .prompt-top {
       display: flex;
       justify-content: space-between;
@@ -639,6 +675,37 @@
       </div>
     </section>
 
+    <!-- Authoritative News & Macro Catalysts -->
+    <div class="section-head">
+      <div>
+        <div class="eyebrow" data-i18n="newsEyebrow">权威宏观与实时加密资讯 · 过滤小道消息</div>
+        <h2 class="section-title" data-i18n="newsTitle">大盘影响事件与最新要闻</h2>
+      </div>
+      <button class="pill-btn" id="refreshNewsBtn" data-i18n="refreshNews">刷新资讯</button>
+    </div>
+
+    <section class="news-grid">
+      <!-- Ongoing Authoritative Macro Catalysts -->
+      <div class="panel-card">
+        <div>
+          <div class="eyebrow" data-i18n="macroSub">仍在发酵的权威大事件</div>
+          <h3 class="section-title" style="font-size:19px" data-i18n="macroTitle">央行决议与机构资金面</h3>
+        </div>
+        <div id="macroNewsList"></div>
+      </div>
+
+      <!-- Live Authoritative News Feed (CoinDesk RSS) -->
+      <div class="panel-card">
+        <div>
+          <div class="eyebrow" data-i18n="liveNewsSub">实时权威媒体快讯 (CoinDesk)</div>
+          <h3 class="section-title" style="font-size:19px" data-i18n="liveNewsTitle">最新行业动态与多空标记</h3>
+        </div>
+        <div id="liveNewsList">
+          <div class="news-summary">正在拉取 CoinDesk 权威快讯...</div>
+        </div>
+      </div>
+    </section>
+
     <!-- Copyable Prompt -->
     <section class="prompt-section">
       <div class="prompt-top">
@@ -714,6 +781,13 @@
         promptEyebrow: "随时问任何 AI 的万能提示词",
         promptTitle: "已自动填入当前选中策略与最新实时数据",
         copyBtn: "一键复制提示词",
+        newsEyebrow: "权威宏观与实时加密资讯 · 过滤小道消息",
+        newsTitle: "大盘影响事件与最新要闻",
+        refreshNews: "刷新资讯",
+        macroSub: "仍在发酵的权威大事件",
+        macroTitle: "央行决议与机构资金面",
+        liveNewsSub: "实时权威媒体快讯 (CoinDesk)",
+        liveNewsTitle: "最新行业动态与多空标记",
         footer: "数据源：Binance 公开行情 WebSocket + REST（免 Key 零交易权限） · 回测已扣除 0.1% 手续费 · 仅作客观数据参考，不构成投资建议。"
       },
       en: {
@@ -754,6 +828,13 @@
         promptEyebrow: "Universal AI Prompt",
         promptTitle: "Pre-filled with selected strategy & live data",
         copyBtn: "Copy Prompt",
+        newsEyebrow: "Authoritative Macro & Crypto News · No Rumors",
+        newsTitle: "Market-Moving Events & Latest Headlines",
+        refreshNews: "Refresh News",
+        macroSub: "Ongoing Authoritative Catalysts",
+        macroTitle: "Central Banks & Institutional Flows",
+        liveNewsSub: "Live Authoritative Wire (CoinDesk)",
+        liveNewsTitle: "Latest Headlines & Sentiment Tags",
         footer: "Feed: Binance Public WebSocket + REST (No API Key, Read-Only) · 0.1% fee included · Data reference only, not financial advice."
       }
     };
@@ -1464,11 +1545,110 @@
         if (I18N[lang][key]) el.textContent = I18N[lang][key];
       });
       document.getElementById("soundToggle").innerHTML = `🔔 <span>${soundOn ? I18N[lang].soundOn : I18N[lang].soundOff}</span>`;
+      renderMacroNews();
       renderLeaderboard();
       renderSelectedDesk();
     }
 
+    // ================= Authoritative News & Macro Catalysts =================
+    const MACRO_EVENTS = [
+      {
+        source: "日本央行官方 (BOJ)",
+        date: "2026-12-18",
+        sentiment: "neu",
+        tagZh: "中性偏微利空 · 靴子落地",
+        tagEn: "Mild Bearish / Priced In",
+        titleZh: "日本央行如期加息 25bp 至 1.50%（31年新高）",
+        titleEn: "BOJ hikes 25bp to 1.50% as expected (31-year high)",
+        sumZh: "7-2投票通过；行长植田和男称整体金融环境仍宽松、2027年视数据而定，未放极端鹰派狠话，市场短线波动后回归技术面。",
+        sumEn: "7-2 vote; Gov. Ueda noted financial conditions remain accommodative with data-dependent 2027 path."
+      },
+      {
+        source: "美联储 (FOMC)",
+        date: "2026-12-09",
+        sentiment: "bear",
+        tagZh: "利空（中期压制）",
+        tagEn: "Bearish (Macro Headwind)",
+        titleZh: "美联储 12 月加息 25bp 至 4.00%–4.25%",
+        titleEn: "Federal Reserve hikes 25bp to 4.00%–4.25%",
+        sumZh: "核心通胀仍在 ~3.7%，联储释放偏鹰信号，预测市场显示年内降息预期归零，持续压制比特币等高风险资产估值。",
+        sumEn: "Sticky ~3.7% inflation pushed the Fed hawkish, keeping pressure on risk assets."
+      },
+      {
+        source: "美股现货 ETF 资金流",
+        date: "2026-12",
+        sentiment: "bear",
+        tagZh: "短期利空（机构抛压）",
+        tagEn: "Bearish (ETF Outflows)",
+        titleZh: "12月美国现货比特币 ETF 累计净流出超 10 亿美元",
+        titleEn: "US Spot Bitcoin ETFs record $1B+ net outflows in Dec",
+        sumZh: "机构端近期出现连续净赎回抛压，压制美股开盘时段走势；但链上部分巨鲸趁低吸筹形成一定托底对冲。",
+        sumEn: "Institutional redemptions weigh on US open hours, partially offset by on-chain whale accumulation."
+      }
+    ];
+
+    function renderMacroNews() {
+      const el = document.getElementById("macroNewsList");
+      if (!el) return;
+      el.innerHTML = MACRO_EVENTS.map(ev => {
+        const cls = ev.sentiment === "bull" ? "tag-bull" : ev.sentiment === "bear" ? "tag-bear" : "tag-neu";
+        const tag = lang === "zh" ? ev.tagZh : ev.tagEn;
+        const title = lang === "zh" ? ev.titleZh : ev.titleEn;
+        const sum = lang === "zh" ? ev.sumZh : ev.sumEn;
+        return `
+          <div class="news-item">
+            <div class="news-meta">
+              <span><span class="news-source">${ev.source}</span> · ${ev.date}</span>
+              <span class="${cls}">${tag}</span>
+            </div>
+            <div class="news-title">${title}</div>
+            <div class="news-summary">${sum}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function classifySentiment(title) {
+      const t = title.toLowerCase();
+      const bullKw = ["launch", "approv", "adopt", "inflow", "surge", "rally", "bull", "partner", "joins", "tokenized", "guard", "invest", "etf"];
+      const bearKw = ["fine", "settle", "violation", "hack", "outflow", "ban", "lawsuit", "sec ", "crash", "plunge", "drop", "warn", "fraud", "bankrupt"];
+      let b = 0, s = 0;
+      bullKw.forEach(w => { if (t.includes(w)) b++; });
+      bearKw.forEach(w => { if (t.includes(w)) s++; });
+      if (b > s) return { cls: "tag-bull", zh: "偏利好", en: "Bullish" };
+      if (s > b) return { cls: "tag-bear", zh: "偏利空", en: "Bearish" };
+      return { cls: "tag-neu", zh: "中性观察", en: "Neutral" };
+    }
+
+    async function loadLiveNews() {
+      const el = document.getElementById("liveNewsList");
+      if (!el) return;
+      try {
+        const url = "https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent("https://www.coindesk.com/arc/outboundfeeds/rss/");
+        const data = await fetch(url).then(r => r.json());
+        const items = (data.items || []).slice(0, 5);
+        if (!items.length) throw new Error("Empty feed");
+        el.innerHTML = items.map(it => {
+          const sent = classifySentiment(it.title || "");
+          const cleanDesc = (it.description || "").replace(/<[^>]+>/g, "").trim().slice(0, 110);
+          return `
+            <div class="news-item">
+              <div class="news-meta">
+                <span><span class="news-source">CoinDesk</span> · ${(it.pubDate || "").slice(0, 16)}</span>
+                <span class="${sent.cls}">${lang === "zh" ? sent.zh : sent.en}</span>
+              </div>
+              <a class="news-title" href="${it.link}" target="_blank" rel="noopener noreferrer">${it.title}</a>
+              ${cleanDesc ? `<div class="news-summary">${cleanDesc}...</div>` : ""}
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        el.innerHTML = `<div class="news-summary">${lang === "zh" ? "实时快讯暂不可用，请点击右上角刷新重试。" : "Live feed temporarily unavailable."}</div>`;
+      }
+    }
+
     document.getElementById("langToggle").addEventListener("click", () => { lang = lang === "zh" ? "en" : "zh"; applyI18n(); });
+    document.getElementById("refreshNewsBtn").addEventListener("click", loadLiveNews);
     document.getElementById("soundToggle").addEventListener("click", () => { soundOn = !soundOn; applyI18n(); });
     document.getElementById("refreshBtn").addEventListener("click", loadAll);
 
@@ -1539,6 +1719,8 @@
       setTimeout(() => btn.textContent = old, 1500);
     });
 
+    renderMacroNews();
+    loadLiveNews();
     loadAll();
     connectWS();
     setInterval(loadAll, 20000);
