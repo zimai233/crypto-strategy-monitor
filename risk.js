@@ -214,3 +214,19 @@ function profitProgress(o, price, early = 60, urgent = 85) {
             : 0,
   };
 }
+
+// Rebase a relative position and its ledger to the cumulative margin supplied.
+function withMargin(order, margin) {
+  const x = exposure(order, order.entry);
+  const factor = margin/x.margin;
+  if (![margin, factor, x.qty*factor].every(n=>Number.isFinite(n)&&n>0))
+    throw RangeError("margin");
+  return {...order, absolute:true, margin, qty:x.qty*factor,
+    budget:x.budget*factor, realized:x.realized*factor,
+    steps:(order.steps||[]).map(step=>{
+      const copy={...step};
+      for(const key of ["qty","realized","stop"])
+        if(Number.isFinite(copy[key])) copy[key]*=factor;
+      return copy;
+    })};
+}

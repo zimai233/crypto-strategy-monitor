@@ -437,18 +437,18 @@ function edit(i = -1, q) {
       (o ? t("调整持仓", "Edit position") : t("录入持仓", "Track position")),
     `<form><div class="two"><label>${t("方向", "Direction")}<select name="dir"><option value="LONG">${side(1)}</option><option value="SHORT" ${dir === "SHORT" ? "selected" : ""}>${side(-1)}</option></select></label>${field("lev", t("杠杆倍数", "Leverage"), o?.lev || 1)}</div>
  ${field("entry", t("实际入场价", "Entry price"), entry)}
- <label>${short(sym)} · ${t("数量（可选，留空按初始仓位 100%）", "Size (optional, defaults to 100%)")}<input type="number" name="units" min="0.00000001" step="any" value="${o?.absolute ? o.qty : ""}"></label><div class="two">${field("sl", t("止损", "Stop"), o?.sl ?? q?.sl.toFixed(2))}${field("tp", t("目标价", "Target"), o?.tp2 ?? q?.tp.toFixed(2))}</div>
+ <div class="two">${marginField(o)}${tierField(o)}</div><div class="two">${field("sl", t("止损", "Stop"), o?.sl ?? q?.sl.toFixed(2))}${field("tp", t("目标价", "Target"), o?.tp2 ?? q?.tp.toFixed(2))}</div>
  <label>${t("分批止盈参考价（选填，默认 1R 或目标中点）", "TP1 reference (optional, defaults to 1R or midpoint)")}<input type="number" name="first" step="any" min="0.00000001" value="${o?.first ?? ""}"></label>
  <button type="button" id="calc" class="outline">${t("用 1h ATR 估算止损和 2R 目标", "Estimate stop and 2R target with 1h ATR")}</button>
  ${q?.id && q.id !== selected[sym] ? "<small>" + t("保存将同步切换该币种的监测策略，保留已有止损和目标。", "Saving also switches the pair strategy. Existing levels stay unchanged.") + "</small>" : ""}<div id="initial"></div><small>${t("仅在本页面运行且行情可用时提醒。请自行在交易所设置止损。", "Alerts require a running page and live data. Set stops on the exchange.")}</small><div id="err" class="down" role="alert"></div>${submit(t("保存并盯盘", "Save and monitor"))}</form>`,
   );
   const f = $("form").elements;
   if (o) {
-    for (const k of ["dir", "entry", "units", "sl", "tp"]) f[k].disabled = true;
+    for (const k of ["dir", "entry", "sl", "tp"]) f[k].disabled = true;
     $("#calc").hidden = true;
     $("#initial").textContent = t(
-      "可更正杠杆及分批止盈参考。请用仓位操作调整数量、止损和目标。",
-      "Edit leverage and TP1 here. Use position actions to update size or levels.",
+      "可修改仓位标签、杠杆及分批参考价。补录金额请填开仓与历次加仓的保证金合计，不扣除减仓。",
+      "For older orders enter cumulative opening and add-on margin before reductions.",
     );
   } else {
     $("form").oninput = entryPreview;
@@ -507,20 +507,17 @@ function edit(i = -1, q) {
       origSl,
       tp1: entry + d * r,
       tp15: entry + d * 1.5 * r,
-      tier: o?.tier || "light",
+      tier: f.tier.value,
       history: o?.history || [],
     };
-    const qty = +f.units.value || 1;
-    if (!o)
-      Object.assign(item, {
-        qty,
-        absolute: !!+f.units.value,
-        budget: r * qty,
-        margin: (entry * qty) / lev,
-        realized: 0,
-        steps: [],
-      });
-    else item.margin = (exposure(o, entry).margin * o.lev) / lev;
+    if (o) item.margin = exposure(o, entry).margin * o.lev / lev;
+    if (!o || (!o.absolute && f.stake.value)) {
+      try {
+        Object.assign(item, withMargin(item, +f.stake.value));
+      } catch {
+        return ($("#err").textContent = t("请输入有效保证金","Enter valid margin"));
+      }
+    }
     if (q?.id && selected[sym] !== q.id) {
       const old = selected[sym];
       selected[sym] = q.id;

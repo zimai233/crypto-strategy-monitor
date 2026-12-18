@@ -1718,3 +1718,7 @@ summary {
 .orderPager {display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--sub);font-size:13px;border-bottom:1px solid var(--line);padding-bottom:6px}
 .holding #focus:has(.orderPager) {touch-action:pan-y pinch-zoom;overscroll-behavior-x:contain}
 @media(max-width:760px){.book .ticket {flex-basis:94%}}
+
+.pnlLine {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;overflow-wrap:anywhere}
+.pnlLine strong {font-size:clamp(17px,2vw,23px);font-variant-numeric:tabular-nums}
+.pnlLine .hero {color:inherit}

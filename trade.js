@@ -131,7 +131,7 @@ function holding(o, m) {
     { roi, state, plan, x, q } = ok ? position(o, m) : {};
   const manage = button("manage", i, t("调整方案", "Plan"), "text");
   return `<div class="row"><div class="eyebrow">${icon("pulse")}${identity(o)} · ${o.lev}×</div>${button("log", i, t("操作记录", "Activity"), "text")}</div>
- <div><div class="hero ${ok ? tone(roi) : ""}">${ok ? pct(roi) : "—"}</div><small>${t("累计估算 · 未扣费", "Total est. before costs")} ${ok ? money(o, x.total) : ""} · ${fmtSize(o)}</small></div>
+ <div><div class="pnlLine ${ok ? tone(roi) : ""}"><div class="hero">${ok ? pct(roi) : "—"}</div><strong>${ok && o.absolute ? signedProfit(o,x.total) : ""}</strong></div><small>${t("累计估算 · 未扣费","Total est. before costs")} · ${tierLabel(o)} · ${o.absolute ? t("累计保证金 ","Margin ")+money(o,exposure(o,o.entry).margin) : button("edit",i,t("补录保证金查看金额","Enter margin for P&L"),"text")}</small></div>
  ${hitPanel(o, i)}
  ${actionGuide(o,m,i,ok,state,plan,manage)}
  <div class="details">${detail(t("均价 / 目标", "Average / target"), num(o.entry) + " / " + num(o.tp2))}${detail(t("止损 / 距离", "Stop / distance"), num(o.sl) + " · " + (ok ? num((100 * Math.abs(o.sl - m.price)) / m.price) + "%" : "—"))}
@@ -165,7 +165,7 @@ function manage(i) {
  }
  <div class="two">${button("be", i, t("移至成本价", "Stop at entry"))}${button("cut", i, t("模拟减仓", "Preview trim"))}</div>
  <small>${t("1R 固定为初次记录的风险。收益率按累计投入保证金估算，不含费用、滑点及强平。", "1R is fixed at initial risk. ROI uses cumulative margin, excluding fees, slippage and liquidation.")}</small>
- ${button("edit", i, t("调整分批止盈及杠杆", "Edit TP1 and leverage"), "text")}`,
+ ${button("edit", i, t("保证金、仓位及杠杆", "Margin, size and leverage"), "text")}`,
   );
 }
 const stepNames = () => ({
@@ -406,7 +406,7 @@ function entryPreview() {
     s = +f.sl.value,
     tp = +f.tp.value,
     l = +f.lev.value,
-    q = +f.units.value,
+    q = +f.stake.value*l/e,
     d = f.dir.value === "LONG" ? 1 : -1;
   const r = (e - s) * d,
     profit = (tp - e) * d;
@@ -548,7 +548,7 @@ function openPlan(id) {
     const fields = $("form").elements;
 
     fields.lev.value = v.lev;
-    fields.units.value = v.qty;
+    fields.stake.value = v.margin;
     entryPreview();
   };
   preview();
@@ -667,4 +667,27 @@ function actionGuide(o,m,i,ok,state,plan,manage) {
     '<div>'+body+'</div>'+preview+
     (forecast ? '<b>'+t("下一步 · ","Next · ")+forecast+'</b>' : "")+
     (next ? '<div>'+next+'</div>' : "")+'</div>';
+}
+
+function tiers() {
+  return {ant:t("蚂蚁仓","Tiny"),light:t("轻仓","Light"),medium:t("中仓","Medium"),
+    heavy:t("重仓","Heavy"),full:t("全仓","Full")};
+}
+function tierLabel(o) {
+  return Object.hasOwn(tiers(),o.tier) ? tiers()[o.tier] : t("未标注","Unlabeled");
+}
+function tierField(o) {
+  return '<label>'+t("仓位标签（选填）","Size label (optional)")+
+    '<select name="tier"><option value="">'+t("未标注","Unlabeled")+'</option>'+
+    Object.entries(tiers()).map(([k,label])=>'<option value="'+k+'"'+
+      (k===o?.tier?' selected':'')+'>'+label+'</option>').join("")+'</select></label>';
+}
+function marginField(o) {
+  if(o?.absolute) return '<label>'+t("累计保证金","Cumulative margin")+
+    '<b>'+money(o,exposure(o,o.entry).margin)+'</b></label>';
+  return '<label>'+t("保证金 · USDT","Margin · USDT")+
+    '<input name="stake" type="number" min="0.00000001" step="any"'+(o?'':' required')+'></label>';
+}
+function signedProfit(o,amount) {
+  return (amount>0?"+":"")+money(o,amount);
 }

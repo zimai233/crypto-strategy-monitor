@@ -278,3 +278,18 @@ test("trial and losing signals never replace the automatic default",()=>{
   m.stats.base.net=2;
   assert.equal(ui.bestCompositeStrat(m,"ETHUSDT"),"base");
 });
+
+test("margin scales profit, risk and existing partial exits in both directions",()=>{
+  for(const d of [1,-1]){
+    const o={entry:2000,sl:2000-d*20,lev:5,dir:d===1?"LONG":"SHORT"};
+    const a=ctx.withMargin(o,100);
+    near(a.qty,.25);
+    near(exposure(a,2000+d*40).total,10);
+    near(exposure(a,o.sl).total,-5);
+    const old={...o,qty:.5,margin:400,realized:20,budget:20,steps:[{qty:1,stop:-20}]};
+    const b=ctx.withMargin(old,100);
+    near(exposure(b,2000+d*40).total,10);
+    near(b.steps[0].stop,-5);
+    near(old.steps[0].stop,-20);
+  }
+});

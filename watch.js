@@ -244,6 +244,7 @@ function positionBoard() {
                   p = ok ? position(o, m) : null;
                 return `<button class="ticket ${o === current && page === "home" ? "chosen" : ""}" data-do="selectOrder" data-id="${i}">
  <span class="ticketHead">${token(o.sym)} <b>${short(o.sym)}</b> <strong class="${tone(direction(o))}">${tradeSide(o)} ${o.lev}×</strong> <small>${ticket(o)}</small><b class="result ${p ? tone(p.roi) : ""}">${p ? pct(p.roi) : "—"}</b></span>
+ <span class="row"><small>${tierLabel(o)}</small><b class="${p?tone(p.roi):""}">${p && o.absolute ? signedProfit(o,p.x.total) : ""}</b></span>
  <span class="ticketNumbers">${metric(t("均价", "Average"), num(o.entry))}${metric(t("现价", "Last"), ok ? num(m.price) : "—")}${metric(t("止盈", "TP"), num(o.tp2))}${metric(t("止损", "SL"), num(o.sl))}</span>
  <span class="ticketFoot"><small class="${h ? "urgent" : ""}">${h ? hitText(h) + t(" · 待核对", " · Review") : ok ? statusNames()[p.state] : t("行情暂停", "Feed paused")}</small><small>${o === current && page === "home" ? t("当前查看", "Selected") : t("查看持仓 ›", "Open ›")}</small></span></button>`;
               })
