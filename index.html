@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>合约小雷达 — BTC & ETH 实时跟单看板</title>
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@400;500&display=swap" rel="stylesheet" />
@@ -157,7 +158,7 @@
       background: var(--obsidian);
       border: 1px solid var(--graphite);
       border-radius: 10px;
-      padding: 10px 10px 6px;
+      padding: 10px 10px 8px;
     }
     .chart-top {
       display: flex;
@@ -165,8 +166,10 @@
       font-size: 11.5px;
       color: var(--fog);
       margin-bottom: 6px;
+      gap: 8px;
+      flex-wrap: wrap;
     }
-    .chart-svg { width: 100%; height: 150px; display: block; overflow: visible; }
+    .tv-chart { width: 100%; height: 220px; position: relative; }
 
     /* Simple Strategy Leaderboard */
     .block-head {
@@ -355,11 +358,11 @@
         <div class="chart-wrap">
           <div class="chart-top">
             <span id="stratLabel-BTCUSDT">当前策略走势</span>
-            <span id="srLabel-BTCUSDT">支撑 -- / 压力 --</span>
+            <span id="hoverLabel-BTCUSDT" style="color:var(--bone)">移动鼠标/手指查看点位</span>
           </div>
-          <svg class="chart-svg" id="svg-BTCUSDT" viewBox="0 0 460 150" preserveAspectRatio="none"></svg>
-          <div style="display:flex;gap:12px;font-size:11px;color:var(--fog);margin-top:4px;flex-wrap:wrap;">
-            <span><span style="color:#fff0cc">━━</span> <span data-i18n="legReal">实际走势</span></span>
+          <div class="tv-chart" id="chart-BTCUSDT"></div>
+          <div style="display:flex;gap:12px;font-size:11px;color:var(--fog);margin-top:6px;flex-wrap:wrap;">
+            <span><span style="color:#e6c88a">━━</span> <span data-i18n="legReal">实际走势</span></span>
             <span><span style="color:#cc9166">┈┈</span> <span data-i18n="legPred">预测30m</span></span>
             <span><span style="color:#6ec295">╌╌</span> <span data-i18n="legSup">支撑</span></span>
             <span><span style="color:#d96b78">╌╌</span> <span data-i18n="legRes">压力</span></span>
@@ -382,11 +385,11 @@
         <div class="chart-wrap">
           <div class="chart-top">
             <span id="stratLabel-ETHUSDT">当前策略走势</span>
-            <span id="srLabel-ETHUSDT">支撑 -- / 压力 --</span>
+            <span id="hoverLabel-ETHUSDT" style="color:var(--bone)">移动鼠标/手指查看点位</span>
           </div>
-          <svg class="chart-svg" id="svg-ETHUSDT" viewBox="0 0 460 150" preserveAspectRatio="none"></svg>
-          <div style="display:flex;gap:12px;font-size:11px;color:var(--fog);margin-top:4px;flex-wrap:wrap;">
-            <span><span style="color:#fff0cc">━━</span> <span data-i18n="legReal">实际走势</span></span>
+          <div class="tv-chart" id="chart-ETHUSDT"></div>
+          <div style="display:flex;gap:12px;font-size:11px;color:var(--fog);margin-top:6px;flex-wrap:wrap;">
+            <span><span style="color:#e6c88a">━━</span> <span data-i18n="legReal">实际走势</span></span>
             <span><span style="color:#cc9166">┈┈</span> <span data-i18n="legPred">预测30m</span></span>
             <span><span style="color:#6ec295">╌╌</span> <span data-i18n="legSup">支撑</span></span>
             <span><span style="color:#d96b78">╌╌</span> <span data-i18n="legRes">压力</span></span>
@@ -832,46 +835,112 @@
       return [p1, p2, p3];
     }
 
+    const charts = {};
+
+    function ensureChart(sym) {
+      if (charts[sym] || typeof LightweightCharts === "undefined") return charts[sym];
+      const container = document.getElementById(`chart-${sym}`);
+      const chart = LightweightCharts.createChart(container, {
+        width: container.clientWidth || 440,
+        height: 220,
+        layout: { background: { color: "#08080a" }, textColor: "#9194a1", fontSize: 11, fontFamily: "Inter, sans-serif" },
+        grid: { vertLines: { color: "#14161c" }, horzLines: { color: "#14161c" } },
+        crosshair: {
+          mode: LightweightCharts.CrosshairMode.Normal,
+          vertLine: { color: "#464853", style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: "#1c1d22" },
+          horzLine: { color: "#464853", style: LightweightCharts.LineStyle.Dashed, labelBackgroundColor: "#1c1d22" }
+        },
+        rightPriceScale: { borderColor: "#1c1d22", scaleMargins: { top: 0.14, bottom: 0.12 } },
+        timeScale: { borderColor: "#1c1d22", timeVisible: true, secondsVisible: false, rightOffset: 4 },
+        localization: {
+          timeFormatter: ts => {
+            const d = new Date(ts * 1000);
+            return `${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+          }
+        }
+      });
+
+      const realSeries = chart.addAreaSeries({
+        lineColor: "#e6c88a",
+        topColor: "rgba(204, 145, 102, 0.20)",
+        bottomColor: "rgba(8, 8, 10, 0.0)",
+        lineWidth: 2,
+        priceFormat: { type: "price", precision: sym.startsWith("BTC") ? 1 : 2, minMove: sym.startsWith("BTC") ? 0.1 : 0.01 }
+      });
+
+      const predSeries = chart.addLineSeries({
+        color: "#cc9166",
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        priceFormat: { type: "price", precision: sym.startsWith("BTC") ? 1 : 2, minMove: sym.startsWith("BTC") ? 0.1 : 0.01 }
+      });
+
+      chart.subscribeCrosshairMove(param => {
+        const lbl = document.getElementById(`hoverLabel-${sym}`);
+        if (!param || !param.time || !param.seriesData) {
+          lbl.textContent = lang === "zh" ? "移动鼠标/手指查看点位" : "Hover to inspect";
+          return;
+        }
+        const d = new Date(param.time * 1000);
+        const tStr = `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+        const rVal = param.seriesData.get(realSeries);
+        const pVal = param.seriesData.get(predSeries);
+        if (rVal) lbl.textContent = `${tStr} · ${fmt(rVal.value, sym)}`;
+        else if (pVal) lbl.textContent = `${tStr} · ${lang==="zh"?"预测":"Est"} ${fmt(pVal.value, sym)}`;
+      });
+
+      new ResizeObserver(entries => {
+        for (const e of entries) {
+          if (e.contentRect.width > 0) chart.applyOptions({ width: e.contentRect.width });
+        }
+      }).observe(container);
+
+      charts[sym] = { chart, realSeries, predSeries, supLine: null, resLine: null, fitted: false };
+      return charts[sym];
+    }
+
     function drawChart(sym, tf) {
       const s = state[sym], bars = tf === "15m" ? s.k15 : s.k1;
       if (!bars || bars.length < 50) return;
-      const slice = bars.slice(-36), liveP = s.price || slice[slice.length - 1].c;
+      const obj = ensureChart(sym);
+      if (!obj) return;
+
+      const slice = bars.slice(-72), liveP = s.price || slice[slice.length - 1].c;
       const { sup, res } = getSR(bars, liveP);
       const pred = predict30mPath(sym, liveP, sup, res);
-      document.getElementById(`srLabel-${sym}`).textContent = lang === "zh" ? `支撑 ${fmt(sup, sym)} / 压力 ${fmt(res, sym)}` : `Sup ${fmt(sup, sym)} / Res ${fmt(res, sym)}`;
 
-      const W = 460, H = 150, padL = 6, padR = 66, padT = 12, padB = 12;
-      const predSteps = 3;
-      const totalPts = slice.length + predSteps;
-      const vals = [...slice.map(b => b.h), ...slice.map(b => b.l), sup, res, ...pred, liveP];
-      const minV = Math.min(...vals), maxV = Math.max(...vals), span = maxV - minV || 1;
-      const yOf = v => padT + (1 - (v - minV) / span) * (H - padT - padB);
-      const xOf = idx => padL + (idx / (totalPts - 1)) * (W - padL - padR);
+      const realData = slice.map((b, idx) => ({
+        time: Math.floor(b.t / 1000),
+        value: idx === slice.length - 1 ? liveP : b.c
+      }));
+      const lastT = realData[realData.length - 1].time;
+      const predData = [
+        { time: lastT, value: liveP },
+        { time: lastT + 600, value: pred[0] },
+        { time: lastT + 1200, value: pred[1] },
+        { time: lastT + 1800, value: pred[2] }
+      ];
 
-      // Actual line ends at current liveP
-      const actualPts = slice.map((b, idx) => {
-        const val = idx === slice.length - 1 ? liveP : b.c;
-        return `${xOf(idx).toFixed(1)},${yOf(val).toFixed(1)}`;
-      }).join(" ");
+      obj.realSeries.setData(realData);
+      obj.predSeries.setData(predData);
 
-      const lastIdx = slice.length - 1;
-      const lx = xOf(lastIdx).toFixed(1), ly = yOf(liveP).toFixed(1);
-      const predPts = [`${lx},${ly}`, ...pred.map((v, k) => `${xOf(lastIdx + 1 + k).toFixed(1)},${yOf(v).toFixed(1)}`)].join(" ");
-      const pxEnd = xOf(totalPts - 1).toFixed(1), pyEnd = yOf(pred[pred.length - 1]).toFixed(1);
-      const yR = yOf(res).toFixed(1), yS = yOf(sup).toFixed(1);
+      if (obj.supLine) obj.realSeries.removePriceLine(obj.supLine);
+      if (obj.resLine) obj.realSeries.removePriceLine(obj.resLine);
+      obj.resLine = obj.realSeries.createPriceLine({
+        price: res, color: "#d96b78", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true, title: lang === "zh" ? "压力" : "Res"
+      });
+      obj.supLine = obj.realSeries.createPriceLine({
+        price: sup, color: "#6ec295", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true, title: lang === "zh" ? "支撑" : "Sup"
+      });
 
-      document.getElementById(`svg-${sym}`).innerHTML = `
-        <defs><linearGradient id="g-${sym}" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="rgb(174,147,87)"/><stop offset="50%" stop-color="rgb(255,240,204)"/><stop offset="100%" stop-color="rgb(204,145,102)"/></linearGradient></defs>
-        <line x1="${padL}" y1="${yR}" x2="${W-padR}" y2="${yR}" stroke="#d96b78" stroke-width="1" stroke-dasharray="4 4" opacity="0.8"/>
-        <text x="${W-padR+5}" y="${+yR+3}" fill="#d96b78" font-size="10">${fmt(res, sym)}</text>
-        <line x1="${padL}" y1="${yS}" x2="${W-padR}" y2="${yS}" stroke="#6ec295" stroke-width="1" stroke-dasharray="4 4" opacity="0.8"/>
-        <text x="${W-padR+5}" y="${+yS+3}" fill="#6ec295" font-size="10">${fmt(sup, sym)}</text>
-        <polyline fill="none" stroke="url(#g-${sym})" stroke-width="2" stroke-linecap="round" points="${actualPts}"/>
-        <polyline fill="none" stroke="#cc9166" stroke-width="1.8" stroke-dasharray="3 3" stroke-linecap="round" points="${predPts}"/>
-        <circle cx="${pxEnd}" cy="${pyEnd}" r="2.5" fill="none" stroke="#cc9166" stroke-width="1.5"/>
-        <text x="${W-padR+5}" y="${+pyEnd+3}" fill="#cc9166" font-size="9.5">${fmt(pred[2], sym)}</text>
-        <circle cx="${lx}" cy="${ly}" r="3.5" fill="#ffffff"/>
-      `;
+      if (!obj.fitted) {
+        obj.chart.timeScale().fitContent();
+        obj.fitted = true;
+      }
     }
 
     function evalLive(sym, strat) {
