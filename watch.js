@@ -56,7 +56,7 @@ const hitText = (h) =>
       ? t("临近止盈，请核对挂单", "Near target · Check order")
       : targetName(h.kind) + t("已触及", " touched");
 const firstLevel = (o) =>
-  o.first ??
+  (o.first && (o.first-o.entry)*direction(o)>0 && (o.tp2-o.first)*direction(o)>0 ? o.first : null) ??
   (o.tp1 > 0 &&
   (o.tp1 - o.entry) * direction(o) > 0 &&
   (o.tp2 - o.tp1) * direction(o) > 0
@@ -144,16 +144,26 @@ function resolveHits(o, action) {
 }
 function renewWatch(old, next, kind) {
   const w = watch(old);
-  if (next.tp2 !== old.tp2 || next.entry !== old.entry) {
-    w.stage = 0;
+  const resized = kind === "roll" || kind === "cut";
+  const newTarget = next.tp2 !== old.tp2 || next.entry !== old.entry;
+  if (resized) w.pauseRoll = true;
+  if (newTarget || resized || next.sl !== old.sl) {
+    if (newTarget) w.stage = 0;
     for (const lead of pending(old).filter(isLead)) lead.ack = Date.now();
   }
   if (kind === "cut") {
-    resolveHits(old, "cut");
+    // A partial fill does not confirm full closure at a stop or target.
     next.trimmed = true;
   }
-  for (const [k, v] of boundaries(next)) {
-    if (boundaries(old).find((b) => b[0] === k)?.[1] !== v) {
+  const levels = new Map(boundaries(next));
+  for (const h of pending(old)) {
+    if (h.kind === "first" && (!levels.has("first") || resized || next.first !== old.first)) {
+      h.ack = Date.now();
+      h.action = kind;
+    }
+  }
+  for (const [k, v] of levels) {
+    if ((k==="first" && resized) || boundaries(old).find((b) => b[0] === k)?.[1] !== v) {
       w.armed[k] = true;
       for (const h of pending(old).filter((x) => x.kind === k)) {
         h.ack = Date.now();

@@ -94,7 +94,7 @@ function contextFor(data) {
     last: price,
   };
 }
-function planFor(o, m, q) {
+function planFor(o, m, q, pauseRoll = false) {
   const c = m.context,
     x = exposure(o, m.price),
     d = direction(o);
@@ -109,14 +109,16 @@ function planFor(o, m, q) {
     (trail - o.sl) * d > 0 &&
     (m.price - trail) * d > 0;
   const near = (m.price - o.sl) * d < 0.65 * c.atr;
-  const roll =
-    aligned &&
+  const rollSetup =
+    aligned && !reversed &&
     !c.hot &&
     r >= 1 &&
     !near &&
     d * (o.tp2 - m.price) > c.atr &&
     Math.abs(m.price - c.ema) < 0.8 * c.atr &&
     x.atRisk <= x.budget;
+  const roll = rollSetup && !pauseRoll;
+  const protectedStop = d * (o.sl - o.entry) >= 0;
   const state =
     (m.price - o.sl) * d <= 0
       ? "stop"
@@ -130,17 +132,19 @@ function planFor(o, m, q) {
               ? "over"
               : c.hot
                 ? "volatile"
-                : canTrail
-                  ? "trail"
-                  : roll
-                    ? "roll"
-                    : r >= 1
+                : roll
+                  ? "roll"
+                  : canTrail
+                    ? "trail"
+                    : r >= 1 && !protectedStop && d*(m.price-o.entry)>0
                       ? "profit"
                       : "watch";
   return {
     state,
     near,
     roll,
+    rollSetup,
+    protectedStop,
     canTrail,
     trail,
     buffer,

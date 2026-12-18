@@ -858,6 +858,12 @@ document.addEventListener("click", (e) => {
   if (["choose", "home", "lab", "history"].includes(k)) window.scrollTo(0, 0);
 });
 function alertText(a) {
+  const held = a.uid && orders.find(o=>o.uid===a.uid);
+  if (a.uid && (!held || (held.steps?.at(-1)?.at > a.at && !pending(held).some(h=>h.kind===a.state))))
+    return t("历史提醒 · ","Past alert · ")+formatAlert(a);
+  return formatAlert(a);
+}
+function formatAlert(a) {
   if (a.touch)
     return (
       short(a.sym) +
@@ -892,6 +898,7 @@ function notify(a) {
     alerts.some(
       (prev) =>
         prev.state === a.state &&
+        prev.revision === a.revision &&
         prev.uid === a.uid &&
         prev.sym === a.sym &&
         prev.entry === a.entry &&
@@ -940,6 +947,11 @@ function monitor(s) {
     checkTouches(o, m.price, m.price, Date.now());
     checkLead(o, m);
     const { state: base, plan } = position(o, m);
+    const w = watch(o);
+    if (w?.pauseRoll && plan && !plan.rollSetup) {
+      w.pauseRoll = false;
+      remember(o);
+    }
     const first = boundaries(o).find(([k])=>k==="first")?.[1];
     const due = first && direction(o)*(m.price-first)>=0;
     const state = plan?.roll && !plan.reversed ? "roll" : base;
@@ -953,6 +965,7 @@ function monitor(s) {
       notify({
         sym: s,
         state,
+        revision: o.steps?.at(-1)?.at,
         uid: o.uid,
         price: m.price,
         entry: o.entry,

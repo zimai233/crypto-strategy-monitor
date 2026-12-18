@@ -92,7 +92,7 @@ function position(o, m) {
   const x = exposure(o, m.price),
     d = direction(o),
     q = m.rows?.find((q) => q.id === selected[o.sym]);
-  const plan = m.ready && current(m) ? planFor(o, m, q) : null;
+  const plan = m.ready && current(m) ? planFor(o, m, q, watch(o)?.pauseRoll) : null;
   const state =
     plan?.state ??
     (d * (m.price - o.sl) <= 0
@@ -137,6 +137,7 @@ function holding(o, m) {
  ${detail(t("止损时总盈亏", "Total at stop"), money(o, exposure(o, o.sl).stop))}
  ${detail(t("当前策略", "Strategy"), button("pick", i, (q ? name(q) : t("切换", "Switch")) + " ›", "text"))}</div>
  ${q ? exitLabel(q) : ""}
+ ${latestAdjustment(o)}
  ${progressBar(o, m, i)}
  ${button("manage",i,t("手动操作","Manual actions"))}`;
 }
@@ -402,7 +403,7 @@ function changeTrade(i, kind, halfBE = false) {
     $("dialog").close();
     monitor(o.sym);
     render();
-    if (!mainHit(next)) toast(t("已更新本地仓位", "Local position updated"));
+    if (!mainHit(next) && (!fresh(m) || position(next,m).state==="watch")) toast(t("已更新本地仓位", "Local position updated"));
   };
 }
 function entryPreview() {
@@ -630,7 +631,7 @@ function actionGuide(o,m,i,ok,state,plan) {
   const urgent = ["stop","target"].includes(state) || ["stop","target"].includes(hit?.kind);
   const risk = ["near","reverse","over","volatile"].includes(state);
   let title = statusNames()[state], body = managementText(state,plan), next = "", preview = "";
-  const trim = t("预览减仓 ","Review trim ") + prefs().closePct + "%" + t(" 并移保本"," + breakeven");
+  const trim = t("预览减仓 ","Review trim ") + prefs().closePct + "%" + (plan?.protectedStop ? "" : t(" 并移保本"," + breakeven"));
   if (urgent) {
     title = hit && ["stop","target"].includes(hit.kind) ? hitText(hit) : title;
     body = t("先核对交易所成交，再更新持仓记录。","Verify fills before updating the position.");
@@ -644,7 +645,7 @@ function actionGuide(o,m,i,ok,state,plan) {
   } else if (due) {
     title = t("分批止盈价已触及 · ","TP1 touched · ") + num(first);
     body = t("先核对成交和现价，避免重复减仓。","Check fills and current price before trimming.");
-    preview = button("halfBE",i,trim,"text");
+    preview = button(plan?.protectedStop ? "cut" : "halfBE",i,trim,"text");
   } else if (!plan) {
     title = t("等待行情同步","Waiting for data");
     body = t("同步后重新检查调整条件","Rechecking after sync");
@@ -659,13 +660,13 @@ function actionGuide(o,m,i,ok,state,plan) {
   } else {
     const d = direction(o), x = exposure(o,m.price), c = m.context;
     const one = o.entry + d*(x.budget-x.realized)/x.qty;
-    if (state==="watch") { title = t("持有观察","Monitoring"); body = t("止损警戒价 ","Stop at ")+num(o.sl); }
+    if (state==="watch") { title = t("持有观察","Monitoring"); body = (plan.protectedStop ? t("止损已保护均价 · ","Entry protected · ") : t("止损警戒价 ","Stop at "))+num(o.sl); }
     if (state==="trail") preview = button("trail",i,t("预览跟踪止损","Review trailing stop"),"text");
     if (state==="profit") preview = button("be",i,t("预览移保本","Review breakeven"),"text");
     if (state==="trail") body = t("复核移动止损至 ","Review stop at ")+num(plan.trail);
     const lo = Math.max(d*c.ema-0.8*c.atr,d*one,d*o.sl+0.65*c.atr);
     const hi = Math.min(d*c.ema+0.8*c.atr,d*o.tp2-c.atr);
-    next = t("滚仓 · ","Scale-in · ") + (!plan.aligned ?
+    next = plan.rollSetup && !plan.roll ? t("本轮滚仓提示已收起，等待条件重新触发","Waiting for a new scale-in setup") : t("滚仓 · ","Scale-in · ") + (!plan.aligned ?
       t("等待策略、1h、4h 同向","Wait for aligned strategy, 1h and 4h") :
       lo < hi ? t("观察区 ","Watch ")+num(d>0?lo:-hi)+" – "+num(d>0?hi:-lo)+
         t("，需盈利 ≥1R 且风险达标"," · ≥1R and risk checks required") :
@@ -702,4 +703,12 @@ function marginField(o) {
 }
 function signedProfit(o,amount) {
   return (amount>0?"+":"")+money(o,amount);
+}
+
+function latestAdjustment(o) {
+  const last = o.steps?.findLast(s=>["cut","roll","be","protect","trail","buffer"].includes(s.kind));
+  if (!last) return "";
+  const x=exposure(o,o.entry);
+  return '<small>'+t("最近操作 · ","Last change · ")+stepNames()[last.kind]+" · "+time(last.at)+
+    (o.trimmed ? t(" · 已实现 "," · Realized ")+money(o,x.realized) : "")+'</small>';
 }

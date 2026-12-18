@@ -312,3 +312,37 @@ test("radar uses magnitude for radius and sign for direction",()=>{
   assert.doesNotMatch(plot(0),/<circle/);
   assert.doesNotMatch(plot(NaN),/中性|NaN/);
 });
+
+for(const d of [1,-1]) {
+  test("manual adjustments refresh levels and prevent repeat actions "+d,()=>{
+    const w={hits:[{kind:"first"},{kind:"early"},{kind:"stop"}],stage:1,armed:{}};
+    const o={uid:"x",dir:d>0?"LONG":"SHORT",sym:"ETH",entry:100,qty:1,lev:5,
+      sl:100-2*d,tp2:100+10*d,budget:2,first:100+2*d};
+    const ui={direction:vm.runInNewContext('direction',ctx),watches:new Map([["x",w]]),save(){},watchKey:()=>"",isLead:h=>h.kind==="early"};
+    const src=fs.readFileSync(__dirname+"/watch.js","utf8");
+    vm.runInNewContext(src.slice(src.indexOf("const watch ="),src.indexOf("async function recover"))+
+      "\nthis.levels=boundaries;this.pendingHits=pending;",ui);
+    const cut=adjustOrder(o,"cut",100+d,0.5);
+    ui.renewWatch(o,cut,"cut");
+    assert.ok(cut.trimmed);
+    assert.equal(ui.levels(cut).some(([k])=>k==="first"),false);
+    assert.equal(ui.pendingHits(cut).length,1);
+    assert.equal(ui.pendingHits(cut)[0].kind,"stop");
+    near(exposure(cut,100+d).realized,.5);
+    const rolled=adjustOrder(o,"roll",100+6*d,1);
+    ui.renewWatch(o,rolled,"roll");
+    near(rolled.entry,100+3*d);
+    near(ui.levels(rolled).find(([k])=>k==="first")[1],100+4*d);
+    assert.equal(w.stage,0);
+    assert.equal(w.pauseRoll,true);
+    const m={price:100+2*d,context:{atr:2,ema:100+2*d,h1:d,h4:d,hot:false}};
+    assert.equal(planFor(o,m,{dir:d}).roll,true);
+    assert.equal(planFor(o,m,{dir:d},w.pauseRoll).roll,false);
+    const secured=adjustOrder(o,"protect",m.price,0,100,100+d*9);
+    const plan=planFor(secured,m,{dir:d},true);
+    assert.equal(plan.protectedStop,true);
+    assert.equal(plan.state,"watch");
+    assert.equal(planFor(secured,{...m,price:100},{dir:d}).state,"stop");
+    assert.equal(planFor(secured,{...m,price:secured.tp2},{dir:d}).state,"target");
+  });
+}
