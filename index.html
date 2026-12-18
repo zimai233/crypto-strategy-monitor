@@ -222,7 +222,7 @@
       padding-top: 10px;
       border-top: 1px solid var(--border);
       display: none;
-      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 6px;
     }
     .dim-chip {
@@ -593,7 +593,7 @@
             <span class="eyebrow" data-i18n="pulseLabel">多维大盘风向</span>
             <strong id="outlookVerdict" style="font-size:13px;">--</strong>
             <span class="power-bar"><span class="power-fill" id="powerFill" style="width:50%;"></span></span>
-            <button type="button" class="pill-btn" id="dimToggleBtn" style="padding:2px 9px;font-size:11px;">7 维度</button>
+            <button type="button" class="pill-btn" id="dimToggleBtn" style="padding:2px 9px;font-size:11px;">8 维度</button>
           </div>
           <div class="strip-meta num">
             <span data-i18n="nextClose">收线</span> 15m <strong id="t15">--:--</strong> · 1H <strong id="t1h">--:--</strong>
@@ -969,7 +969,7 @@
     ];
 
     const fmt = (n, sym = "BTCUSDT") => (n == null || isNaN(n)) ? "--" : (sym.startsWith("BTC") ? Number(n).toFixed(1) : Number(n).toFixed(2));
-    const parseK = raw => raw.map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4] }));
+    const parseK = raw => raw.map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5] || 0, tbv: +x[9] || 0 }));
 
     function calcEMA(closes, p) {
       const k = 2 / (p + 1), res = [closes[0]];
@@ -1653,14 +1653,25 @@
       if (bUp && eUp) { sCorr = 0.75; nCorr = lang==="zh"?"双多共振":"Both Bull"; }
       else if (!bUp && !eUp) { sCorr = -0.75; nCorr = lang==="zh"?"双空共振":"Both Bear"; }
 
+      // 8. BTC Capital Net Flow (Taker Buy vs Sell volume over last 6H)
+      let netUsd = 0, totVol = 0;
+      b.k1.slice(-6).forEach(bar => { netUsd += (2 * (bar.tbv || 0) - (bar.v || 0)) * bar.c; totVol += (bar.v || 0) * bar.c; });
+      const flowRatio = totVol > 0 ? netUsd / totVol : 0;
+      const sFlow = Math.max(-0.9, Math.min(0.9, flowRatio * 10));
+      const flowM = (netUsd / 1e6).toFixed(1);
+      const nFlow = totVol > 0
+        ? (netUsd >= 0 ? (lang==="zh"?`6H净买 +$${flowM}M`:`6H +$${flowM}M`) : (lang==="zh"?`6H净出 -$${Math.abs(flowM)}M`:`6H -$${Math.abs(flowM)}M`))
+        : (lang==="zh"?"计算中":"Loading");
+
       const dims = [
-        { id: "d4h", zh: "4H 趋势", en: "4H Trend", baseW: 22, score: s4, note: n4 },
-        { id: "d15", zh: "短线动量", en: "Momentum", baseW: 18, score: s15, note: n15 },
-        { id: "dliq", zh: "清算地图", en: "Liq Map", baseW: 15, score: sLiq, note: nLiq },
-        { id: "dsent", zh: "盘口情绪", en: "Orderbook", baseW: 12, score: sSent, note: nSent },
-        { id: "dnews", zh: "消息宏观", en: "Macro", baseW: 13, score: sNews, note: nNews },
-        { id: "dus", zh: "美股预测", en: "US Open", baseW: 10, score: sUS, note: nUS },
-        { id: "dcorr", zh: "双币共振", en: "BTC/ETH", baseW: 10, score: sCorr, note: nCorr }
+        { id: "d4h", zh: "4H 趋势", en: "4H Trend", baseW: 20, score: s4, note: n4 },
+        { id: "d15", zh: "短线动量", en: "Momentum", baseW: 16, score: s15, note: n15 },
+        { id: "dflow", zh: "BTC资金流", en: "BTC Flow", baseW: 14, score: sFlow, note: nFlow },
+        { id: "dliq", zh: "清算地图", en: "Liq Map", baseW: 14, score: sLiq, note: nLiq },
+        { id: "dsent", zh: "盘口情绪", en: "Orderbook", baseW: 10, score: sSent, note: nSent },
+        { id: "dnews", zh: "消息宏观", en: "Macro", baseW: 10, score: sNews, note: nNews },
+        { id: "dus", zh: "美股预测", en: "US Open", baseW: 8, score: sUS, note: nUS },
+        { id: "dcorr", zh: "双币共振", en: "BTC/ETH", baseW: 8, score: sCorr, note: nCorr }
       ];
       const activeSum = dims.reduce((a, d) => a + (disabledDims.has(d.id) ? 0 : d.baseW), 0);
       let net = 0;
@@ -2199,7 +2210,7 @@
     document.getElementById("dimToggleBtn").addEventListener("click", () => {
       const g = document.getElementById("dimGrid"), show = g.style.display !== "grid";
       g.style.display = show ? "grid" : "none";
-      document.getElementById("dimToggleBtn").textContent = show ? (lang==="zh"?"收起":"Hide") : (lang==="zh"?"7 维度":"7 Factors");
+      document.getElementById("dimToggleBtn").textContent = show ? (lang==="zh"?"收起":"Hide") : (lang==="zh"?"8 维度":"8 Factors");
     });
 
     document.querySelectorAll("[data-ctf]").forEach(btn => btn.addEventListener("click", () => {
