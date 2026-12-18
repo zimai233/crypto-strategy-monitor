@@ -479,23 +479,39 @@ function factorRadar(rows) {
   const point = (i,r) => [160+Math.sin(i*Math.PI/3)*r,124-Math.cos(i*Math.PI/3)*r];
   const polygon = radii => radii.map((r,i)=>point(i,r).join(",")).join(" ");
   const ring = r => polygon(groups.map(()=>r));
-  const radii = scores.map(v=>v===null ? 0 : 8+42*(1+v));
-  const caption = t("内圈偏空 · 虚线中性 · 外圈偏多","Inner bearish · Dashed neutral · Outer bullish");
-  let svg = '<svg viewBox="0 0 320 248" role="img" aria-label="'+caption+'">';
-  for (const r of [8,29,71,92,50])
-    svg += '<polygon points="'+ring(r)+'" fill="none" stroke="'+(r===50?'var(--dim)" stroke-dasharray="3 4':'var(--line)')+'"/>';
-  for (let i=0;i<6;i++)
+
+  const radii = scores.map(v=>92*Math.abs(v ?? 0));
+  const caption = t("绿多 · 红空 · 越外越强，虚线为 50%","Green bullish · Red bearish · Dashed ring 50%");
+  const color = v => v>0 ? "var(--green)" : v<0 ? "var(--red)" : "var(--dim)";
+  const labels = scores.map(v=> {
+    if (v===null) return "—";
+    if (!v) return t("中性","Neutral");
+    const pct = Math.round(Math.abs(v)*100);
+    return (v>0?t("多 ","Bull "):t("空 ","Bear "))+(pct || "&lt;1")+"%";
+  });
+  const description = groups.map(([name],i)=>name+" "+labels[i]).join(", ");
+  let svg = '<svg viewBox="-8 -16 336 280" role="img" aria-label="'+caption+' · '+description+'">';
+  for (const r of [23,46,69,92])
+    svg += '<polygon points="'+ring(r)+'" fill="none" stroke="'+(r===46?'var(--dim)" stroke-dasharray="3 4':'var(--line)')+'"/>';
+  for (let i=0;i<6;i++) {
     svg += '<path d="M160 124L'+point(i,92)+'" stroke="var(--line)"/>';
-  if (!scores.includes(null))
-    svg += '<polygon points="'+polygon(radii)+'" fill="var(--blue)" fill-opacity=".12" stroke="var(--blue)" stroke-width="2"/>';
-  groups.forEach(([label],i)=>{
-    const [x,y] = point(i,radii[i]), [tx,ty] = point(i,111);
-    const value = scores[i];
-    if (value!==null) {
-      const color = value>0?"var(--green)":value<0?"var(--red)":"var(--dim)";
-      svg += '<path d="M160 124L'+x+' '+y+'" stroke="'+color+'" stroke-width="2"/><circle cx="'+x+'" cy="'+y+'" r="4" fill="'+color+'"/>';
+    const j = (i+1)%6;
+    if (scores[i]===null || scores[j]===null) continue;
+    const a=point(i,radii[i]), b=point(j,radii[j]);
+    const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+    for (const [p,k] of [[a,i],[b,j]]) {
+      const shade=color(scores[k]);
+      svg += '<path d="M160 124L'+p+'L'+mid+'Z" fill="'+shade+'" fill-opacity=".15"/>'+
+        '<path d="M'+p+'L'+mid+'" stroke="'+shade+'" stroke-width="2"/>';
     }
-    svg += '<text x="'+tx+'" y="'+ty+'" fill="var(--ink)" text-anchor="middle" dominant-baseline="middle" font-size="13">'+label+(value===null?" —":"")+'</text>';
+  }
+  groups.forEach(([label],i)=>{
+    const [x,y]=point(i,radii[i]), [tx,ty]=point(i,i%3===0?118:130);
+    const shade=color(scores[i]);
+    if (radii[i]>0)
+      svg += '<path d="M160 124L'+x+' '+y+'" stroke="'+shade+'" stroke-width="2"/><circle cx="'+x+'" cy="'+y+'" r="4" fill="'+shade+'"/>';
+    svg += '<g text-anchor="middle" font-size="13"><text x="'+tx+'" y="'+(ty-3)+'" fill="var(--ink)">'+label+'</text>'+
+      '<text x="'+tx+'" y="'+(ty+13)+'" font-weight="600" fill="'+shade+'">'+labels[i]+'</text></g>';
   });
   return '<figure class="factorPlot">'+svg+'</svg><figcaption>'+caption+'</figcaption></figure>';
 }

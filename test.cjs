@@ -293,3 +293,17 @@ test("margin scales profit, risk and existing partial exits in both directions",
     near(old.steps[0].stop,-20);
   }
 });
+
+test("radar uses magnitude for radius and sign for direction",()=>{
+  const ui={t:z=>z,skipFactors:new Set()};
+  const src=fs.readFileSync(__dirname+"/desk.js","utf8");
+  vm.runInNewContext(src.slice(src.indexOf("function factorRadar")),ui);
+  const plot=v=>ui.factorRadar(Array.from({length:8},()=>["","",v,1]));
+  const points=v=>plot(v).match(/<circle [^>]*? r="4"/g);
+  assert.deepEqual(points(-.8),points(.8));
+  assert.match(plot(-.8),/空 80%/);
+  assert.match(plot(.8),/多 80%/);
+  assert.match(plot(-1),/cy="32"/);
+  assert.doesNotMatch(plot(0),/<circle/);
+  assert.doesNotMatch(plot(NaN),/中性|NaN/);
+});
