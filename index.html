@@ -1006,7 +1006,10 @@
       { id: "mid_aligned", icon: "shield", nameZh: "强趋势 (4H三线)", nameEn: "Strong (4H Aligned)", tf: "1h", exitMode: "split" },
       { id: "boll_rev", icon: "flame", nameZh: "邪修·1H布林外轨反包", nameEn: "Boll Outer Reversal", tf: "1h", exitMode: "split" },
       { id: "breakout", icon: "rocket", nameZh: "突破追单 (1H破20根)", nameEn: "1H Breakout", tf: "1h", exitMode: "fixed1.5" },
-      { id: "fake_2b", icon: "tv", nameZh: "主播最爱·15m假突破2B", nameEn: "Streamer 2B Trap", tf: "15m", exitMode: "split" }
+      { id: "fake_2b", icon: "tv", nameZh: "主播最爱·15m假突破2B", nameEn: "Streamer 2B Trap", tf: "15m", exitMode: "split" },
+      { id: "supertrend_4h1h", icon: "trending-up", nameZh: "超级趋势追踪 (4H+1H ST)", nameEn: "4H+1H Supertrend", tf: "1h", exitMode: "supertrend" },
+      { id: "turtle_donchian", icon: "shield", nameZh: "海龟唐奇安 (EMA200+20高)", nameEn: "Turtle Donchian 2.5R", tf: "1h", exitMode: "fixed2.5" },
+      { id: "st_ema_pullback", icon: "activity", nameZh: "趋势回踩大波段 (2.5R)", nameEn: "ST+EMA200 Pullback", tf: "1h", exitMode: "fixed2.5" }
     ];
 
     const fmt = (n, sym="BTCUSDT") => (n == null || isNaN(n)) ? "--" : (sym.startsWith("BTC") ? Number(n).toFixed(1) : Number(n).toFixed(2));
@@ -1053,6 +1056,30 @@
       let a = trs.slice(1, p + 1).reduce((s, x) => s + x, 0) / p;
       for (let i = p + 1; i < trs.length; i++) a = (a * (p - 1) + trs[i]) / p;
       return a;
+    }
+
+    function calcSupertrend(bars, p = 10, mult = 3) {
+      const dir = new Array(bars.length).fill(1), line = new Array(bars.length).fill(bars[0]?.c || 0);
+      if (bars.length < p + 2) return { dir, line };
+      const atr = new Array(bars.length).fill(0);
+      let sum = 0;
+      for (let i = 1; i < bars.length; i++) {
+        const tr = Math.max(bars[i].h - bars[i].l, Math.abs(bars[i].h - bars[i-1].c), Math.abs(bars[i].l - bars[i-1].c));
+        if (i <= p) { sum += tr; if (i === p) atr[i] = sum / p; }
+        else atr[i] = (atr[i-1] * (p - 1) + tr) / p;
+      }
+      let fUp = 0, fDn = 0, d = 1;
+      for (let i = p; i < bars.length; i++) {
+        const hl2 = (bars[i].h + bars[i].l) / 2;
+        const bUp = hl2 + mult * atr[i], bDn = hl2 - mult * atr[i];
+        fUp = (i === p || bUp < fUp || bars[i-1].c > fUp) ? bUp : fUp;
+        fDn = (i === p || bDn > fDn || bars[i-1].c < fDn) ? bDn : fDn;
+        if (d === 1 && bars[i].c < fDn) d = -1;
+        else if (d === -1 && bars[i].c > fUp) d = 1;
+        dir[i] = d;
+        line[i] = d === 1 ? fDn : fUp;
+      }
+      return { dir, line };
     }
 
     async function loadSymbol(sym) {
@@ -1112,7 +1139,7 @@
       if (days <= 30) return null;
       const today = new Date().toISOString().slice(0, 10);
       try {
-        const raw = JSON.parse(localStorage.getItem(`vp_lb_${today}_${sym}_${days}`) || "null");
+        const raw = JSON.parse(localStorage.getItem(`vp_lb_v3_${today}_${sym}_${days}`) || "null");
         return Array.isArray(raw) ? raw : null;
       } catch (e) { return null; }
     }
@@ -1123,9 +1150,9 @@
       try {
         for (let i = localStorage.length - 1; i >= 0; i--) {
           const k = localStorage.key(i);
-          if (k && k.startsWith("vp_lb_") && !k.startsWith(`vp_lb_${today}_`)) localStorage.removeItem(k);
+          if (k && k.startsWith("vp_lb_") && !k.startsWith(`vp_lb_v3_${today}_`)) localStorage.removeItem(k);
         }
-        localStorage.setItem(`vp_lb_${today}_${sym}_${days}`, JSON.stringify(rows.map(x => ({ id: x.st.id, r: x.r }))));
+        localStorage.setItem(`vp_lb_v3_${today}_${sym}_${days}`, JSON.stringify(rows.map(x => ({ id: x.st.id, r: x.r }))));
       } catch (e) {}
     }
 
@@ -1139,6 +1166,7 @@
       const c1 = k1.map(b => b.c), c4 = k4.map(b => b.c), c15 = k15.map(b => b.c);
       const e1_20 = calcEMA(c1, 20), e1_50 = calcEMA(c1, 50), e1_200 = calcEMA(c1, 200), r1 = calcRSI(c1, 14), bb1 = calcBoll(c1, 20);
       const e4_20 = calcEMA(c4, 20), e4_50 = calcEMA(c4, 50), e4_200 = calcEMA(c4, 200), e15_20 = calcEMA(c15, 20), r15 = calcRSI(c15, 14);
+      const st1 = calcSupertrend(k1, 10, 3), st4 = calcSupertrend(k4, 10, 3);
 
       const use15m = strat.tf === "15m" && days <= 7;
       const bars = use15m ? k15 : k1;
@@ -1190,6 +1218,17 @@
           for (let x = i - 12; x < i; x++) { if (bars[x].h > hi) hi = bars[x].h; if (bars[x].l < lo) lo = bars[x].l; }
           if (b.l < lo && b.c > lo && b.c > b.o) trend = "LONG";
           else if (b.h > hi && b.c < hi && b.c < b.o) trend = "SHORT";
+        } else if (strat.id === "supertrend_4h1h") {
+          if (st4.dir[jp] === 1 && st1.dir[i] === 1 && st1.dir[i-1] === -1) trend = "LONG";
+          else if (st4.dir[jp] === -1 && st1.dir[i] === -1 && st1.dir[i-1] === 1) trend = "SHORT";
+        } else if (strat.id === "turtle_donchian") {
+          let hi = -Infinity, lo = Infinity;
+          for (let x = i - 20; x < i; x++) { if (bars[x].h > hi) hi = bars[x].h; if (bars[x].l < lo) lo = bars[x].l; }
+          if (parentBars[jp].c > e4_200[jp] && b.c > hi) trend = "LONG";
+          else if (parentBars[jp].c < e4_200[jp] && b.c < lo) trend = "SHORT";
+        } else if (strat.id === "st_ema_pullback") {
+          if (parentBars[jp].c > e4_200[jp] && st4.dir[jp] === 1 && b.l <= e1_20[i]*1.002 && b.c > e1_20[i] && b.c > b.o) trend = "LONG";
+          else if (parentBars[jp].c < e4_200[jp] && st4.dir[jp] === -1 && b.h >= e1_20[i]*0.998 && b.c < e1_20[i] && b.c < b.o) trend = "SHORT";
         } else if (strat.id === "mid_aligned") {
           if (parentBars[jp].c > e4_20[jp] && e4_20[jp] > e4_50[jp] && e4_50[jp] > e4_200[jp]) {
             if ((b.l <= e1_20[i]*1.003 || bp.l <= e1_20[i-1]*1.003) && b.c > b.o && b.c > e1_20[i]) trend = "LONG";
@@ -1215,11 +1254,25 @@
 
         const tp1 = trend === "LONG" ? entry + risk : entry - risk;
         const tp15 = trend === "LONG" ? entry + 1.5 * risk : entry - 1.5 * risk;
+        const tp25 = trend === "LONG" ? entry + 2.5 * risk : entry - 2.5 * risk;
         const tp2 = trend === "LONG" ? entry + 2 * risk : entry - 2 * risk;
         let half = false, curSL = sl, pnlR = 0, exitIdx = i;
         for (let m = i + 1; m < bars.length; m++) {
           exitIdx = m; const bar = bars[m];
-          if (strat.exitMode === "fixed1.5") {
+          if (strat.exitMode === "supertrend") {
+            if (trend === "LONG") {
+              if (bar.l <= curSL) { pnlR = (curSL - entry) / risk; break; }
+              if (st1.dir[m] === -1) { pnlR = (bar.c - entry) / risk; break; }
+              if (st1.line[m] > curSL) curSL = st1.line[m];
+            } else {
+              if (bar.h >= curSL) { pnlR = (entry - curSL) / risk; break; }
+              if (st1.dir[m] === 1) { pnlR = (entry - bar.c) / risk; break; }
+              if (st1.line[m] < curSL) curSL = st1.line[m];
+            }
+          } else if (strat.exitMode === "fixed2.5") {
+            if (trend === "LONG") { if (bar.l <= curSL) { pnlR=-1; break; } if (bar.h >= tp25) { pnlR=2.5; break; } }
+            else { if (bar.h >= curSL) { pnlR=-1; break; } if (bar.l <= tp25) { pnlR=2.5; break; } }
+          } else if (strat.exitMode === "fixed1.5") {
             if (trend === "LONG") { if (bar.l <= curSL) { pnlR=-1; break; } if (bar.h >= tp15) { pnlR=1.5; break; } }
             else { if (bar.h >= curSL) { pnlR=-1; break; } if (bar.l <= tp15) { pnlR=1.5; break; } }
           } else {
@@ -1513,6 +1566,7 @@
       const c1 = s.k1.map(b => b.c), c4 = s.k4.map(b => b.c), c15 = s.k15.map(b => b.c);
       const e1_20 = calcEMA(c1, 20), e1_50 = calcEMA(c1, 50), e1_200 = calcEMA(c1, 200), r1 = calcRSI(c1, 14), bb1 = calcBoll(c1, 20);
       const e4_20 = calcEMA(c4, 20), e4_50 = calcEMA(c4, 50), e4_200 = calcEMA(c4, 200), e15_20 = calcEMA(c15, 20), r15 = calcRSI(c15, 14);
+      const st1 = calcSupertrend(s.k1, 10, 3), st4 = calcSupertrend(s.k4, 10, 3);
       const i1 = s.k1.length - 2, i4 = s.k4.length - 2, i15 = s.k15.length - 2;
       const liveP = s.price || s.k15[s.k15.length - 1].c;
 
@@ -1561,6 +1615,24 @@
         target = trend === "LONG" ? lo : hi;
         if (b.l < lo && b.c > lo && b.c > b.o) sig = "LONG";
         if (b.h > hi && b.c < hi && b.c < b.o) sig = "SHORT";
+      } else if (strat.id === "supertrend_4h1h") {
+        trend = st4.dir[i4] === 1 ? "LONG" : "SHORT";
+        target = st1.line[i1];
+        if (trend === "LONG" && st1.dir[i1] === 1 && st1.dir[i1-1] === -1) sig = "LONG";
+        if (trend === "SHORT" && st1.dir[i1] === -1 && st1.dir[i1-1] === 1) sig = "SHORT";
+      } else if (strat.id === "turtle_donchian") {
+        let hi = -Infinity, lo = Infinity;
+        for (let x = i1 - 20; x < i1; x++) { if (s.k1[x].h > hi) hi = s.k1[x].h; if (s.k1[x].l < lo) lo = s.k1[x].l; }
+        trend = s.k4[i4].c > e4_200[i4] ? "LONG" : "SHORT";
+        target = trend === "LONG" ? hi : lo;
+        if (trend === "LONG" && s.k1[i1].c > hi) sig = "LONG";
+        if (trend === "SHORT" && s.k1[i1].c < lo) sig = "SHORT";
+      } else if (strat.id === "st_ema_pullback") {
+        if (s.k4[i4].c > e4_200[i4] && st4.dir[i4] === 1) trend = "LONG";
+        else if (s.k4[i4].c < e4_200[i4] && st4.dir[i4] === -1) trend = "SHORT";
+        const b = s.k1[i1];
+        if (trend === "LONG" && b.l <= e1_20[i1]*1.002 && b.c > e1_20[i1] && b.c > b.o) sig = "LONG";
+        if (trend === "SHORT" && b.h >= e1_20[i1]*0.998 && b.c < e1_20[i1] && b.c < b.o) sig = "SHORT";
       } else if (strat.id === "mid_aligned") {
         if (s.k4[i4].c > e4_20[i4] && e4_20[i4] > e4_50[i4] && e4_50[i4] > e4_200[i4]) trend = "LONG";
         else if (s.k4[i4].c < e4_20[i4] && e4_20[i4] < e4_50[i4] && e4_50[i4] < e4_200[i4]) trend = "SHORT";
