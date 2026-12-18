@@ -533,7 +533,8 @@
       .form-row { grid-template-columns: 1fr; }
       .toast-stack { top: 10px; left: 10px; right: 10px; bottom: auto; width: auto; max-width: none; }
       .float-tracker { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; }
-      .float-body { max-height: 36dvh; padding: 8px; }
+      .float-body { max-height: 46dvh; padding: 8px; }
+      .float-tracker.editing .float-body { max-height: 62dvh; }
       .alert-hist-panel { position: fixed; left: 12px; right: 12px; top: 56px; width: auto; }
       .modal-backdrop { padding: 10px; align-items: flex-end; }
       .modal-card { padding: 14px; max-height: 86dvh; }
@@ -2353,7 +2354,15 @@
       fltMini.style.color = fRoi >= 0 ? "var(--green)" : "var(--red)";
       fltMini.textContent = `${fa.symShort} ${fRoi>=0?"+":""}${fRoi.toFixed(1)}% · ${fa.badgeTxt}`;
       fltBody.style.display = floatMinimized ? "none" : "block";
+      flt.classList.toggle("editing", editingOrderIdx !== -1);
       if (!floatMinimized) { fltBody.innerHTML = pinnedOrders.map((o, idx) => buildOrderCardHtml(o, idx)).join(""); bindOrderActions(fltBody); }
+      ensureFloatInView();
+      if (!floatMinimized && editingOrderIdx !== -1) {
+        requestAnimationFrame(() => {
+          const inp = fltBody.querySelector(".ed-entry");
+          if (inp) { inp.scrollIntoView({ block: "nearest" }); }
+        });
+      }
     }
 
     // News
@@ -2583,6 +2592,30 @@
     });
 
     // Draggable Floating Tracker
+    function ensureFloatInView() {
+      const box = document.getElementById("floatingTracker");
+      if (!box || box.style.display === "none") return;
+      if (window.innerWidth <= 640) {
+        box.style.left = ""; box.style.top = ""; box.style.bottom = "";
+        return;
+      }
+      if (box.style.bottom === "auto") {
+        const r = box.getBoundingClientRect();
+        let top = r.top, left = r.left;
+        if (r.bottom > window.innerHeight - 10) top = Math.max(10, window.innerHeight - r.height - 10);
+        if (r.top < 8) top = 8;
+        if (r.right > window.innerWidth - 10) left = Math.max(10, window.innerWidth - r.width - 10);
+        if (r.left < 8) left = 8;
+        box.style.top = top + "px";
+        box.style.left = left + "px";
+      }
+    }
+    window.addEventListener("resize", ensureFloatInView);
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") {
+        ["stratModal", "simModal", "reviewModal"].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "none"; });
+      }
+    });
     (function initDrag() {
       const box = document.getElementById("floatingTracker"), head = document.getElementById("floatDragHead"), minBtn = document.getElementById("floatMinBtn");
       try {
@@ -2590,9 +2623,9 @@
         if (pos && window.innerWidth > 640) { box.style.left = Math.max(8, Math.min(window.innerWidth - 120, pos.x)) + "px"; box.style.top = Math.max(8, Math.min(window.innerHeight - 60, pos.y)) + "px"; box.style.bottom = "auto"; }
       } catch (e) {}
       let drag = false, sx = 0, sy = 0, ox = 0, oy = 0;
-      head.addEventListener("pointerdown", e => { if (e.target === minBtn) return; drag = true; const r = box.getBoundingClientRect(); sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top; box.style.bottom = "auto"; head.setPointerCapture(e.pointerId); });
+      head.addEventListener("pointerdown", e => { if (e.target === minBtn || window.innerWidth <= 640) return; drag = true; const r = box.getBoundingClientRect(); sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top; box.style.bottom = "auto"; head.setPointerCapture(e.pointerId); });
       head.addEventListener("pointermove", e => { if (!drag) return; box.style.left = Math.max(4, Math.min(window.innerWidth - box.offsetWidth - 4, ox + (e.clientX - sx))) + "px"; box.style.top = Math.max(4, Math.min(window.innerHeight - 44, oy + (e.clientY - sy))) + "px"; });
-      const stop = () => { if (!drag) return; drag = false; const r = box.getBoundingClientRect(); try { localStorage.setItem("vp_float_pos", JSON.stringify({ x: r.left, y: r.top })); } catch (e) {} };
+      const stop = () => { if (!drag) return; drag = false; ensureFloatInView(); const r = box.getBoundingClientRect(); try { localStorage.setItem("vp_float_pos", JSON.stringify({ x: r.left, y: r.top })); } catch (e) {} };
       head.addEventListener("pointerup", stop); head.addEventListener("pointercancel", stop);
       minBtn.addEventListener("click", () => { floatMinimized = !floatMinimized; minBtn.textContent = floatMinimized ? (lang==="zh"?"展开":"Open") : (lang==="zh"?"收起":"Min"); renderPinnedOrders(); });
     })();
