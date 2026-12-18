@@ -75,6 +75,13 @@
     }
     .primary-btn:hover { opacity: 0.88; }
 
+    .icon {
+      width: 14px;
+      height: 14px;
+      display: inline-block;
+      vertical-align: -2px;
+      flex-shrink: 0;
+    }
     .dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--amber); display: inline-block; }
     .dot.live { background: var(--sage); }
 
@@ -315,7 +322,7 @@
       </div>
       <div class="nav-actions">
         <span class="pill-btn"><span class="dot" id="wsDot"></span><span id="wsText">连接中</span></span>
-        <button class="pill-btn" id="soundToggle">🔔 <span data-i18n="soundOff">声音: 关</span></button>
+        <button class="pill-btn" id="soundToggle"></button>
         <button class="pill-btn" id="langToggle">EN / 中文</button>
       </div>
     </header>
@@ -411,7 +418,7 @@
     <section class="exposed-grid">
       <!-- Calculator -->
       <div class="panel-card">
-        <h3 class="panel-title" data-i18n="tabCalc">📐 算止盈止损</h3>
+        <h3 class="panel-title" style="display:flex;align-items:center;gap:8px;"><span id="iconCalcTitle"></span><span data-i18n="tabCalc">算止盈止损</span></h3>
         <div class="form-row">
           <div class="input-group">
             <label data-i18n="coinLabel">币种</label>
@@ -439,26 +446,26 @@
           <div class="input-group">
             <label data-i18n="sizeLabel">仓位</label>
             <select id="calcTier" class="pill-select">
-              <option value="ant" data-i18n="tierAnt">🐜 蚂蚁仓</option>
-              <option value="light" selected data-i18n="tierLight">👌 轻仓</option>
-              <option value="mid" data-i18n="tierMid">⚖️ 中仓</option>
-              <option value="heavy" data-i18n="tierHeavy">🔥 偏重仓</option>
+              <option value="ant" data-i18n="tierAnt">蚂蚁仓</option>
+              <option value="light" selected data-i18n="tierLight">轻仓</option>
+              <option value="mid" data-i18n="tierMid">中仓</option>
+              <option value="heavy" data-i18n="tierHeavy">偏重仓</option>
             </select>
           </div>
         </div>
         <div id="calcOutput"></div>
         <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-          <button class="primary-btn" id="pinOrderBtn" data-i18n="pinOrder">📌 挂单监控</button>
+          <button class="primary-btn" id="pinOrderBtn" style="display:inline-flex;align-items:center;gap:6px;"></button>
         </div>
         <div id="pinnedOrdersWrap" style="margin-top:14px;display:none;">
-          <div class="eyebrow" style="margin-bottom:8px;" data-i18n="pinnedTitle">📌 我的挂单实时监控（自动随现价更新）</div>
+          <div class="eyebrow" style="margin-bottom:8px;display:flex;align-items:center;gap:6px;" id="pinnedTitleBar"></div>
           <div id="pinnedOrdersList"></div>
         </div>
       </div>
 
       <!-- Authoritative News -->
       <div class="panel-card">
-        <h3 class="panel-title" data-i18n="tabNews">📰 权威大新闻</h3>
+        <h3 class="panel-title" style="display:flex;align-items:center;gap:8px;"><span id="iconNewsTitle"></span><span data-i18n="tabNews">权威大新闻</span></h3>
         <div id="newsList">加载中...</div>
       </div>
     </section>
@@ -466,7 +473,7 @@
     <!-- Compact AI Prompt Bar -->
     <section class="panel-card" style="margin-top:18px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <span style="font-size:13.5px;color:var(--bone)" data-i18n="promptHint">🤖 随时复制发给任何 AI（已填好当前策略 + 实时价格）</span>
+        <span style="font-size:13.5px;color:var(--bone);display:inline-flex;align-items:center;gap:7px;"><span id="iconBotTitle"></span><span data-i18n="promptHint">随时复制发给任何 AI（已填好当前策略 + 实时价格）</span></span>
         <div class="nav-actions">
           <button class="pill-btn" id="togglePromptBtn" data-i18n="togglePrompt">展开查看</button>
           <button class="primary-btn" id="copyPromptBtn" data-i18n="copyBtn">一键复制提示词</button>
@@ -499,12 +506,12 @@
         btcName: "大饼", ethName: "二饼",
         lbEyebrow: "点哪一行，上面就按哪个策略给你算", lbTitle: "策略排行榜（综合评分排序）",
         thName: "策略名称", thWin: "胜率", thNet: "净收益", thDD: "最大回撤",
-        tabCalc: "📐 算止盈止损", tabNews: "📰 权威大新闻", tabPrompt: "🤖 复制问 AI",
+        tabCalc: "算止盈止损", tabNews: "权威大新闻", tabPrompt: "复制问 AI",
         coinLabel: "币种", dirLabel: "方向", longBtn: "做多 Long", shortBtn: "做空 Short",
         entryLabel: "开仓价", sizeLabel: "仓位", fillLive: "填入现价",
-        tierAnt: "🐜 蚂蚁仓", tierLight: "👌 轻仓", tierMid: "⚖️ 中仓", tierHeavy: "🔥 偏重仓",
-        pinOrder: "📌 挂单监控", pinnedTitle: "📌 我的挂单实时监控（自动随现价更新）",
-        promptHint: "🤖 随时复制发给任何 AI（已填好当前策略 + 实时价格）", togglePrompt: "展开查看", copyBtn: "一键复制提示词",
+        tierAnt: "蚂蚁仓", tierLight: "轻仓", tierMid: "中仓", tierHeavy: "偏重仓",
+        pinOrder: "挂单监控", pinnedTitle: "我的挂单实时监控（自动随现价更新）",
+        promptHint: "随时复制发给任何 AI（已填好当前策略 + 实时价格）", togglePrompt: "展开查看", copyBtn: "一键复制提示词",
         footer: "Binance 公开实时流（免 Key 零权限） · 仅作客观数据参考，请用逐仓并带好止损。"
       },
       en: {
@@ -514,26 +521,56 @@
         btcName: "Bitcoin", ethName: "Ethereum",
         lbEyebrow: "Click any strategy to apply above", lbTitle: "Strategy Leaderboard",
         thName: "Strategy", thWin: "Win Rate", thNet: "Net Return", thDD: "Max DD",
-        tabCalc: "📐 TP / SL Calc", tabNews: "📰 Macro News", tabPrompt: "🤖 Ask Any AI",
+        tabCalc: "TP / SL Calc", tabNews: "Macro News", tabPrompt: "Ask Any AI",
         coinLabel: "Coin", dirLabel: "Side", longBtn: "Long", shortBtn: "Short",
         entryLabel: "Entry Price", sizeLabel: "Position", fillLive: "Use Live",
-        tierAnt: "🐜 Tiny", tierLight: "👌 Light", tierMid: "⚖️ Medium", tierHeavy: "🔥 Heavy",
-        pinOrder: "📌 Track Position", pinnedTitle: "📌 Tracked Positions (Live Alerts)",
-        promptHint: "🤖 Copy prompt for any AI (pre-filled with live data)", togglePrompt: "Show", copyBtn: "Copy Prompt",
+        tierAnt: "Tiny", tierLight: "Light", tierMid: "Medium", tierHeavy: "Heavy",
+        pinOrder: "Track Position", pinnedTitle: "Tracked Positions (Live Alerts)",
+        promptHint: "Copy prompt for any AI (pre-filled with live data)", togglePrompt: "Show", copyBtn: "Copy Prompt",
         footer: "Binance Public Stream (No API Key) · Educational data only, always use Isolated Margin + Stop Loss."
       }
     };
 
+    const LUCIDE_PATHS = {
+      bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+      "bell-off": '<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/>',
+      calculator: '<rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/>',
+      newspaper: '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/>',
+      bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+      pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+      star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+      "trending-up": '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
+      "trending-down": '<polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/>',
+      clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+      pause: '<circle cx="12" cy="12" r="10"/><line x1="10" x2="10" y1="15" y2="9"/><line x1="14" x2="14" y1="15" y2="9"/>',
+      "alert-triangle": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+      "check-circle": '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+      activity: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+      zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+      gem: '<path d="M6 3h12l4 6-10 13L2 9Z"/><path d="M11 3 8 9l4 13 4-13-3-6"/><path d="M2 9h20"/>',
+      moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+      crosshair: '<circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/>',
+      shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+      flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+      rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/>',
+      tv: '<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/>'
+    };
+
+    function ic(name, color = "currentColor") {
+      const p = LUCIDE_PATHS[name] || "";
+      return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+    }
+
     const STRATEGIES = [
-      { id: "mid_rsi", nameZh: "🌊 波段推荐 (4H+1H+RSI)", nameEn: "🌊 Swing (4H+1H+RSI)", tf: "1h", exitMode: "split" },
-      { id: "short_aligned", nameZh: "⚡ 超短线 (1H三线+15m)", nameEn: "⚡ Scalp (1H+15m)", tf: "15m", exitMode: "split" },
-      { id: "gold_pit", nameZh: "💎 黄金坑 (1H顺势+15m RSI)", nameEn: "💎 Gold Pit (1H+15m RSI)", tf: "15m", exitMode: "split" },
-      { id: "night_owl", nameZh: "🦉 熬鹰专属 (0-8点回归)", nameEn: "🦉 Night Owl (0-8h Rev)", tf: "1h", exitMode: "split" },
-      { id: "mid_fixed15", nameZh: "🎯 懒人固定1.5倍 (4H+1H)", nameEn: "🎯 Fixed 1.5R", tf: "1h", exitMode: "fixed1.5" },
-      { id: "mid_aligned", nameZh: "🛡️ 强趋势 (4H三线)", nameEn: "🛡️ Strong (4H Aligned)", tf: "1h", exitMode: "split" },
-      { id: "boll_rev", nameZh: "😈 邪修·1H布林外轨反包", nameEn: "😈 Boll Outer Reversal", tf: "1h", exitMode: "split" },
-      { id: "breakout", nameZh: "🚀 突破追单 (1H破20根)", nameEn: "🚀 1H Breakout", tf: "1h", exitMode: "fixed1.5" },
-      { id: "fake_2b", nameZh: "📺 主播最爱·15m假突破2B", nameEn: "📺 Streamer 2B Trap", tf: "15m", exitMode: "split" }
+      { id: "mid_rsi", icon: "activity", nameZh: "波段推荐 (4H+1H+RSI)", nameEn: "Swing (4H+1H+RSI)", tf: "1h", exitMode: "split" },
+      { id: "short_aligned", icon: "zap", nameZh: "超短线 (1H三线+15m)", nameEn: "Scalp (1H+15m)", tf: "15m", exitMode: "split" },
+      { id: "gold_pit", icon: "gem", nameZh: "黄金坑 (1H顺势+15m RSI)", nameEn: "Gold Pit (1H+15m RSI)", tf: "15m", exitMode: "split" },
+      { id: "night_owl", icon: "moon", nameZh: "熬鹰专属 (0-8点回归)", nameEn: "Night Owl (0-8h Rev)", tf: "1h", exitMode: "split" },
+      { id: "mid_fixed15", icon: "crosshair", nameZh: "懒人固定1.5倍 (4H+1H)", nameEn: "Fixed 1.5R", tf: "1h", exitMode: "fixed1.5" },
+      { id: "mid_aligned", icon: "shield", nameZh: "强趋势 (4H三线)", nameEn: "Strong (4H Aligned)", tf: "1h", exitMode: "split" },
+      { id: "boll_rev", icon: "flame", nameZh: "邪修·1H布林外轨反包", nameEn: "Boll Outer Reversal", tf: "1h", exitMode: "split" },
+      { id: "breakout", icon: "rocket", nameZh: "突破追单 (1H破20根)", nameEn: "1H Breakout", tf: "1h", exitMode: "fixed1.5" },
+      { id: "fake_2b", icon: "tv", nameZh: "主播最爱·15m假突破2B", nameEn: "Streamer 2B Trap", tf: "15m", exitMode: "split" }
     ];
 
     const fmt = (n, sym="BTCUSDT") => (n == null || isNaN(n)) ? "--" : (sym.startsWith("BTC") ? Number(n).toFixed(1) : Number(n).toFixed(2));
@@ -712,7 +749,7 @@
         return `
           <tr class="lb-row ${isSel ? "selected" : ""}" data-id="${item.st.id}">
             <td>${idx + 1}</td>
-            <td><strong>${name}</strong>${isRec ? `<span class="rec-pill">★ ${lang==="zh"?"推荐":"Top"}</span>` : ""}</td>
+            <td><span style="display:inline-flex;align-items:center;gap:6px;">${ic(item.st.icon, "var(--fog)")}<strong>${name}</strong>${isRec ? `<span class="rec-pill" style="display:inline-flex;align-items:center;gap:3px;">${ic("star", "var(--copper)")} ${lang==="zh"?"推荐":"Top"}</span>` : ""}</span></td>
             <td class="num" style="color:${item.r.winRate>=55?"var(--sage)":"var(--bone)"}">${item.r.winRate.toFixed(1)}%</td>
             <td class="num" style="color:${item.r.netR>=0?"var(--sage)":"var(--rose)"}">${item.r.netR>=0?"+":""}${item.r.netR.toFixed(1)}R</td>
             <td class="num" style="color:var(--fog)">-${item.r.maxDD.toFixed(1)}R</td>
@@ -856,23 +893,23 @@
         const badge = document.getElementById(`badge-${sym}`);
         const act = document.getElementById(`action-${sym}`);
         if (ev.sig === "LONG") {
-          badge.className = "status-pill st-long"; badge.textContent = lang === "zh" ? "🟢 现在可做多" : "🟢 LONG NOW";
+          badge.className = "status-pill st-long"; badge.innerHTML = `${ic("trending-up", "var(--sage)")} ${lang === "zh" ? "现在可做多" : "LONG NOW"}`;
           act.innerHTML = lang === "zh"
             ? `<strong>现在开多 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
             : `<strong>LONG @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`;
         } else if (ev.sig === "SHORT") {
-          badge.className = "status-pill st-short"; badge.textContent = lang === "zh" ? "🔴 现在可做空" : "🔴 SHORT NOW";
+          badge.className = "status-pill st-short"; badge.innerHTML = `${ic("trending-down", "var(--rose)")} ${lang === "zh" ? "现在可做空" : "SHORT NOW"}`;
           act.innerHTML = lang === "zh"
             ? `<strong>现在开空 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
             : `<strong>SHORT @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`;
         } else if (ev.trend === "NONE") {
-          badge.className = "status-pill st-off"; badge.textContent = lang === "zh" ? "⚪ 先别做" : "⚪ Wait";
+          badge.className = "status-pill st-off"; badge.innerHTML = `${ic("pause", "var(--fog)")} ${lang === "zh" ? "先别做" : "Wait"}`;
           act.innerHTML = lang === "zh"
             ? `<strong>现在别做 · 空仓休息</strong><div class="action-sub">行情太乱，等下根收线</div>`
             : `<strong>Stay Flat</strong><div class="action-sub">Choppy market, wait for close.</div>`;
         } else {
           badge.className = "status-pill st-wait";
-          badge.textContent = lang === "zh" ? (ev.trend === "LONG" ? "🟡 等回踩多" : "🟡 等反弹空") : `🟡 Wait ${ev.trend}`;
+          badge.innerHTML = `${ic("clock", "var(--amber)")} ${lang === "zh" ? (ev.trend === "LONG" ? "等回踩多" : "等反弹空") : `Wait ${ev.trend}`}`;
           const gap = Math.abs(ev.liveP - ev.target);
           const dirTxt = ev.trend === "LONG" ? (lang==="zh"?"做多":"LONG") : (lang==="zh"?"做空":"SHORT");
           const moveTxt = ev.liveP < ev.target ? (lang==="zh"?"涨到":"rise to") : (lang==="zh"?"跌到":"drop to");
@@ -934,33 +971,33 @@
       const isHeavy = tier === "mid" || tier === "heavy";
       const isAnt = tier === "ant";
 
-      let adviceBadge = "", adviceColor = "var(--amber)";
+      let adviceBadge = "", adviceColor = "var(--amber)", adviceIcon = "clock";
       if (pnlR <= -1.0) {
-        adviceBadge = lang === "zh" ? "🔴 建议立刻止损平仓：已破止损位，别硬扛！" : "🔴 Close Now: Breached SL.";
-        adviceColor = "var(--rose)";
+        adviceBadge = lang === "zh" ? "建议立刻止损平仓：已破止损位，别硬扛！" : "Close Now: Breached SL.";
+        adviceColor = "var(--rose)"; adviceIcon = "alert-triangle";
       } else if (pnlR >= 1.5) {
-        adviceBadge = lang === "zh" ? `🟢 建议直接止盈落袋（已赚 +${pnlR.toFixed(1)}R）！` : `🟢 Take Profit Now (+${pnlR.toFixed(1)}R)!`;
-        adviceColor = "var(--sage)";
+        adviceBadge = lang === "zh" ? `建议直接止盈落袋（已赚 +${pnlR.toFixed(1)}R）！` : `Take Profit Now (+${pnlR.toFixed(1)}R)!`;
+        adviceColor = "var(--sage)"; adviceIcon = "check-circle";
       } else if (pnlR >= 1.0) {
         adviceBadge = isAnt
-          ? (lang === "zh" ? `🟢 蚂蚁仓可拿去等 ${fmt(tp15, sym)} 全平，或把止损移到 ${fmt(entry, sym)} 保本！` : `🟢 Tiny size: hold for ${fmt(tp15, sym)} or move SL to ${fmt(entry, sym)}.`)
-          : (lang === "zh" ? `🟢 建议平一半 + 止损移到 ${fmt(entry, sym)} 保本，剩下博 ${fmt(tp2, sym)}！` : `🟢 Close 50% & Move SL to ${fmt(entry, sym)}.`);
-        adviceColor = "var(--sage)";
+          ? (lang === "zh" ? `蚂蚁仓可拿去等 ${fmt(tp15, sym)} 全平，或把止损移到 ${fmt(entry, sym)} 保本！` : `Tiny size: hold for ${fmt(tp15, sym)} or move SL to ${fmt(entry, sym)}.`)
+          : (lang === "zh" ? `建议平一半 + 止损移到 ${fmt(entry, sym)} 保本，剩下博 ${fmt(tp2, sym)}！` : `Close 50% & Move SL to ${fmt(entry, sym)}.`);
+        adviceColor = "var(--sage)"; adviceIcon = "check-circle";
       } else if (pnlR >= 0) {
         adviceBadge = trendAligned
-          ? (lang === "zh" ? `🟡 建议持有观望：浮盈中且顺着大方向，拿住等止盈。` : `🟡 Hold & Watch: In profit and trend-aligned.`)
-          : (lang === "zh" ? (isHeavy ? `🟠 仓位偏重且逆势，建议先平一半或移保本损！` : `🟠 小幅浮盈但大方向相反，建议早点落袋或设保本。`) : `🟠 Counter-trend profit, consider trimming.`);
-        adviceColor = trendAligned ? "var(--amber)" : "var(--copper)";
+          ? (lang === "zh" ? `建议持有观望：浮盈中且顺着大方向，拿住等止盈。` : `Hold & Watch: In profit and trend-aligned.`)
+          : (lang === "zh" ? (isHeavy ? `仓位偏重且逆势，建议先平一半或移保本损！` : `小幅浮盈但大方向相反，建议早点落袋或设保本。`) : `Counter-trend profit, consider trimming.`);
+        adviceColor = trendAligned ? "var(--amber)" : "var(--copper)"; adviceIcon = trendAligned ? "clock" : "alert-triangle";
       } else {
         adviceBadge = trendAligned
-          ? (lang === "zh" ? `🟡 建议继续观望：未破止损且顺势，不用慌，到 ${fmt(sl, sym)} 再走。` : `🟡 Hold & Watch: SL intact & trend-aligned.`)
-          : (lang === "zh" ? (isHeavy ? `🔴 重仓逆势浮亏！建议趁反抽立刻减仓或平掉，绝不扛单！` : `🔴 逆势浮亏中，建议趁反抽少亏点平掉，破 ${fmt(sl, sym)} 坚决走！`) : `🔴 Counter-trend drawdown: trim or exit on bounce.`);
-        adviceColor = trendAligned ? "var(--amber)" : "var(--rose)";
+          ? (lang === "zh" ? `建议继续观望：未破止损且顺势，不用慌，到 ${fmt(sl, sym)} 再走。` : `Hold & Watch: SL intact & trend-aligned.`)
+          : (lang === "zh" ? (isHeavy ? `重仓逆势浮亏！建议趁反抽立刻减仓或平掉，绝不扛单！` : `逆势浮亏中，建议趁反抽少亏点平掉，破 ${fmt(sl, sym)} 坚决走！`) : `Counter-trend drawdown: trim or exit on bounce.`);
+        adviceColor = trendAligned ? "var(--amber)" : "var(--rose)"; adviceIcon = trendAligned ? "clock" : "alert-triangle";
       }
 
       document.getElementById("calcOutput").innerHTML = `
-        <div class="action-box" style="margin-bottom:10px;border-color:${adviceColor};color:${adviceColor};font-size:13.5px;">
-          ${adviceBadge}
+        <div class="action-box" style="margin-bottom:10px;border-color:${adviceColor};color:${adviceColor};font-size:13.5px;display:flex;align-items:center;gap:8px;">
+          ${ic(adviceIcon, adviceColor)}<span>${adviceBadge}</span>
         </div>
         <div class="ledger-row"><span>${lang==="zh"?"当前现价 / 盈亏倍数":"Live / PnL"}</span><strong>${fmt(liveP, sym)} (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</strong></div>
         <div class="ledger-row"><span>${lang==="zh"?"建议止损":"Suggested SL"}</span><strong style="color:var(--rose)">${fmt(sl, sym)} (-${(slPct*100).toFixed(2)}%)</strong></div>
@@ -988,22 +1025,17 @@
         const r = Math.abs(o.entry - o.sl) || 1;
         const pnlR = (o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / r;
 
-        let warnTxt = "", warnColor = "var(--mist)";
+        let warnTxt = "", warnColor = "var(--mist)", warnIc = "clock";
         if (pnlR <= -1.0) {
-          warnTxt = "🔴 警告：已触发止损线！建议立刻平仓";
-          warnColor = "var(--rose)";
+          warnTxt = "警告：已触发止损线！建议立刻平仓"; warnColor = "var(--rose)"; warnIc = "alert-triangle";
         } else if (pnlR >= 1.5) {
-          warnTxt = "🟢 到达 1.5倍止盈目标！建议落袋";
-          warnColor = "var(--sage)";
+          warnTxt = "到达 1.5倍止盈目标！建议落袋"; warnColor = "var(--sage)"; warnIc = "check-circle";
         } else if (pnlR >= 1.0) {
-          warnTxt = `🟢 到达 TP1！建议平一半，止损移到 ${fmt(o.entry, o.sym)} 保本`;
-          warnColor = "var(--sage)";
+          warnTxt = `到达 TP1！建议平一半，止损移到 ${fmt(o.entry, o.sym)} 保本`; warnColor = "var(--sage)"; warnIc = "check-circle";
         } else if (pnlR < -0.7) {
-          warnTxt = `🟠 警告：快接近止损 ${fmt(o.sl, o.sym)}，做好离场准备`;
-          warnColor = "var(--copper)";
+          warnTxt = `警告：快接近止损 ${fmt(o.sl, o.sym)}，做好离场准备`; warnColor = "var(--copper)"; warnIc = "alert-triangle";
         } else {
-          warnTxt = `🟡 持仓中 · 距止损 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点`;
-          warnColor = "var(--amber)";
+          warnTxt = `持仓中 · 距止损 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点`; warnColor = "var(--amber)"; warnIc = "clock";
         }
 
         return `
@@ -1012,7 +1044,7 @@
               <strong>${o.sym.replace("USDT","")} ${o.dir==="LONG"?"做多":"做空"} (${tierMap[o.tier]||"轻仓"}) @ ${fmt(o.entry, o.sym)}</strong>
               <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 9px;font-size:11px;">平仓移除</button>
             </div>
-            <div style="color:${warnColor};font-size:13px;font-weight:500;margin-bottom:4px;">${warnTxt} (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</div>
+            <div style="color:${warnColor};font-size:13px;font-weight:500;margin-bottom:4px;display:flex;align-items:center;gap:6px;">${ic(warnIc, warnColor)}<span>${warnTxt} (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</span></div>
             <div style="font-size:12px;color:var(--fog);">止损 ${fmt(o.sl, o.sym)} · TP1 ${fmt(o.tp1, o.sym)} · 1.5倍 ${fmt(o.tp15, o.sym)} · TP2 ${fmt(o.tp2, o.sym)}</div>
           </div>
         `;
@@ -1022,7 +1054,8 @@
         btn.addEventListener("click", () => {
           pinnedOrders.splice(+btn.getAttribute("data-idx"), 1);
           savePinned();
-          renderPinnedOrders();
+          renderStaticIcons();
+    renderPinnedOrders();
         });
       });
     }
@@ -1069,7 +1102,8 @@
         if (msg.stream.includes("miniTicker")) {
           state[sym].price = +data.c;
           document.getElementById(`price-${sym}`).textContent = fmt(+data.c, sym);
-          renderPinnedOrders();
+          renderStaticIcons();
+    renderPinnedOrders();
         } else if (msg.stream.includes("kline_15m") && data.k) {
           const k = data.k, bar = { t:+k.t, o:+k.o, h:+k.h, l:+k.l, c:+k.c };
           const arr = state[sym].k15;
@@ -1099,9 +1133,18 @@
       });
       renderLeaderboard(); renderDesk();
     });
+    function renderStaticIcons() {
+      document.getElementById("iconCalcTitle").innerHTML = ic("calculator", "var(--copper)");
+      document.getElementById("iconNewsTitle").innerHTML = ic("newspaper", "var(--copper)");
+      document.getElementById("iconBotTitle").innerHTML = ic("bot", "var(--copper)");
+      document.getElementById("pinOrderBtn").innerHTML = `${ic("pin", "#000")} <span data-i18n="pinOrder">${I18N[lang].pinOrder}</span>`;
+      document.getElementById("pinnedTitleBar").innerHTML = `${ic("pin", "var(--copper)")} <span data-i18n="pinnedTitle">${I18N[lang].pinnedTitle}</span>`;
+      document.getElementById("soundToggle").innerHTML = `${ic(soundOn ? "bell" : "bell-off")} <span>${soundOn ? I18N[lang].soundOn : I18N[lang].soundOff}</span>`;
+    }
+
     document.getElementById("soundToggle").addEventListener("click", () => {
       soundOn = !soundOn;
-      document.getElementById("soundToggle").innerHTML = `🔔 <span>${soundOn ? I18N[lang].soundOn : I18N[lang].soundOff}</span>`;
+      renderStaticIcons();
     });
     document.getElementById("lbCoinBTC").addEventListener("click", () => { lbCoin="BTCUSDT"; lbCoinBTC.classList.add("active"); lbCoinETH.classList.remove("active"); renderLeaderboard(); });
     document.getElementById("lbCoinETH").addEventListener("click", () => { lbCoin="ETHUSDT"; lbCoinETH.classList.add("active"); lbCoinBTC.classList.remove("active"); renderLeaderboard(); });
@@ -1126,7 +1169,8 @@
       if (!plan) return;
       pinnedOrders.unshift({ sym: plan.sym, dir: plan.dir, entry: plan.entry, tier: plan.tier, sl: plan.sl, tp1: plan.tp1, tp15: plan.tp15, tp2: plan.tp2 });
       savePinned();
-      renderPinnedOrders();
+      renderStaticIcons();
+    renderPinnedOrders();
     });
     document.getElementById("calcCoin").addEventListener("change", () => { const sym=calcCoin.value; if(state[sym].price){ calcEntry.value=fmt(state[sym].price,sym); runCalc(); } });
     document.getElementById("copyPromptBtn").addEventListener("click", () => {
@@ -1135,6 +1179,7 @@
       setTimeout(() => copyPromptBtn.textContent = I18N[lang].copyBtn, 1500);
     });
 
+    renderStaticIcons();
     renderPinnedOrders();
     loadNews();
     loadAll();
