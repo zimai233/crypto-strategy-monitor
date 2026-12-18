@@ -208,22 +208,26 @@
       margin-left: 6px;
     }
 
-    /* Tabbed Drawer for Secondary Tools */
-    .tabs-bar {
-      margin-top: 28px;
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 12px;
+    /* Two-column Exposed Tools (Calculator + News) */
+    .exposed-grid {
+      margin-top: 24px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
     }
-    .tab-panel {
+    .panel-card {
       background: var(--onyx);
       border: 1px solid var(--graphite);
       border-radius: 10px;
       padding: 20px;
-      display: none;
     }
-    .tab-panel.active { display: block; }
+    .panel-title {
+      font-family: var(--serif);
+      font-size: 19px;
+      color: var(--white);
+      font-weight: 400;
+      margin-bottom: 14px;
+    }
 
     .form-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
     .input-group label { display: block; font-size: 12px; color: var(--fog); margin-bottom: 6px; }
@@ -286,11 +290,11 @@
     .footer-note { margin-top: 24px; text-align: center; font-size: 12px; color: var(--steel); }
 
     @media (max-width: 820px) {
-      .coin-grid { grid-template-columns: 1fr; }
+      .coin-grid, .exposed-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 480px) {
       body { padding: 12px 12px 44px; }
-      .coin-card, .tab-panel, .lb-card { padding: 14px; }
+      .coin-card, .panel-card, .lb-card { padding: 14px; }
       .form-row { grid-template-columns: 1fr; }
     }
   </style>
@@ -397,63 +401,60 @@
       </table>
     </section>
 
-    <!-- Step 3: Clean Tabbed Drawer (Calculator | Authoritative News | AI Prompt) -->
-    <div class="tabs-bar">
-      <button class="pill-btn active" data-tab="calc" data-i18n="tabCalc">📐 算止盈止损</button>
-      <button class="pill-btn" data-tab="news" data-i18n="tabNews">📰 权威大新闻</button>
-      <button class="pill-btn" data-tab="prompt" data-i18n="tabPrompt">🤖 复制问 AI</button>
-    </div>
-
-    <!-- Tab 1: Calculator -->
-    <section class="tab-panel active" id="tab-calc">
-      <div class="form-row">
-        <div class="input-group">
-          <label data-i18n="coinLabel">币种</label>
-          <select id="calcCoin" class="pill-select">
-            <option value="BTCUSDT">BTC (大饼)</option>
-            <option value="ETHUSDT">ETH (二饼)</option>
-          </select>
-        </div>
-        <div class="input-group">
-          <label data-i18n="dirLabel">方向</label>
-          <div class="seg-group">
-            <button class="seg-btn active-long" id="calcLongBtn" data-i18n="longBtn">做多 Long</button>
-            <button class="seg-btn" id="calcShortBtn" data-i18n="shortBtn">做空 Short</button>
+    <!-- Step 3: Exposed Calculator & Authoritative News -->
+    <section class="exposed-grid">
+      <!-- Calculator -->
+      <div class="panel-card">
+        <h3 class="panel-title" data-i18n="tabCalc">📐 算止盈止损</h3>
+        <div class="form-row">
+          <div class="input-group">
+            <label data-i18n="coinLabel">币种</label>
+            <select id="calcCoin" class="pill-select">
+              <option value="BTCUSDT">BTC (大饼)</option>
+              <option value="ETHUSDT">ETH (二饼)</option>
+            </select>
+          </div>
+          <div class="input-group">
+            <label data-i18n="dirLabel">方向</label>
+            <div class="seg-group">
+              <button class="seg-btn active-long" id="calcLongBtn" data-i18n="longBtn">做多 Long</button>
+              <button class="seg-btn" id="calcShortBtn" data-i18n="shortBtn">做空 Short</button>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="form-row">
-        <div class="input-group">
-          <label data-i18n="entryLabel">开仓价</label>
-          <input type="number" step="any" id="calcEntry" class="pill-input" placeholder="输入开仓价" />
+        <div class="form-row">
+          <div class="input-group">
+            <label style="display:flex;justify-content:space-between;">
+              <span data-i18n="entryLabel">开仓价</span>
+              <a href="javascript:void(0)" id="fillLiveBtn" style="color:var(--copper);text-decoration:none;font-size:11.5px;" data-i18n="fillLive">填入现价</a>
+            </label>
+            <input type="number" step="any" id="calcEntry" class="pill-input" placeholder="输入开仓价" />
+          </div>
+          <div class="input-group">
+            <label data-i18n="sizeLabel">仓位 (USDT)</label>
+            <input type="number" step="any" id="calcSize" class="pill-input" value="100" placeholder="100" />
+          </div>
         </div>
-        <div class="input-group">
-          <label data-i18n="sizeLabel">仓位大小 (USDT 总价值，如 20U=2U×10倍)</label>
-          <input type="number" step="any" id="calcSize" class="pill-input" value="100" placeholder="例如 100" />
-        </div>
+        <div id="calcOutput"></div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-        <button class="pill-btn" id="fillLiveBtn" data-i18n="fillLive">填入现价</button>
-        <button class="pill-btn size-preset" data-size="20">20U 蚂蚁仓</button>
-        <button class="pill-btn size-preset active" data-size="100">100U 轻仓</button>
-        <button class="pill-btn size-preset" data-size="500">500U 中仓</button>
-        <button class="pill-btn size-preset" data-size="1000">1000U 重仓</button>
+
+      <!-- Authoritative News -->
+      <div class="panel-card">
+        <h3 class="panel-title" data-i18n="tabNews">📰 权威大新闻</h3>
+        <div id="newsList">加载中...</div>
       </div>
-      <div id="calcOutput"></div>
     </section>
 
-    <!-- Tab 2: Authoritative News -->
-    <section class="tab-panel" id="tab-news">
-      <div id="newsList">加载中...</div>
-    </section>
-
-    <!-- Tab 3: AI Prompt -->
-    <section class="tab-panel" id="tab-prompt">
+    <!-- Compact AI Prompt Bar -->
+    <section class="panel-card" style="margin-top:18px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <span style="font-size:13px;color:var(--fog)" data-i18n="promptHint">已自动填好当前选中策略 + 实时价格，复制发给任何 AI 即可：</span>
-        <button class="primary-btn" id="copyPromptBtn" data-i18n="copyBtn">一键复制提示词</button>
+        <span style="font-size:13.5px;color:var(--bone)" data-i18n="promptHint">🤖 随时复制发给任何 AI（已填好当前策略 + 实时价格）</span>
+        <div class="nav-actions">
+          <button class="pill-btn" id="togglePromptBtn" data-i18n="togglePrompt">展开查看</button>
+          <button class="primary-btn" id="copyPromptBtn" data-i18n="copyBtn">一键复制提示词</button>
+        </div>
       </div>
-      <textarea id="aiPrompt" readonly></textarea>
+      <textarea id="aiPrompt" readonly style="display:none;"></textarea>
     </section>
 
     <footer class="footer-note" data-i18n="footer">
@@ -482,8 +483,8 @@
         thName: "策略名称", thWin: "胜率", thNet: "净收益", thDD: "最大回撤",
         tabCalc: "📐 算止盈止损", tabNews: "📰 权威大新闻", tabPrompt: "🤖 复制问 AI",
         coinLabel: "币种", dirLabel: "方向", longBtn: "做多 Long", shortBtn: "做空 Short",
-        entryLabel: "开仓价", sizeLabel: "仓位大小 (USDT 总价值)", fillLive: "填入现价",
-        promptHint: "已自动填好当前选中策略 + 实时价格，复制发给任何 AI 即可：", copyBtn: "一键复制提示词",
+        entryLabel: "开仓价", sizeLabel: "仓位 (USDT)", fillLive: "填入现价",
+        promptHint: "🤖 随时复制发给任何 AI（已填好当前策略 + 实时价格）", togglePrompt: "展开查看", copyBtn: "一键复制提示词",
         footer: "Binance 公开实时流（免 Key 零权限） · 仅作客观数据参考，请用逐仓并带好止损。"
       },
       en: {
@@ -495,8 +496,8 @@
         thName: "Strategy", thWin: "Win Rate", thNet: "Net Return", thDD: "Max DD",
         tabCalc: "📐 TP / SL Calc", tabNews: "📰 Macro News", tabPrompt: "🤖 Ask Any AI",
         coinLabel: "Coin", dirLabel: "Side", longBtn: "Long", shortBtn: "Short",
-        entryLabel: "Entry Price", sizeLabel: "Position Size (USDT Value)", fillLive: "Use Live Price",
-        promptHint: "Pre-filled with active strategy & live prices — copy to any AI:", copyBtn: "Copy Prompt",
+        entryLabel: "Entry Price", sizeLabel: "Position (USDT)", fillLive: "Use Live",
+        promptHint: "🤖 Copy prompt for any AI (pre-filled with live data)", togglePrompt: "Show", copyBtn: "Copy Prompt",
         footer: "Binance Public Stream (No API Key) · Educational data only, always use Isolated Margin + Stop Loss."
       }
     };
@@ -857,7 +858,6 @@
         <div class="action-box" style="margin-bottom:10px;border-color:${adviceColor};color:${adviceColor};font-size:13.5px;">
           ${adviceBadge}
         </div>
-        <div class="ledger-row"><span>${lang==="zh"?"仓位评估":"Size Check"}</span><strong>${sizeJudge}</strong></div>
         <div class="ledger-row"><span>${lang==="zh"?"当前现价 / 浮动盈亏":"Live / PnL"}</span><strong>${fmt(liveP, sym)} (${pnlUsdt>=0?"+":""}${pnlUsdt.toFixed(2)}U)</strong></div>
         <div class="ledger-row"><span>${lang==="zh"?"建议止损（最多亏）":"Suggested SL"}</span><strong style="color:var(--rose)">${fmt(sl, sym)} (-${lossUsdt.toFixed(2)}U)</strong></div>
         <div class="ledger-row"><span>${lang==="zh"?"1.5倍止盈（能赚）":"1.5R Target"}</span><strong style="color:var(--sage)">${fmt(tp15, sym)} (+${gain15Usdt.toFixed(2)}U)</strong></div>
@@ -947,26 +947,17 @@
       document.querySelectorAll("[data-days]").forEach(x => x.classList.remove("active"));
       b.classList.add("active"); renderLeaderboard();
     }));
-    document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => {
-      const t = b.getAttribute("data-tab");
-      document.querySelectorAll("[data-tab]").forEach(x => x.classList.remove("active"));
-      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-      b.classList.add("active"); document.getElementById(`tab-${t}`).classList.add("active");
-    }));
+    document.getElementById("togglePromptBtn").addEventListener("click", () => {
+      const ta = document.getElementById("aiPrompt");
+      const show = ta.style.display === "none";
+      ta.style.display = show ? "block" : "none";
+      document.getElementById("togglePromptBtn").textContent = show ? (lang==="zh"?"收起":"Hide") : I18N[lang].togglePrompt;
+    });
     document.getElementById("calcLongBtn").addEventListener("click", () => { calcDir="LONG"; calcLongBtn.className="seg-btn active-long"; calcShortBtn.className="seg-btn"; runCalc(); });
     document.getElementById("calcShortBtn").addEventListener("click", () => { calcDir="SHORT"; calcShortBtn.className="seg-btn active-short"; calcLongBtn.className="seg-btn"; runCalc(); });
     document.getElementById("fillLiveBtn").addEventListener("click", () => { const sym=calcCoin.value; if(state[sym].price){ calcEntry.value=fmt(state[sym].price,sym); runCalc(); } });
     document.getElementById("calcEntry").addEventListener("input", runCalc);
-    document.getElementById("calcSize").addEventListener("input", () => {
-      document.querySelectorAll(".size-preset").forEach(x => x.classList.remove("active"));
-      runCalc();
-    });
-    document.querySelectorAll(".size-preset").forEach(b => b.addEventListener("click", () => {
-      document.querySelectorAll(".size-preset").forEach(x => x.classList.remove("active"));
-      b.classList.add("active");
-      document.getElementById("calcSize").value = b.getAttribute("data-size");
-      runCalc();
-    }));
+    document.getElementById("calcSize").addEventListener("input", runCalc);
     document.getElementById("calcCoin").addEventListener("change", () => { const sym=calcCoin.value; if(state[sym].price){ calcEntry.value=fmt(state[sym].price,sym); runCalc(); } });
     document.getElementById("copyPromptBtn").addEventListener("click", () => {
       aiPrompt.select(); navigator.clipboard.writeText(aiPrompt.value);
