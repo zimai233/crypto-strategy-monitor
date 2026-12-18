@@ -2123,12 +2123,12 @@
       o.maxPnlR = Math.max(o.maxPnlR || 0, pnlR);
       o.minPnlR = Math.min(o.minPnlR || 0, pnlR);
 
-      let trendAligned = true, nearSR = false, highVol = false, isChop = false, rollZoneOk = false, rollTarget = liveP, rollOverheated = false;
+      let trendAligned = true, nearSR = false, highVol = false, isChop = false, rollZoneOk = false, rollTarget = liveP, rollOverheated = false, atr1hVal = liveP * 0.006;
       if (state[o.sym]?.k1?.length >= 30) {
         const k1 = state[o.sym].k1, c1 = k1.map(b => b.c), e1_20 = calcEMA(c1, 20), ema20 = e1_20[e1_20.length - 1];
         const c15 = state[o.sym].k15?.map(b => b.c) || c1, r15 = calcRSI(c15, 14).slice(-1)[0] || 50;
         const ev = evalLive(o.sym, strat); trendAligned = ev.trend === o.dir || ev.trend === "NONE"; isChop = ev.trend === "NONE";
-        const atr1h = calcATR(k1.slice(-30), 14) || liveP * 0.006, atrPct = atr1h / liveP;
+        const atr1h = calcATR(k1.slice(-30), 14) || liveP * 0.006, atrPct = atr1h / liveP; atr1hVal = atr1h;
         const l15 = state[o.sym].k15?.slice(-1)[0];
         highVol = atrPct >= 0.011 || (l15 && (l15.h - l15.l) > Math.abs(l15.c - l15.o) * 2.4 && (l15.h - l15.l) / liveP > 0.004);
         const sr = getSR(k1, liveP);
@@ -2208,12 +2208,23 @@
       } else {
         warnTxt = `${regimeTag} · ${lang==="zh"?"距止损":"SL"} ${fmt(Math.abs(liveP - o.sl), o.sym)}`;
       }
+      const antiWickGap = Math.max(atr1hVal * (highVol ? 1.55 : 1.25), r * 0.65);
+      const minLockR = pnlR >= 2.0 ? 1.0 : 0.55;
+      const safeTrailP = o.dir === "LONG"
+        ? Math.max(o.entry + minLockR * r, liveP - antiWickGap)
+        : Math.min(o.entry - minLockR * r, liveP + antiWickGap);
+      const canTrailProfit = !slBreached && pnlR >= 1.35 && (o.dir === "LONG" ? (safeTrailP > o.sl * 1.0008 && safeTrailP < liveP * 0.9985) : (safeTrailP < o.sl * 0.9992 && safeTrailP > liveP * 1.0015));
+      const trailRoi = ((o.dir === "LONG" ? (safeTrailP - o.entry) : (o.entry - safeTrailP)) / o.entry) * 100 * lev;
+      if (canTrailProfit) {
+        triggerAlert(`trail_${pnlR>=2?2:1}_${o.sym}_${o.entry}`, `${symShort} ${lang==="zh"?"盈利丰厚·建议移损锁利":"Lock Profit SL"}`, `${lang==="zh"?"建议将止损移至":"Move SL to"} ${fmt(safeTrailP, o.sym)} (${lang==="zh"?`已含 ${highVol?"1.55":"1.25"}×ATR 防插针缓冲`:`ATR anti-wick buffer`})`, "good");
+      }
+
       const rollRatio = tradePrefs.rollPct / 100;
       const rollEligible = pnlR >= 0.85 && trendAligned && !nearSR && !isHeavy && (o.rolled || 0) < 2;
       const canRoll = rollEligible && rollZoneOk;
       const rollWait = rollEligible && !rollZoneOk;
       const isSlHit = slBreached || pnlR <= -1.0;
-      return { symShort, liveP, pnlPct, pnlR, isSlHit, trendAligned, beThresh, halfThresh, canRoll, rollWait, rollTarget, rollOverheated, rollAvg: (o.entry + liveP * rollRatio) / (1 + rollRatio), badgeTxt, warnTxt, warnColor, warnIc };
+      return { symShort, liveP, pnlPct, pnlR, isSlHit, safeTrailP, canTrailProfit, trailRoi, highVol, trendAligned, beThresh, halfThresh, canRoll, rollWait, rollTarget, rollOverheated, rollAvg: (o.entry + liveP * rollRatio) / (1 + rollRatio), badgeTxt, warnTxt, warnColor, warnIc };
     }
 
     let histOpenIdx = -1;
@@ -2230,7 +2241,6 @@
       const isBeSet = o.dir === "LONG" ? o.sl >= o.entry * 0.9999 : o.sl <= o.entry * 1.0001;
       const canBE = !isBeSet && a.pnlR >= a.beThresh && (o.dir === "LONG" ? o.sl < bePrice * 0.9999 : o.sl > bePrice * 1.0001);
       const canHalf = a.pnlR >= a.halfThresh && !o.halfClosed;
-      const canTrailTp1 = o.halfClosed && a.pnlR >= 1.5 && (o.dir === "LONG" ? o.sl < o.tp1 * 0.9999 : o.sl > o.tp1 * 1.0001);
       const isEdit = editingOrderIdx === idx, isHist = histOpenIdx === idx;
       const histArr = o.history || [{ t: "--", action: lang==="zh"?"开仓":"Open", detail: `${lev}x @ ${fmt(o.entry, o.sym)}` }];
       const histHtml = isHist ? `
@@ -2252,6 +2262,9 @@
         : a.rollWait
         ? `<div style="font-size:11px;color:var(--text-2);margin-top:4px;">⏳ ${lang==="zh"?`暂不滚仓(${a.rollOverheated?"RSI过热":"乖离均线过远"})：等${o.dir==="LONG"?"回踩":"反抽"} 1H均线 ${fmt(a.rollTarget, o.sym)} 附近再加`:`Wait to roll: let price pull back to 1H EMA20 ${fmt(a.rollTarget, o.sym)}`}</div>`
         : (a.pnlR < -0.15 ? `<div style="font-size:11px;color:var(--text-3);margin-top:4px;">⚠ ${lang==="zh"?"浮亏严禁补仓/滚仓":"Never add to losing trades"}</div>` : "");
+      const trailTip = a.canTrailProfit
+        ? `<div style="font-size:11px;color:var(--green);margin-top:3px;font-weight:500;">🛡 ${lang==="zh"?`防插针锁利：点「锁利移损」移至 ${fmt(a.safeTrailP, o.sym)}（保底 +${a.trailRoi.toFixed(0)}%，已留足 ${a.highVol?"1.55":"1.25"}×ATR 缓冲防扫损）`:`Anti-wick trail: move SL to ${fmt(a.safeTrailP, o.sym)} (locks +${a.trailRoi.toFixed(0)}% with ATR buffer)`}</div>`
+        : "";
       const quickPrompt = !isBeSet && canHalf
         ? `<div style="font-size:11px;color:var(--green);margin-top:3px;font-weight:500;">✅ ${lang==="zh"?`止盈机会：点「平${tradePrefs.closePct}%+保本」锁利润（保本损 ${fmt(bePrice, o.sym)}）`:`TP ready: click Close ${tradePrefs.closePct}% + BE (${fmt(bePrice, o.sym)})`}</div>`
         : canBE
@@ -2276,14 +2289,14 @@
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             ${a.canRoll?`<button class="pill-btn active act-roll" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;">${lang==="zh"?`滚仓+${tradePrefs.rollPct}%`:`Roll +${tradePrefs.rollPct}%`}</button>`:""}
             ${canHalf?`<button class="pill-btn act-half" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border-color:var(--green);">${isBeSet?(lang==="zh"?`平${tradePrefs.closePct}%`:`Close ${tradePrefs.closePct}%`):(lang==="zh"?`平${tradePrefs.closePct}%+保本`:`${tradePrefs.closePct}%+BE`)}</button>`:""}
-            ${canTrailTp1?`<button class="pill-btn trail-tp1" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border-color:var(--green);">${lang==="zh"?"移损至TP1":"SL→TP1"}</button>`:""}
+            ${a.canTrailProfit?`<button class="pill-btn trail-safe" data-idx="${idx}" data-trailp="${a.safeTrailP}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border-color:var(--green);">${lang==="zh"?"锁利移损":"Trail SL"}</button>`:""}
             ${canBE?`<button class="pill-btn move-be" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-color:var(--accent);">${lang==="zh"?`移保本`:`BE`}</button>`:""}
             <button class="pill-btn act-edit" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"编辑":"Edit"}</button>
             <button class="pill-btn act-hist" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?`历史(${histArr.length})`:`Log(${histArr.length})`}</button>
             <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 8px;font-size:10.5px;${a.isSlHit?"color:var(--red);border-color:var(--red);background:var(--red-soft);font-weight:600;":""}">${a.isSlHit?(lang==="zh"?"平仓并复盘":"Close & Review"):(lang==="zh"?"平仓":"Close")}</button>
           </div>
         </div>
-        ${quickPrompt}${rollTip}${editHtml}${histHtml}
+        ${trailTip}${quickPrompt}${rollTip}${editHtml}${histHtml}
       </div>`;
     }
 
@@ -2311,11 +2324,13 @@
         addOrderHist(o, lang==="zh"?"移保本":"Move BE", `止损移至 ${fmt(beP, o.sym)}`);
         savePinned(); renderPinnedOrders(); renderDesk();
       }));
-      container.querySelectorAll(".trail-tp1").forEach(btn => btn.addEventListener("click", () => {
-        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i];
-        o.origSl = o.origSl || o.sl; o.sl = o.tp1;
-        addOrderHist(o, lang==="zh"?"移动锁利":"Trail TP1", `止损移至 TP1 ${fmt(o.tp1, o.sym)}`);
-        savePinned(); renderPinnedOrders(); renderDesk();
+      container.querySelectorAll(".trail-safe").forEach(btn => btn.addEventListener("click", () => {
+        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i], tp = parseFloat(btn.getAttribute("data-trailp"));
+        if (tp > 0) {
+          o.origSl = o.origSl || o.sl; o.sl = tp;
+          addOrderHist(o, lang==="zh"?"锁利移损(防插针)":"Anti-Wick Trail", `止损移至 ${fmt(tp, o.sym)}`);
+          savePinned(); renderPinnedOrders(); renderDesk();
+        }
       }));
       container.querySelectorAll(".act-hist").forEach(btn => btn.addEventListener("click", () => {
         const i = +btn.getAttribute("data-idx"); histOpenIdx = histOpenIdx === i ? -1 : i; renderPinnedOrders();
