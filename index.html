@@ -2346,8 +2346,8 @@
               <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">已平仓</button>
             </div>
           </div>
-          <div style="color:${a.warnColor};font-size:12.5px;font-weight:500;margin-bottom:4px;display:flex;align-items:center;gap:6px;">
-            ${ic(a.warnIc, a.warnColor)}<span>${a.warnTxt}（回报率 ${roiPct>=0?"+":""}${roiPct.toFixed(1)}% / ${a.pnlR>=0?"+":""}${a.pnlR.toFixed(2)}R）</span>
+          <div style="color:${a.warnColor};font-size:12.5px;font-weight:500;margin-bottom:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${ic(a.warnIc, a.warnColor)}<span>${a.warnTxt}</span><strong style="color:${roiPct>=0?"var(--sage)":"var(--rose)"}">(${roiPct>=0?"+":""}${roiPct.toFixed(1)}% / ${a.pnlR>=0?"+":""}${a.pnlR.toFixed(2)}R)</strong>
           </div>
           <div style="font-size:11px;color:var(--fog);line-height:1.45;">
             现价 ${fmt(a.liveP, o.sym)} · <span style="color:${a.trendAligned?"var(--sage)":"var(--rose)"}">${a.trendAligned?"顺势":"逆势"}</span> · 建议止损回报 ${slRoi.toFixed(0)}% · 止盈回报 +${tp1Roi.toFixed(0)}%~+${tp2Roi.toFixed(0)}%
@@ -2445,8 +2445,10 @@
         flt.style.display = "flex";
         fltTitle.innerHTML = `${ic("pin", "var(--copper)")} <span>${lang==="zh" ? "仓位悬浮追踪 (可拖拽)" : "Floating Tracker"}</span>`;
         const firstA = evalOrderAdvice(pinnedOrders[0]);
+        const firstRoi = firstA.pnlPct * (pinnedOrders[0].lev || 15);
+        fltMini.style.color = floatMinimized ? (firstRoi >= 0 ? "var(--sage)" : "var(--rose)") : "var(--mist)";
         fltMini.textContent = floatMinimized
-          ? `${firstA.symShort} ${firstA.pnlR>=0?"+":""}${firstA.pnlR.toFixed(2)}R · ${firstA.badgeTxt}`
+          ? `${firstA.symShort} ${firstRoi>=0?"+":""}${firstRoi.toFixed(1)}% (${firstA.pnlR>=0?"+":""}${firstA.pnlR.toFixed(2)}R) · ${firstA.badgeTxt}`
           : `${pinnedOrders.length}${lang==="zh"?"单追踪中":" active"}`;
         fltBody.style.display = floatMinimized ? "none" : "block";
         if (!floatMinimized) {
