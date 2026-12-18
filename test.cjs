@@ -229,7 +229,7 @@ test("entry distance and action priorities in both directions",()=>{
   const scale=ui.progressWidget("TP",65.56,"totalTarget",[60,85]);
   assert.match(scale,/role="progressbar".*aria-valuenow="65.5".*width:65.5%.*left:60%.*left:85%/);
   assert.doesNotMatch(ui.progressWidget("TP",null,"totalTarget"),/role="progressbar"/);
-  assert.match(ui.entryDistance({level:99.5},{price:100}),/需跌 0.5.*aria-valuenow="50"/);
+  assert.match(ui.entryDistance({level:99.5},{price:100}),/下方 0.5.*aria-valuenow="50"/);
   for(const d of [1,-1]){
     const o={dir:d===1?"LONG":"SHORT",entry:100,sl:100-d,first:100+d,tp2:100+4*d};
     const m={price:100,context:{ema:100+1.5*d,atr:1}};
@@ -378,4 +378,49 @@ const cards=ui.orderGrid(orders[0]);
   const paused=ui.orderGrid(orders[0]);
   assert.ok(paused.includes("行情暂停"));
   assert.ok(!paused.includes("+10 USDT"));
+});
+
+test("live touches, counter breaks, refresh and expired signals stay distinct",()=>{
+  const src=fs.readFileSync(__dirname+"/app.js","utf8");
+  const ui={t:z=>z,num:String,fresh:m=>m.fresh,current:m=>m.current};
+  vm.runInNewContext(src.slice(src.indexOf("const valid ="),src.indexOf("const signalText"))+
+    "this.isValid=valid;"+src.slice(src.indexOf("function refreshEntry")),ui);
+  for (const d of [1,-1]) {
+    const live={t:20,h:100,l:100};
+    const bars=Array.from({length:20},(_,t)=>({t,h:102,l:98})).concat(live);
+    const m={ready:true,current:true,fresh:true,price:100,data:{"1h":{bars}}};
+    const q={id:"mid_rsi",tf:"1h",dir:d,entry:100,risk:8,end:20,level:100-d};
+    ui.refreshEntry(q,m);
+    assert.equal(ui.entryNote(q,m),null);
+    live[d>0?"l":"h"]=100-d;
+    ui.refreshEntry(q,m);
+    assert.equal(q.touched,true);
+    assert.match(ui.entryNote(q,m).title,/回撤/);
+    live[d>0?"l":"h"]=100-3*d;
+    const confirmed={...q,signal:true};
+    ui.refreshEntry(confirmed,m);
+    assert.equal(confirmed.counterLevel,100-2*d);
+    assert.equal(ui.isValid(confirmed,m),false);
+    const freshRow={...q,signal:true};
+    ui.refreshEntry(freshRow,m);
+    assert.equal(ui.isValid(freshRow,m),false);
+    const channel={...q,id:"breakout",touched:false};
+    m.price=100+3*d;
+    ui.refreshEntry(channel,m);
+    assert.equal(channel.level,100+2*d);
+    assert.match(ui.entryNote(channel,m).title,/未收盘/);
+    m.price=100;
+    ui.refreshEntry(channel,m);
+    assert.match(ui.entryNote(channel,m).title,/回撤/);
+    const old={...channel,signal:true};
+    assert.equal(ui.isValid(old,m),true);
+    m.current=false;
+    assert.equal(ui.isValid(old,m),false);
+    m.current=true;
+    m.price=100+4*d;
+    ui.refreshEntry(old,m);
+    m.price=100;
+    ui.refreshEntry(old,m);
+    assert.equal(ui.isValid(old,m),false);
+  }
 });

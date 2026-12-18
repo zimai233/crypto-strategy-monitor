@@ -442,7 +442,7 @@ function openPlan(id) {
   if (!q || !fresh(m) || !m.ready || !current(m)) return toast(message(m));
   const live = valid(q, m),
     dir = q.dir || 1;
-  const entry = +(live ? q.entry : q.level).toFixed(2);
+  const entry = +(live ? q.entry : entryNote(q,m) ? m.price : q.level).toFixed(2);
   const s = read("pulse_budget", {}),
     custom = !!s.equity;
   const base = m.data[q.tf].bars.slice(0, -1);
@@ -457,8 +457,8 @@ function openPlan(id) {
  <div class="strip details">
  ${detail(q.tf + " · " + side(q.dir), live ? t("信号已确认", "Confirmed") : t("仅试算，尚无有效信号", "Illustration only · No valid signal"))}
  <small>${q.rule[zh ? 0 : 1]}</small><small>${exitDetails(q)}</small>${regimeNote(m, q)}
- ${detail(live ? t("确认收盘价", "Signal close") : t("参考位", "Reference"), num(entry))}
- <small>${live ? t("止损在最近 3 根极值外 0.2%，偏离 0.5R 失效。", "Stop 0.2% beyond 3-bar extreme. Expires at 0.5R drift.") : t("等待收盘确认。试算用参考位和 1.5 ATR，实际信号将重新定价。", "Await close. Example uses reference and 1.5 ATR. A real trigger recalculates levels.")}</small></div>
+ ${detail(live ? t("确认收盘价", "Signal close") : entryNote(q,m) ? t("现价试算","Spot example") : t("参考位", "Reference"), num(entry))}
+ <small>${live ? t("止损在最近 3 根极值外 0.2%，偏离 0.5R 失效。", "Stop 0.2% beyond 3-bar extreme. Expires at 0.5R drift.") : t("等待收盘确认。试算用上方价格和 1.5 ATR，实际信号将重新定价。", "Await close. Example uses shown price and 1.5 ATR. A real trigger recalculates levels.")}</small></div>
  <form>
  <div class="two"><label>${t("模拟方向", "Scenario")}<select name="dir"><option value="1">${side(1)}</option><option value="-1" ${dir < 0 ? "selected" : ""}>${side(-1)}</option></select></label>${field("entry", t("入场价", "Entry"), entry)}
  ${field("sl", t("止损", "Stop"), stop)}${field("tp", t("目标", "Target"), tp)}</div>
@@ -472,7 +472,7 @@ function openPlan(id) {
  </details>
  <label><input type="checkbox" name="remember" ${custom ? "checked" : ""}>${t("仅在此浏览器记住预算", "Remember budget in this browser")}</label>
  <div id="planStatus" class="muted"></div>
- ${submit(t("带入持仓表单", "Prefill position"))}
+ ${submit(live ? t("带入持仓表单", "Prefill position") : t("仅登记实际成交","Record actual fill only"))}
  <small>${t("仅预填，不会执行订单。按实际成交修改后再保存。", "Prefill only. Confirm actual fills before saving.")}</small></form>`,
   );
   const f = $("form").elements;
@@ -541,12 +541,12 @@ function openPlan(id) {
       try {
         localStorage.removeItem("pulse_budget");
       } catch {}
-    if (
-      live &&
+    const latest=m.rows?.find(a=>a.id===id);
+    if (live &&
       (!fresh(m) ||
         !m.ready ||
-        m.rows.find((a) => a.id === id)?.end !== q.end ||
-        !valid(q, m) ||
+        latest?.end !== q.end || latest.dir !== q.dir || latest.entry !== q.entry ||
+        !valid(latest, m) ||
         !current(m))
     ) {
       $("#planStatus").textContent = t(
@@ -555,9 +555,14 @@ function openPlan(id) {
       );
       return;
     }
-    edit(-1, { entry, sl, tp, dir, id });
+    edit(-1, { entry, sl, tp, dir, id:live?id:null });
     const fields = $("form").elements;
 
+    if (!live) {
+      const warning = document.createElement("strong");
+      warning.textContent=t("模拟参数，未产生有效信号。仅按交易所实际成交登记。","Scenario only. No valid signal. Record exchange fills only.");
+      $("form").prepend(warning);
+    }
     fields.lev.value = v.lev;
     fields.stake.value = v.margin;
     entryPreview();

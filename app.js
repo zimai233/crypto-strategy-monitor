@@ -241,13 +241,13 @@ const esc = (v) =>
     .replaceAll(">", "&gt;");
 const gap = (q, m) => Math.abs(m.price - q.level) / m.price;
 const valid = (q, m) =>
-  q.signal && Math.abs(m.price - q.entry) < 0.5 * q.risk && !q.expired;
+  !!q?.signal && m.ready && fresh(m) && current(m) && Math.abs(m.price - q.entry) < 0.5 * q.risk && !q.expired;
 const signalText = (q, m) =>
   valid(q, m)
-    ? t("已触发", "Triggered")
-    : q.signal
+    ? t("收盘已确认", "Confirmed close")
+    : entryNote(q,m)?.title ?? (q.signal
       ? t("已失效", "Expired")
-      : t("等待确认", "Waiting");
+      : t("等待确认", "Waiting"));
 const message = (m) =>
   m?.loading
     ? t("正在同步行情…", "Syncing market…")
@@ -259,14 +259,14 @@ const detail = (a, b) =>
   `<div class="row"><small>${a}</small><b>${b}</b></div>`;
 function decision(m, active) {
   const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
-    hit = valid(q, m);
-  return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? side(q.dir) + t("信号", " signal") : q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal")}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
- <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.level)}</b></div><div style="text-align:right"><small>${t("方向", "Bias")} · ${q.tf}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
+    hit = valid(q, m), note = entryNote(q,m);
+  return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? side(q.dir) + t(" · 收盘已确认", " · Confirmed") : note?.title ?? (q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal"))}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
+ <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.level)}</b></div><div style="text-align:right"><small>${t("上次收盘方向", "Last close bias")} · ${q.tf}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${detail(t("退出方式", "Exit method"), exitLabel(q))}
  ${hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 目标", "Stop / target"), num(q.sl) + " / " + num(q.tp)) : entryDistance(q,m)}
  ${detail(t("下次收盘确认", "Next close check"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
- <div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, t("开仓计划", "Entry plan"), "primary")}</div>`;
+ <div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
 }
 function drawMarket(m) {
   if (!m?.data) {
@@ -995,9 +995,7 @@ function monitor(s) {
     lastState.set(o, blocked ? null : state);
   }
   if (!m.ready || !current(m)) return;
-  for (const q of m.rows)
-    if (q.signal && Math.abs(m.price - q.entry) >= 0.5 * q.risk)
-      q.expired = true;
+  for (const q of m.rows) refreshEntry(q,m);
   const q = m.rows.find((q) => q.id === selected[s]);
   if (
     q &&
@@ -1118,14 +1116,6 @@ async function sync(s) {
     if (!userPicked[s] && typeof bestCompositeStrat === "function") {
       const topId = bestCompositeStrat(m, s);
       if (topId) selected[s] = topId;
-    }
-    for (const q of m.rows) {
-      const live = data[q.tf].bars.at(-1);
-      if (
-        q.signal &&
-        (live.h - q.entry >= q.risk * 0.5 || q.entry - live.l >= q.risk * 0.5)
-      )
-        q.expired = true;
     }
     if (!m.at || m.at < m.try) {
       m.price = data["15m"].bars.at(-1).c;
@@ -1298,12 +1288,68 @@ window.addEventListener("resize", chart);
 
 function entryDistance(q,m) {
   if (!(q.level > 0)) return "";
+  const note = entryNote(q,m);
+  if (note) return '<div class="route"><b>'+note.text+'</b></div>';
   const delta = q.level - m.price;
   const pctGap = gap(q,m)*100;
   const proximity = Math.max(0, 100*(1-pctGap));
   return '<div class="route">'+detail(t("距观察价","To watch level"),
-    (delta > 0 ? t("需涨 ","Rise ") : delta < 0 ? t("需跌 ","Fall ") : "") +
+    (delta > 0 ? t("上方 ","Rise ") : delta < 0 ? t("下方 ","Fall ") : "") +
     num(Math.abs(delta)) + " USDT · " + num(pctGap,2) + "%")+
     progressWidget(t("观察价接近度","Level proximity"),proximity,"entryLevel")+
     '<small>'+t("相差 ≥1% 为空，触价满格。仍需收盘确认，入场时间未定。","Empty at ≥1% away, full at level. Close confirmation required. Entry time unknown.")+'</small></div>';
+}
+
+// Only the live monitor reads the open candle. The engine confirms on completed bars.
+function refreshEntry(q,m) {
+  const bars=m.data[q.tf].bars, live=bars.at(-1);
+  if (!live || live.t!==q.end) return;
+  const d=q.dir;
+  const pullback=["mid_rsi","mid_fixed15","mid_aligned","short_aligned","swing50",
+    "st_ema_pullback","vegas_tunnel","lab_retest"].includes(q.id);
+  const breakout=["volume","turtle_donchian","breakout","swing_channel","inside","lab_drive"].includes(q.id);
+  if (q.signal && Math.max(live.h-q.entry,q.entry-live.l,Math.abs(m.price-q.entry))>=q.risk*.5)
+    q.expired=true;
+  if (!d) return;
+  if (!pullback && !breakout) {
+    if (!q.signal && live.l<=q.level && live.h>=q.level) q.touched=true;
+    return;
+  }
+  const closed=bars.slice(-21,-1);
+  if (closed.length<20) return;
+  const top=Math.max(...closed.map(b=>b.h)), bottom=Math.min(...closed.map(b=>b.l));
+  const hi=Math.max(live.h,m.price), lo=Math.min(live.l,m.price);
+  if (pullback && (d<0 ? hi>top : lo<bottom)) {
+    q.counterLevel=d<0?top:bottom;
+    if (q.signal) q.expired=true;
+  }
+  if (q.signal) return;
+  if (breakout) {
+    const n=q.id==="inside"?1:q.id==="lab_drive"?4:20;
+    if(q.id==="inside" && !(closed.at(-1).h<closed.at(-2).h && closed.at(-1).l>closed.at(-2).l)) {
+      q.noPattern=true;
+      return;
+    }
+    q.level=d>0?Math.max(...closed.slice(-n).map(b=>b.h)):Math.min(...closed.slice(-n).map(b=>b.l));
+  }
+  q.crossDir=breakout?d:-d;
+  if (q.crossDir>0 ? hi>=q.level : lo<=q.level) q.touched=true;
+}
+function entryNote(q,m) {
+  const note=(title,text)=>({title,text});
+  if (q.counterLevel!=null) return note(
+    q.dir<0?t("已破前高 · 暂停看空","High breached · Short paused"):t("已破前低 · 暂停看多","Low breached · Long paused"),
+    t("已越过前20根收盘K线的","Broke the prior 20 bars’ ")+
+    (q.dir<0?t("最高价 ","high "):t("最低价 ","low "))+num(q.counterLevel)+
+    t("。回到原位也不沿用旧信号，等本根收盘重新判断。"," · A return does not restore the old signal. Reassess at close."));
+  if(q.signal && q.expired) return note(t("信号已失效","Expired"),
+    t("曾偏离信号价至少 0.5R，回到原价也不恢复。等待新信号。","Moved ≥0.5R from entry. Wait for a new signal even if price returns."));
+  if(q.noPattern || q.dir===0) return note(q.noPattern?t("等待内包线","Awaiting inside bar"):t("方向未定","No bias"),
+    t("当前没有有效入场方向，参考价仅供观察。","No actionable setup. Reference only."));
+  if(!q.touched) return null;
+  const back=q.crossDir && (m.price-q.level)*q.crossDir<0;
+  const title=back?t("触线后已回撤","Returned after touch"):t("已触线 · 未收盘","Touched · Await close");
+  const gap=Math.abs(m.price-q.level);
+  return note(title,(gap ? (m.price>q.level?t("现价高于观察价 ","Above level by "):t("现价低于观察价 ","Below level by "))+num(gap)+" USDT · " : "")+
+    t("触价不代表成交。等 "+q.tf+" 收盘核对方向与入场条件。","Touch only. Recheck conditions at "+q.tf+" close."));
 }
