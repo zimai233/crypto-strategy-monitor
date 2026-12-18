@@ -495,10 +495,10 @@
     };
 
     const STRATEGIES = [
-      { id: "mid_rsi", nameZh: "🌊 波段推荐：4H趋势 + 1H回踩 + RSI过滤", nameEn: "🌊 Swing: 4H + 1H Pullback + RSI", tf: "1h", exitMode: "split" },
-      { id: "short_aligned", nameZh: "⚡ 超短线：1H三线同向 + 15m回踩", nameEn: "⚡ Scalp: 1H Aligned + 15m Pullback", tf: "15m", exitMode: "split" },
-      { id: "mid_fixed15", nameZh: "🎯 懒人固定止盈：4H趋势 + 1H回踩(1.5倍)", nameEn: "🎯 Fixed 1.5R: 4H + 1H Pullback", tf: "1h", exitMode: "fixed1.5" },
-      { id: "mid_aligned", nameZh: "🛡️ 强趋势：4H三线同向 + 1H回踩", nameEn: "🛡️ Strong: 4H Aligned + 1H Pullback", tf: "1h", exitMode: "split" }
+      { id: "mid_rsi", nameZh: "波段推荐 (4H+1H+RSI)", nameEn: "Swing (4H+1H+RSI)", tf: "1h", exitMode: "split" },
+      { id: "short_aligned", nameZh: "超短线 (1H+15m)", nameEn: "Scalp (1H+15m)", tf: "15m", exitMode: "split" },
+      { id: "mid_fixed15", nameZh: "懒人固定1.5倍止盈", nameEn: "Fixed 1.5R", tf: "1h", exitMode: "fixed1.5" },
+      { id: "mid_aligned", nameZh: "强趋势 (4H三线)", nameEn: "Strong (4H Aligned)", tf: "1h", exitMode: "split" }
     ];
 
     const fmt = (n, sym="BTCUSDT") => (n == null || isNaN(n)) ? "--" : (sym.startsWith("BTC") ? Number(n).toFixed(1) : Number(n).toFixed(2));
@@ -746,26 +746,27 @@
         if (ev.sig === "LONG") {
           badge.className = "status-pill st-long"; badge.textContent = lang === "zh" ? "🟢 现在可做多" : "🟢 LONG NOW";
           act.innerHTML = lang === "zh"
-            ? `<strong>触发做多！</strong>可参考 <strong>${fmt(ev.entry, sym)}</strong> 开多<div class="action-sub">止损：${fmt(ev.sl, sym)} · 止盈：${fmt(ev.tp, sym)}</div>`
-            : `<strong>LONG Signal!</strong> Entry ~<strong>${fmt(ev.entry, sym)}</strong><div class="action-sub">SL: ${fmt(ev.sl, sym)} · TP: ${fmt(ev.tp, sym)}</div>`;
+            ? `<strong>现在开多 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
+            : `<strong>LONG @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`;
         } else if (ev.sig === "SHORT") {
           badge.className = "status-pill st-short"; badge.textContent = lang === "zh" ? "🔴 现在可做空" : "🔴 SHORT NOW";
           act.innerHTML = lang === "zh"
-            ? `<strong>触发做空！</strong>可参考 <strong>${fmt(ev.entry, sym)}</strong> 开空<div class="action-sub">止损：${fmt(ev.sl, sym)} · 止盈：${fmt(ev.tp, sym)}</div>`
-            : `<strong>SHORT Signal!</strong> Entry ~<strong>${fmt(ev.entry, sym)}</strong><div class="action-sub">SL: ${fmt(ev.sl, sym)} · TP: ${fmt(ev.tp, sym)}</div>`;
+            ? `<strong>现在开空 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
+            : `<strong>SHORT @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`;
         } else if (ev.trend === "NONE") {
-          badge.className = "status-pill st-off"; badge.textContent = lang === "zh" ? "⚪ 空仓观望" : "⚪ Stay Flat";
+          badge.className = "status-pill st-off"; badge.textContent = lang === "zh" ? "⚪ 先别做" : "⚪ Wait";
           act.innerHTML = lang === "zh"
-            ? `<strong>现在不能做</strong>，大方向还在震荡变盘中<div class="action-sub">先不急着开单，等下根收线确认方向。</div>`
-            : `<strong>Wait</strong> — trend is unclear / choppy.<div class="action-sub">Do not enter mid-range.</div>`;
+            ? `<strong>现在别做 · 空仓休息</strong><div class="action-sub">行情太乱，等下根收线</div>`
+            : `<strong>Stay Flat</strong><div class="action-sub">Choppy market, wait for close.</div>`;
         } else {
           badge.className = "status-pill st-wait";
-          badge.textContent = lang === "zh" ? (ev.trend === "LONG" ? "🟡 等回踩做多" : "🟡 等反抽做空") : `🟡 Wait ${ev.trend}`;
+          badge.textContent = lang === "zh" ? (ev.trend === "LONG" ? "🟡 等回踩多" : "🟡 等反弹空") : `🟡 Wait ${ev.trend}`;
           const gap = Math.abs(ev.liveP - ev.target);
           const dirTxt = ev.trend === "LONG" ? (lang==="zh"?"做多":"LONG") : (lang==="zh"?"做空":"SHORT");
+          const moveTxt = ev.liveP < ev.target ? (lang==="zh"?"涨到":"rise to") : (lang==="zh"?"跌到":"drop to");
           act.innerHTML = lang === "zh"
-            ? `大方向：只找<strong>${dirTxt}</strong>。还差 <strong>${fmt(gap, sym)} 点</strong>到进场线<div class="action-sub">设个小铃铛预警在 <strong>${fmt(ev.target, sym)}</strong>，响了再看收线！</div>`
-            : `Bias: <strong>${dirTxt}</strong> only. <strong>${fmt(gap, sym)}</strong> away from entry line.<div class="action-sub">Set price alert at <strong>${fmt(ev.target, sym)}</strong>.</div>`;
+            ? `<strong>只等${dirTxt} · ${moveTxt} ${fmt(ev.target, sym)} 再看</strong><div class="action-sub">还差 ${fmt(gap, sym)} 点（闹钟设 ${fmt(ev.target, sym)}）</div>`
+            : `<strong>Wait ${dirTxt} · ${moveTxt} ${fmt(ev.target, sym)}</strong><div class="action-sub">${fmt(gap, sym)} away (Alert: ${fmt(ev.target, sym)})</div>`;
         }
         drawChart(sym, strat.tf);
       }
