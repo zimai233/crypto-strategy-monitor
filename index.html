@@ -1856,15 +1856,21 @@
       const pnlPct = ((o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / o.entry) * 100;
       const pnlR = (o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / r;
 
-      let trendAligned = true, nearSR = false, highVol = false, isChop = false;
+      let trendAligned = true, nearSR = false, highVol = false, isChop = false, rollZoneOk = false, rollTarget = liveP, rollOverheated = false;
       if (state[o.sym]?.k1?.length >= 30) {
+        const k1 = state[o.sym].k1, c1 = k1.map(b => b.c), e1_20 = calcEMA(c1, 20), ema20 = e1_20[e1_20.length - 1];
+        const c15 = state[o.sym].k15?.map(b => b.c) || c1, r15 = calcRSI(c15, 14).slice(-1)[0] || 50;
         const ev = evalLive(o.sym, strat); trendAligned = ev.trend === o.dir || ev.trend === "NONE"; isChop = ev.trend === "NONE";
-        const atrPct = (calcATR(state[o.sym].k1.slice(-30), 14) || liveP * 0.006) / liveP;
+        const atr1h = calcATR(k1.slice(-30), 14) || liveP * 0.006, atrPct = atr1h / liveP;
         const l15 = state[o.sym].k15?.slice(-1)[0];
         highVol = atrPct >= 0.011 || (l15 && (l15.h - l15.l) > Math.abs(l15.c - l15.o) * 2.4 && (l15.h - l15.l) / liveP > 0.004);
-        const sr = getSR(state[o.sym].k1, liveP);
+        const sr = getSR(k1, liveP);
         if (o.dir === "LONG" && sr.res > liveP && (sr.res - liveP) / liveP < 0.004) nearSR = true;
         if (o.dir === "SHORT" && sr.sup < liveP && (liveP - sr.sup) / liveP < 0.004) nearSR = true;
+        rollTarget = ema20;
+        const nearEma = Math.abs(liveP - ema20) <= Math.max(atr1h * 0.85, liveP * 0.0045);
+        rollOverheated = o.dir === "LONG" ? r15 > 68 : r15 < 32;
+        rollZoneOk = nearEma && !rollOverheated;
       }
       const isHeavy = o.tier === "mid" || o.tier === "heavy";
       const beThresh = highVol ? 0.90 : isChop ? 0.65 : 0.80, halfThresh = highVol ? 1.15 : isChop ? 0.85 : 1.00, nearSlThresh = highVol ? -0.82 : -0.75;
@@ -1904,8 +1910,10 @@
       } else {
         warnTxt = `${regimeTag} · ${lang==="zh"?"距止损":"SL"} ${fmt(Math.abs(liveP - o.sl), o.sym)}`;
       }
-      const canRoll = pnlR >= 0.85 && trendAligned && !nearSR && !isHeavy && (o.rolled || 0) < 2;
-      return { symShort, liveP, pnlPct, pnlR, trendAligned, beThresh, halfThresh, canRoll, rollAvg: (o.entry + liveP * 0.4) / 1.4, badgeTxt, warnTxt, warnColor, warnIc };
+      const rollEligible = pnlR >= 0.85 && trendAligned && !nearSR && !isHeavy && (o.rolled || 0) < 2;
+      const canRoll = rollEligible && rollZoneOk;
+      const rollWait = rollEligible && !rollZoneOk;
+      return { symShort, liveP, pnlPct, pnlR, trendAligned, beThresh, halfThresh, canRoll, rollWait, rollTarget, rollOverheated, rollAvg: (o.entry + liveP * 0.4) / 1.4, badgeTxt, warnTxt, warnColor, warnIc };
     }
 
     function buildOrderCardHtml(o, idx) {
@@ -1924,7 +1932,10 @@
             <button class="pill-btn active ed-save" data-idx="${idx}" style="padding:2px 10px;font-size:11px;">${lang==="zh"?"保存":"Save"}</button>
           </div>
         </div>` : "";
-      const rollTip = a.canRoll ? `<div style="font-size:11px;color:var(--accent);margin-top:3px;">💡 ${lang==="zh"?`可滚仓+40%：新均价约 ${fmt(a.rollAvg, o.sym)}，自动保本`:`Can roll +40%: avg ~${fmt(a.rollAvg, o.sym)}`}</div>`
+      const rollTip = a.canRoll
+        ? `<div style="font-size:11px;color:var(--accent);margin-top:3px;">💡 ${lang==="zh"?`位置合适(近1H均线)：可滚仓+40%，新均价约 ${fmt(a.rollAvg, o.sym)}，自动保本`:`Good zone (near 1H EMA20): roll +40% -> avg ~${fmt(a.rollAvg, o.sym)}`}</div>`
+        : a.rollWait
+        ? `<div style="font-size:11px;color:var(--text-2);margin-top:3px;">⏳ ${lang==="zh"?`暂不滚仓(${a.rollOverheated?"RSI过热":"乖离均线过远"})：等${o.dir==="LONG"?"回踩":"反抽"} 1H均线 ${fmt(a.rollTarget, o.sym)} 附近再加`:`Wait to roll: let price pull back to 1H EMA20 ${fmt(a.rollTarget, o.sym)}`}</div>`
         : (a.pnlR < -0.15 ? `<div style="font-size:11px;color:var(--text-3);margin-top:3px;">⚠ ${lang==="zh"?"浮亏严禁补仓/滚仓":"Never add to losing trades"}</div>` : "");
 
       return `<div class="decision-box" style="margin-bottom:8px;padding:10px 12px;border-left-color:${a.warnColor};">
