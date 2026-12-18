@@ -231,9 +231,14 @@ test("entry distance and action priorities in both directions",()=>{
     const o={dir:d===1?"LONG":"SHORT",entry:100,sl:100-d,first:100+d,tp2:100+4*d};
     const m={price:100,context:{ema:100+1.5*d,atr:1}};
     const view=(state="watch",roll=false)=>ui.actionGuide(o,m,0,true,state,{aligned:true,roll},"");
+    assert.doesNotMatch(view(),/data-do=/);
+    assert.match(view("stop"),/data-do="end"/);
+    assert.match(view("trail"),/data-do="trail"/);
+    assert.match(view("volatile"),/data-do="protect"/);
     assert.match(view(),/分批止盈.*还差 1.*50%/);
     m.price=o.first;
     assert.match(view("trail",true),/分批止盈价已触及/);
+    assert.doesNotMatch(view("trail",true),/data-do="roll"/);
     m.price=100;
     o.hit={kind:"first"};
     assert.match(view(),/避免重复减仓/);

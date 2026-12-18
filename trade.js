@@ -129,18 +129,16 @@ function holding(o, m) {
   const i = orders.indexOf(o),
     ok = fresh(m),
     { roi, state, plan, x, q } = ok ? position(o, m) : {};
-  const manage = button("manage", i, t("调整方案", "Plan"), "text");
   return `<div class="row"><div class="eyebrow">${icon("pulse")}${identity(o)} · ${o.lev}×</div>${button("log", i, t("操作记录", "Activity"), "text")}</div>
  <div><div class="pnlLine ${ok ? tone(roi) : ""}"><div class="hero">${ok ? pct(roi) : "—"}</div><strong>${ok && o.absolute ? signedProfit(o,x.total) : ""}</strong></div><small>${t("累计估算 · 未扣费","Total est. before costs")} · ${tierLabel(o)} · ${o.absolute ? t("累计保证金 ","Margin ")+money(o,exposure(o,o.entry).margin) : button("edit",i,t("补录保证金查看金额","Enter margin for P&L"),"text")}</small></div>
  ${hitPanel(o, i)}
- ${actionGuide(o,m,i,ok,state,plan,manage)}
+ ${actionGuide(o,m,i,ok,state,plan)}
  <div class="details">${detail(t("均价 / 目标", "Average / target"), num(o.entry) + " / " + num(o.tp2))}${detail(t("止损 / 距离", "Stop / distance"), num(o.sl) + " · " + (ok ? num((100 * Math.abs(o.sl - m.price)) / m.price) + "%" : "—"))}
  ${detail(t("止损时总盈亏", "Total at stop"), money(o, exposure(o, o.sl).stop))}
  ${detail(t("当前策略", "Strategy"), button("pick", i, (q ? name(q) : t("切换", "Switch")) + " ›", "text"))}</div>
  ${q ? exitLabel(q) : ""}
  ${progressBar(o, m, i)}
- <div class="row">${button("halfBE", i, t("减仓", "Trim ") + prefs().closePct + "% + " + t("移保本", "BE"), "text")}${button("be", i, t("移动保本", "Breakeven"), "text")}</div>
- <div class="actions">${button("roll", i, t("滚仓", "Add"))}${button("cut", i, t("减仓", "Trim"))}${button("protect", i, t("止盈止损", "SL / TP"))}${button("end", i, t("平仓", "Exit"))}</div>`;
+ ${button("manage",i,t("手动操作","Manual actions"))}`;
 }
 function manage(i) {
   const o = orders[i],
@@ -149,8 +147,16 @@ function manage(i) {
     ok = fresh(m),
     plan = ok ? position(o, m).plan : null;
   modal(
-    t("持仓方案", "Position plan"),
+    t("手动操作", "Manual actions"),
     `
+ <h3>${identity(o)} · ${o.lev}×</h3>
+ <small>${t("仅预览或更新本地记录，请在交易所核对成交。","Preview or update local records only. Verify fills on the exchange.")}</small>
+ <div class="two">
+ ${button("roll", i, t("滚仓","Add"))}${button("cut", i, t("减仓","Trim"))}
+ ${button("protect", i, t("止盈止损","SL / TP"))}${button("moveTP", i, t("移动止盈","Move TP"))}
+ ${button("halfBE", i, t("减仓","Trim ") + prefs().closePct + "% + " + t("移保本","BE"))}${button("be", i, t("移动保本","Breakeven"))}
+ </div>
+ ${button("end", i, t("记录平仓","Record exit"))}
  <div class="details">${detail(t("初始风险 1R", "Initial risk 1R"), money(o, x.budget))}${detail(t("已实现 / 浮动", "Realized / open"), money(o, x.realized) + " / " + (ok ? money(o, exposure(o, m.price).open) : "—"))}
  ${detail(t("止损时总盈亏", "Total at stop"), money(o, x.stop))}</div>
  ${
@@ -160,10 +166,9 @@ function manage(i) {
  <small>${plan.roll ? t("加仓观察条件满足。", "Scale-in watch active.") : t("加仓观察需 1h、4h 和策略同向，累计盈利 ≥ 1R，回踩 EMA20 附近且目标还有空间。", "Scale-in watch needs aligned 1h, 4h and strategy, ≥1R gain, EMA20 retest and target room.")}</small></div>
  ${!plan.canTrail && !["stop", "target"].includes(plan.state) ? button("buffer", i, t("模拟波动止损", "Simulate ATR stop") + " · " + num(m.price - direction(o) * plan.buffer)) : ""}
  ${plan.canTrail && !["stop", "target"].includes(plan.state) ? button("trail", i, t("预览跟踪止损", "Preview trailing stop") + " · " + num(plan.trail), "primary") : ""}
- ${plan.roll ? button("roll", i, t("预览滚仓", "Preview scale-in")) : ""}`
+`
      : empty(message(m))
  }
- <div class="two">${button("be", i, t("移至成本价", "Stop at entry"))}${button("cut", i, t("模拟减仓", "Preview trim"))}</div>
  <small>${t("1R 固定为初次记录的风险。收益率按累计投入保证金估算，不含费用、滑点及强平。", "1R is fixed at initial risk. ROI uses cumulative margin, excluding fees, slippage and liquidation.")}</small>
  ${button("edit", i, t("保证金、仓位及杠杆", "Margin, size and leverage"), "text")}`,
   );
@@ -617,7 +622,7 @@ function journalEntry(i) {
   $("#modal").firstElementChild.after(form);
 }
 
-function actionGuide(o,m,i,ok,state,plan,manage) {
+function actionGuide(o,m,i,ok,state,plan) {
   if (!ok) return '<div class="strip">'+message(m)+'</div>';
   const hit = mainHit(o);
   const first = boundaries(o).find(([k])=>k==="first")?.[1];
@@ -629,7 +634,12 @@ function actionGuide(o,m,i,ok,state,plan,manage) {
   if (urgent) {
     title = hit && ["stop","target"].includes(hit.kind) ? hitText(hit) : title;
     body = t("先核对交易所成交，再更新持仓记录。","Verify fills before updating the position.");
+    if (!["stop","target"].includes(hit?.kind))
+      preview = button("end",i,t("记录平仓","Record exit"),"text");
   } else if (risk) {
+    preview = state==="volatile" ? button("protect",i,t("复核止盈止损","Review SL / TP"),"text")
+      : button("cut",i,t("预览减仓","Review trim"),"text");
+    if (state==="reverse") preview += button("end",i,t("记录平仓","Record exit"),"text");
     if (due) next = t("分批价已触及，先核对成交 · ","TP1 touched. Verify fills · ") + num(first);
   } else if (due) {
     title = t("分批止盈价已触及 · ","TP1 touched · ") + num(first);
@@ -650,6 +660,8 @@ function actionGuide(o,m,i,ok,state,plan,manage) {
     const d = direction(o), x = exposure(o,m.price), c = m.context;
     const one = o.entry + d*(x.budget-x.realized)/x.qty;
     if (state==="watch") { title = t("持有观察","Monitoring"); body = t("止损警戒价 ","Stop at ")+num(o.sl); }
+    if (state==="trail") preview = button("trail",i,t("预览跟踪止损","Review trailing stop"),"text");
+    if (state==="profit") preview = button("be",i,t("预览移保本","Review breakeven"),"text");
     if (state==="trail") body = t("复核移动止损至 ","Review stop at ")+num(plan.trail);
     const lo = Math.max(d*c.ema-0.8*c.atr,d*one,d*o.sl+0.65*c.atr);
     const hi = Math.min(d*c.ema+0.8*c.atr,d*o.tp2-c.atr);
@@ -663,7 +675,7 @@ function actionGuide(o,m,i,ok,state,plan,manage) {
   const forecast = urgent || risk || !plan ? "" : (first && !due ? t("分批止盈 · ","TP1 · ") : t("核对目标成交 · ","Check target · "))+
     num(level)+" ("+t("还差 ","gap ")+num(Math.abs(m.price-level))+" USDT)"+
     (first && !due ? " · "+trim : "");
-  return '<div class="strip route"><div class="row"><h3>'+title+'</h3>'+manage+'</div>'+
+  return '<div class="strip route"><div class="row"><h3>'+title+'</h3></div>'+
     '<div>'+body+'</div>'+preview+
     (forecast ? '<b>'+t("下一步 · ","Next · ")+forecast+'</b>' : "")+
     (next ? '<div>'+next+'</div>' : "")+'</div>';

@@ -312,7 +312,7 @@ function hitPanel(o, i) {
   if (!hits.length) return "";
   if (isLead(mainHit(o))) return leadPanel(o, i, mainHit(o));
   return `<div class="hitBox details">${hits.map((h) => `<div class="row"><strong>${hitText(h)} · ${num(h.level)}</strong><small>${time(h.at)}${h.range ? " · 1m" : ""}</small></div>`).join("")}<small>${t("现货触价，请核对交易所成交。", "Spot touched. Check exchange fills.")}</small>
- <div class="actions">${button("end", i, t("已平仓", "Closed"))}${button("cut", i, t("部分成交", "Partial"))}${button("ack", i, t("仍持有", "Still open"))}</div></div>`;
+ <div class="actions">${mainHit(o).kind==="first" ? "" : button("end", i, t("记录平仓", "Record exit")) + button("cut", i, t("部分成交", "Partial"))}${button("ack", i, t("仍持有", "Still open"))}</div></div>`;
 }
 function toolbox() {
   const v = prefs(),
@@ -459,7 +459,7 @@ function progressBar(o, m, i) {
   const p = progressFor(o, fresh(m) ? m.price : o.entry);
   if (!p) return "";
   const tp1 = boundaries(o).find((b) => b[0] === "first");
-  return `<div class="profitTrack"><div class="row"><small>${t("止盈进度", "TP progress")} · ${fresh(m) ? num(Math.max(0, p.progress), 0) + "%" : "—"}</small>${button("moveTP", i, t("移动止盈 ›", "Move TP ›"), "text")}</div>
+  return `<div class="profitTrack"><div class="row"><small>${t("止盈进度", "TP progress")} · ${fresh(m) ? num(Math.max(0, p.progress), 0) + "%" : "—"}</small></div>
  <div class="meter"><div style="width:${Math.max(0, Math.min(100, p.progress))}%"></div></div>
  <div class="row"><small>${t("预警", "Early")} ${num(p.first)}</small><small>${t("临近", "Near")} ${num(p.last)}</small></div>
  ${tp1 ? detail(t("分批止盈参考", "TP1 ref."), num(tp1[1])) : ""}</div>`;
