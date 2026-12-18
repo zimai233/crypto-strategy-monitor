@@ -86,76 +86,82 @@
     .dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--amber); display: inline-block; }
     .dot.live { background: var(--sage); }
 
-    /* 7-Day Market Weather Barometer */
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--slate); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--steel); }
+
+    /* 7-Day Market Weather Barometer (Compact Context Strip) */
     .weather-card {
-      margin-top: 16px;
+      margin-top: 14px;
       background: var(--onyx);
       border: 1px solid var(--graphite);
       border-radius: 10px;
-      padding: 14px 18px;
+      padding: 10px 16px;
     }
     .weather-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 10px;
-      margin-bottom: 12px;
+      margin-bottom: 8px;
       flex-wrap: wrap;
     }
-    .weather-summary { font-size: 12.5px; color: var(--mist); }
+    .weather-summary { font-size: 12px; color: var(--mist); }
     .weather-grid {
       display: grid;
       grid-template-columns: repeat(7, minmax(0, 1fr));
-      gap: 8px;
+      gap: 6px;
     }
     .weather-day {
-      background: var(--carbon);
+      background: var(--obsidian);
       border: 1px solid var(--graphite);
       border-radius: 8px;
-      padding: 10px 6px;
-      text-align: center;
+      padding: 7px 6px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 5px;
+      gap: 3px;
     }
     .weather-day.today {
       border-color: rgba(204, 145, 102, 0.55);
-      background: #15161b;
+      background: var(--carbon);
     }
-    .weather-date { font-size: 11px; color: var(--fog); }
-    .weather-icon .icon { width: 20px; height: 20px; }
-    .weather-name { font-size: 12px; font-weight: 500; color: var(--white); }
-    .weather-pct { font-size: 11.5px; font-variant-numeric: tabular-nums; font-weight: 600; }
+    .weather-date { font-size: 10.5px; color: var(--fog); }
+    .weather-icon .icon { width: 16px; height: 16px; }
+    .weather-name { font-size: 11px; font-weight: 500; color: var(--bone); }
+    .weather-pct { font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 600; }
 
     /* One-line Market Pulse Bar */
     .pulse-bar {
-      margin-top: 18px;
+      margin-top: 10px;
       background: var(--onyx);
       border: 1px solid var(--graphite);
       border-radius: 10px;
-      padding: 12px 18px;
+      padding: 10px 16px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      font-size: 13.5px;
+      font-size: 13px;
     }
     .pulse-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .pulse-timer { color: var(--fog); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .pulse-timer { color: var(--fog); font-size: 12px; font-variant-numeric: tabular-nums; }
 
-    /* Hero Dual Cards: BTC Left, ETH Right */
+    /* Hero Dual Cards: BTC Left, ETH Right (PRIMARY FOCUS) */
     .coin-grid {
-      margin-top: 18px;
+      margin-top: 16px;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 18px;
     }
     .coin-card {
       background: var(--onyx);
-      border: 1px solid var(--graphite);
-      border-radius: 10px;
+      border: 1px solid var(--slate);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      border-radius: 12px;
       padding: 20px;
       display: flex;
       flex-direction: column;
@@ -186,14 +192,91 @@
     /* Clear Action Box */
     .action-box {
       background: var(--carbon);
-      border: 1px solid var(--slate);
+      border: 1px solid var(--graphite);
+      border-left: 3px solid var(--copper);
       border-radius: 10px;
-      padding: 14px 16px;
+      padding: 13px 15px;
       font-size: 14px;
-      line-height: 1.55;
+      line-height: 1.5;
       color: var(--white);
     }
-    .action-sub { font-size: 12.5px; color: var(--mist); margin-top: 6px; }
+    .action-sub { font-size: 12.5px; color: var(--mist); margin-top: 4px; }
+
+    /* Segmented Pill Container */
+    .seg-bar {
+      display: inline-flex;
+      align-items: center;
+      background: var(--obsidian);
+      border: 1px solid var(--graphite);
+      border-radius: 9999px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .seg-bar .seg-pill {
+      background: transparent;
+      color: var(--fog);
+      border: none;
+      border-radius: 9999px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .seg-bar .seg-pill:hover { color: var(--white); }
+    .seg-bar .seg-pill.active { background: var(--carbon); color: var(--white); box-shadow: inset 0 0 0 1px var(--slate); }
+    .seg-bar .seg-pill.active-copper { background: rgba(204, 145, 102, 0.15); color: var(--copper); box-shadow: inset 0 0 0 1px rgba(204, 145, 102, 0.45); }
+
+    /* Input with inline action pill */
+    .input-pill-wrap {
+      display: flex;
+      align-items: center;
+      background: var(--carbon);
+      border: 1px solid var(--slate);
+      border-radius: 9999px;
+      padding: 4px 6px 4px 14px;
+      gap: 6px;
+    }
+    .input-pill-wrap:focus-within { border-color: var(--copper); }
+    .input-pill-wrap input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      color: var(--white);
+      font-size: 14px;
+      outline: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .inline-pill-btn {
+      background: var(--obsidian);
+      color: var(--copper);
+      border: 1px solid var(--graphite);
+      border-radius: 9999px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .inline-pill-btn:hover { border-color: var(--copper); }
+
+    .news-scroll { max-height: 360px; overflow-y: auto; padding-right: 6px; }
+    .news-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 8px;
+      border-radius: 9999px;
+      border: 1px solid currentColor;
+      white-space: nowrap;
+    }
+    .utility-bar {
+      margin-top: 22px;
+      background: transparent;
+      border: 1px dashed var(--graphite);
+      border-radius: 10px;
+      padding: 14px 18px;
+    }
 
     /* Minimal Chart */
     .chart-wrap {
@@ -215,7 +298,7 @@
 
     /* Simple Strategy Leaderboard */
     .block-head {
-      margin-top: 28px;
+      margin-top: 34px;
       margin-bottom: 12px;
       display: flex;
       justify-content: space-between;
@@ -462,10 +545,14 @@
         <h2 class="block-title" data-i18n="lbTitle">策略排行榜（已按综合表现排序）</h2>
       </div>
       <div class="nav-actions">
-        <button class="pill-btn active" id="lbCoinBTC">BTC</button>
-        <button class="pill-btn" id="lbCoinETH">ETH</button>
-        <button class="pill-btn" data-days="7">7天</button>
-        <button class="pill-btn active" data-days="30">30天</button>
+        <div class="seg-bar">
+          <button class="seg-pill active" id="lbCoinBTC">BTC</button>
+          <button class="seg-pill" id="lbCoinETH">ETH</button>
+        </div>
+        <div class="seg-bar">
+          <button class="seg-pill" data-days="7">7天</button>
+          <button class="seg-pill active-copper" data-days="30">30天</button>
+        </div>
       </div>
     </div>
 
@@ -491,13 +578,15 @@
       <!-- Calculator -->
       <div class="panel-card">
         <h3 class="panel-title" style="display:flex;align-items:center;gap:8px;"><span id="iconCalcTitle"></span><span data-i18n="tabCalc">算止盈止损</span></h3>
+        <input type="hidden" id="calcCoin" value="BTCUSDT" />
+        <input type="hidden" id="calcTier" value="light" />
         <div class="form-row">
           <div class="input-group">
             <label data-i18n="coinLabel">币种</label>
-            <select id="calcCoin" class="pill-select">
-              <option value="BTCUSDT">BTC (大饼)</option>
-              <option value="ETHUSDT">ETH (二饼)</option>
-            </select>
+            <div class="seg-bar" style="width:100%;display:flex;">
+              <button class="seg-pill active" style="flex:1;" data-calccoin="BTCUSDT">BTC 大饼</button>
+              <button class="seg-pill" style="flex:1;" data-calccoin="ETHUSDT">ETH 二饼</button>
+            </div>
           </div>
           <div class="input-group">
             <label data-i18n="dirLabel">方向</label>
@@ -509,20 +598,20 @@
         </div>
         <div class="form-row">
           <div class="input-group">
-            <label style="display:flex;justify-content:space-between;">
-              <span data-i18n="entryLabel">开仓价</span>
-              <a href="javascript:void(0)" id="fillLiveBtn" style="color:var(--copper);text-decoration:none;font-size:11.5px;" data-i18n="fillLive">填入现价</a>
-            </label>
-            <input type="number" step="any" id="calcEntry" class="pill-input" placeholder="输入开仓价" />
+            <label data-i18n="entryLabel">开仓价</label>
+            <div class="input-pill-wrap">
+              <input type="number" step="any" id="calcEntry" placeholder="输入开仓价" />
+              <button type="button" class="inline-pill-btn" id="fillLiveBtn" data-i18n="fillLive">填入现价</button>
+            </div>
           </div>
           <div class="input-group">
             <label data-i18n="sizeLabel">仓位</label>
-            <select id="calcTier" class="pill-select">
-              <option value="ant" data-i18n="tierAnt">蚂蚁仓</option>
-              <option value="light" selected data-i18n="tierLight">轻仓</option>
-              <option value="mid" data-i18n="tierMid">中仓</option>
-              <option value="heavy" data-i18n="tierHeavy">偏重仓</option>
-            </select>
+            <div class="seg-bar" style="width:100%;display:flex;">
+              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-tier="ant" data-i18n="tierAnt">蚂蚁仓</button>
+              <button class="seg-pill active-copper" style="flex:1;padding:5px 4px;" data-tier="light" data-i18n="tierLight">轻仓</button>
+              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-tier="mid" data-i18n="tierMid">中仓</button>
+              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-tier="heavy" data-i18n="tierHeavy">偏重仓</button>
+            </div>
           </div>
         </div>
         <div id="calcOutput"></div>
@@ -541,17 +630,17 @@
           <h3 class="panel-title" style="display:flex;align-items:center;gap:8px;margin-bottom:0;"><span id="iconNewsTitle"></span><span data-i18n="tabNews">权威大新闻</span></h3>
           <span id="newsUpdated" style="font-size:11px;color:var(--fog);">3分钟自动更新</span>
         </div>
-        <div id="newsList">加载中...</div>
+        <div id="newsList" class="news-scroll">加载中...</div>
       </div>
     </section>
 
-    <!-- Compact AI Prompt Bar -->
-    <section class="panel-card" style="margin-top:18px;">
+    <!-- Compact AI Prompt Bar (Tertiary Utility) -->
+    <section class="utility-bar">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <span style="font-size:13.5px;color:var(--bone);display:inline-flex;align-items:center;gap:7px;"><span id="iconBotTitle"></span><span data-i18n="promptHint">随时复制发给任何 AI（已填好当前策略 + 实时价格）</span></span>
+        <span style="font-size:13px;color:var(--mist);display:inline-flex;align-items:center;gap:7px;"><span id="iconBotTitle"></span><span data-i18n="promptHint">随时复制发给任何 AI（已填好当前策略 + 实时价格）</span></span>
         <div class="nav-actions">
           <button class="pill-btn" id="togglePromptBtn" data-i18n="togglePrompt">展开查看</button>
-          <button class="primary-btn" id="copyPromptBtn" data-i18n="copyBtn">一键复制提示词</button>
+          <button class="pill-btn active" id="copyPromptBtn" data-i18n="copyBtn">一键复制提示词</button>
         </div>
       </div>
       <textarea id="aiPrompt" readonly style="display:none;"></textarea>
@@ -1495,12 +1584,12 @@
       soundOn = !soundOn;
       renderStaticIcons();
     });
-    document.getElementById("lbCoinBTC").addEventListener("click", () => { lbCoin="BTCUSDT"; lbCoinBTC.classList.add("active"); lbCoinETH.classList.remove("active"); renderLeaderboard(); });
-    document.getElementById("lbCoinETH").addEventListener("click", () => { lbCoin="ETHUSDT"; lbCoinETH.classList.add("active"); lbCoinBTC.classList.remove("active"); renderLeaderboard(); });
+    document.getElementById("lbCoinBTC").addEventListener("click", () => { lbCoin="BTCUSDT"; lbCoinBTC.className="seg-pill active"; lbCoinETH.className="seg-pill"; renderLeaderboard(); });
+    document.getElementById("lbCoinETH").addEventListener("click", () => { lbCoin="ETHUSDT"; lbCoinETH.className="seg-pill active"; lbCoinBTC.className="seg-pill"; renderLeaderboard(); });
     document.querySelectorAll("[data-days]").forEach(b => b.addEventListener("click", () => {
       lbDays = +b.getAttribute("data-days");
-      document.querySelectorAll("[data-days]").forEach(x => x.classList.remove("active"));
-      b.classList.add("active"); renderLeaderboard();
+      document.querySelectorAll("[data-days]").forEach(x => x.className = "seg-pill");
+      b.className = "seg-pill active-copper"; renderLeaderboard();
     }));
     document.getElementById("togglePromptBtn").addEventListener("click", () => {
       const ta = document.getElementById("aiPrompt");
@@ -1512,7 +1601,19 @@
     document.getElementById("calcShortBtn").addEventListener("click", () => { calcDir="SHORT"; calcShortBtn.className="seg-btn active-short"; calcLongBtn.className="seg-btn"; runCalc(); });
     document.getElementById("fillLiveBtn").addEventListener("click", () => { const sym=calcCoin.value; if(state[sym].price){ calcEntry.value=fmt(state[sym].price,sym); runCalc(); } });
     document.getElementById("calcEntry").addEventListener("input", runCalc);
-    document.getElementById("calcTier").addEventListener("change", runCalc);
+    document.querySelectorAll("[data-calccoin]").forEach(b => b.addEventListener("click", () => {
+      const sym = b.getAttribute("data-calccoin");
+      document.getElementById("calcCoin").value = sym;
+      document.querySelectorAll("[data-calccoin]").forEach(x => x.className = "seg-pill");
+      b.className = "seg-pill active";
+      if (state[sym].price) { calcEntry.value = fmt(state[sym].price, sym); runCalc(); }
+    }));
+    document.querySelectorAll("[data-tier]").forEach(b => b.addEventListener("click", () => {
+      document.getElementById("calcTier").value = b.getAttribute("data-tier");
+      document.querySelectorAll("[data-tier]").forEach(x => x.className = "seg-pill");
+      b.className = "seg-pill active-copper";
+      runCalc();
+    }));
     document.getElementById("pinOrderBtn").addEventListener("click", () => {
       const plan = getCalcPlan();
       if (!plan) return;
@@ -1521,7 +1622,6 @@
       renderStaticIcons();
     renderPinnedOrders();
     });
-    document.getElementById("calcCoin").addEventListener("change", () => { const sym=calcCoin.value; if(state[sym].price){ calcEntry.value=fmt(state[sym].price,sym); runCalc(); } });
     document.getElementById("copyPromptBtn").addEventListener("click", () => {
       aiPrompt.select(); navigator.clipboard.writeText(aiPrompt.value);
       copyPromptBtn.textContent = lang==="zh"?"已复制 ✓":"Copied ✓";
