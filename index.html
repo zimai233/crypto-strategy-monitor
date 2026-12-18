@@ -32,8 +32,12 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { background: var(--obsidian); color: var(--bone); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
-    body { min-height: 100dvh; padding: 16px 16px 56px; }
-    .page { max-width: 1120px; margin: 0 auto; }
+    body {
+      min-height: 100dvh;
+      padding: 16px 16px 64px;
+      background: radial-gradient(ellipse 80% 34% at 50% 0%, rgba(204, 145, 102, 0.07), transparent 70%), var(--obsidian);
+    }
+    .page { max-width: 1140px; margin: 0 auto; }
 
     /* Top Bar */
     .topbar {
@@ -51,9 +55,9 @@
     .nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
     .pill-btn {
-      background: transparent;
+      background: rgba(255, 255, 255, 0.02);
       color: var(--bone);
-      border: 1px solid var(--slate);
+      border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 9999px;
       padding: 6px 12px;
       font-size: 12px;
@@ -62,9 +66,11 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease, transform 0.12s ease;
     }
-    .pill-btn:hover { border-color: var(--white); color: var(--white); }
-    .pill-btn.active { border-color: var(--copper); color: var(--copper); }
+    .pill-btn:hover { border-color: rgba(255, 255, 255, 0.35); color: var(--white); background: rgba(255, 255, 255, 0.05); }
+    .pill-btn:active { transform: scale(0.97); }
+    .pill-btn.active { border-color: rgba(204, 145, 102, 0.6); color: var(--copper); background: rgba(204, 145, 102, 0.08); }
 
     .primary-btn {
       background: var(--white);
@@ -94,41 +100,41 @@
     ::-webkit-scrollbar-thumb { background: var(--slate); border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: var(--steel); }
 
-    /* 7-Day Market Weather Barometer (Compact Context Strip) */
+    /* 7-Day Market Weather Barometer (Subtle Context Strip) */
     .weather-card {
-      margin-top: 14px;
-      background: var(--onyx);
-      border: 1px solid var(--graphite);
+      margin-top: 12px;
+      background: rgba(12, 13, 17, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.06);
       border-radius: 10px;
-      padding: 10px 16px;
+      padding: 9px 14px;
     }
     .weather-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 10px;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
       flex-wrap: wrap;
     }
-    .weather-summary { font-size: 12px; color: var(--mist); }
+    .weather-summary { font-size: 11.5px; color: var(--fog); }
     .weather-grid {
       display: grid;
       grid-template-columns: repeat(9, minmax(0, 1fr));
-      gap: 6px;
+      gap: 5px;
     }
     .weather-day {
-      background: var(--obsidian);
-      border: 1px solid var(--graphite);
-      border-radius: 8px;
-      padding: 7px 5px;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      border-radius: 7px;
+      padding: 5px 4px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 3px;
+      gap: 2px;
     }
     .weather-day.today {
-      border-color: rgba(204, 145, 102, 0.7);
-      background: var(--carbon);
+      border-color: rgba(204, 145, 102, 0.55);
+      background: rgba(204, 145, 102, 0.07);
     }
     .weather-day.forecast {
       border-style: dashed;
@@ -168,16 +174,16 @@
       grid-template-columns: repeat(7, minmax(0, 1fr));
     }
 
-    /* Multi-Dimension Market Pulse Bar */
+    /* Multi-Dimension Market Pulse Bar (Compact by default) */
     .pulse-bar {
-      margin-top: 10px;
-      background: var(--onyx);
-      border: 1px solid var(--graphite);
+      margin-top: 8px;
+      background: rgba(12, 13, 17, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.06);
       border-radius: 10px;
-      padding: 12px 16px;
+      padding: 9px 14px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       font-size: 13px;
     }
     .pulse-top {
@@ -224,29 +230,30 @@
 
     /* Hero Dual Cards: BTC Left, ETH Right (PRIMARY FOCUS) */
     .coin-grid {
-      margin-top: 16px;
+      margin-top: 18px;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px;
+      gap: 20px;
     }
     .coin-card {
-      background: var(--onyx);
-      border: 1px solid var(--slate);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-      border-radius: 12px;
-      padding: 20px;
+      background: linear-gradient(180deg, #0d0f14 0%, #07080b 100%);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.45);
+      border-radius: 14px;
+      padding: 22px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 15px;
     }
     .coin-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
     .coin-label { font-size: 13px; color: var(--fog); font-weight: 500; }
     .coin-price {
       font-family: var(--serif);
-      font-size: clamp(1.7rem, 1.3rem + 1vw, 2.2rem);
+      font-size: clamp(1.85rem, 1.45rem + 1vw, 2.35rem);
       color: var(--white);
       font-variant-numeric: tabular-nums;
       margin-top: 2px;
+      letter-spacing: -0.01em;
     }
     .coin-meta { font-size: 11.5px; color: var(--fog); margin-top: 3px; font-variant-numeric: tabular-nums; }
     .alert-hist-wrap { position: relative; display: inline-block; }
@@ -719,13 +726,13 @@
           <span class="eyebrow" data-i18n="pulseLabel">多维度行情走向：</span>
           <strong id="outlookVerdict">计算中...</strong>
           <span class="power-bar"><span class="power-fill" id="powerFill" style="width:50%;"></span></span>
-          <span style="font-size:11px;color:var(--fog);" data-i18n="dimHint">点击下方维度可关闭/开启</span>
+          <button type="button" class="pill-btn" id="dimToggleBtn" style="padding:2px 9px;font-size:11px;">展开 7 维度</button>
         </div>
         <div class="pulse-timer">
           <span data-i18n="nextClose">距离下根收线：</span>15m <strong id="t15">--:--</strong> · 1H <strong id="t1h">--:--</strong>
         </div>
       </div>
-      <div class="dim-grid" id="dimGrid"></div>
+      <div class="dim-grid" id="dimGrid" style="display:none;"></div>
     </div>
 
     <!-- Step 1: What To Do Right Now (BTC Left, ETH Right) -->
@@ -2754,6 +2761,13 @@
       stBtn.className = soundOn ? "pill-btn active" : "pill-btn";
       stBtn.innerHTML = `${ic(soundOn ? "bell" : "bell-off", soundOn ? "var(--copper)" : "currentColor")} <span>${soundOn ? I18N[lang].soundOn : I18N[lang].soundOff}</span>`;
     }
+
+    document.getElementById("dimToggleBtn").addEventListener("click", () => {
+      const g = document.getElementById("dimGrid");
+      const show = g.style.display === "none";
+      g.style.display = show ? "grid" : "none";
+      document.getElementById("dimToggleBtn").textContent = show ? (lang==="zh"?"收起维度":"Hide Factors") : (lang==="zh"?"展开 7 维度":"7 Factors");
+    });
 
     document.getElementById("weatherExpandBtn").addEventListener("click", () => {
       weatherExpanded = !weatherExpanded;
