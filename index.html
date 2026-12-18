@@ -863,15 +863,16 @@
         <div class="form-row" style="grid-template-columns:1fr;">
           <div class="input-group">
             <label style="display:flex;justify-content:space-between;align-items:center;">
-              <span data-i18n="levLabel">杠杆倍数</span>
+              <span><span data-i18n="levLabel">杠杆倍数</span> <strong id="levDisplay" style="color:var(--copper);margin-left:6px;font-size:13.5px;">15x</strong></span>
               <button type="button" class="inline-pill-btn" id="useRecLevBtn">按市价推荐: <strong id="recLevVal">--x</strong></button>
             </label>
+            <input type="range" id="calcLevSlider" min="1" max="100" step="1" value="15" style="width:100%;accent-color:var(--copper);cursor:pointer;margin:4px 0 8px;" />
             <div class="seg-bar" style="width:100%;display:flex;">
-              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-lev="5">5x</button>
-              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-lev="10">10x</button>
-              <button class="seg-pill active-copper" style="flex:1;padding:5px 4px;" data-lev="15">15x</button>
-              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-lev="20">20x</button>
-              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-lev="50">50x</button>
+              <button class="seg-pill" style="flex:1;padding:4px;" data-lev="5">5x</button>
+              <button class="seg-pill" style="flex:1;padding:4px;" data-lev="10">10x</button>
+              <button class="seg-pill active-copper" style="flex:1;padding:4px;" data-lev="15">15x</button>
+              <button class="seg-pill" style="flex:1;padding:4px;" data-lev="20">20x</button>
+              <button class="seg-pill" style="flex:1;padding:4px;" data-lev="50">50x</button>
             </div>
           </div>
         </div>
@@ -2735,17 +2736,18 @@
       b.className = "seg-pill active-copper";
       runCalc();
     }));
-    document.querySelectorAll("[data-lev]").forEach(b => b.addEventListener("click", () => {
-      document.getElementById("calcLev").value = b.getAttribute("data-lev");
-      document.querySelectorAll("[data-lev]").forEach(x => x.className = "seg-pill");
-      b.className = "seg-pill active-copper";
+    function setCalcLeverage(val) {
+      const v = Math.max(1, Math.min(100, Math.round(+val || 15)));
+      document.getElementById("calcLev").value = v;
+      document.getElementById("calcLevSlider").value = v;
+      document.getElementById("levDisplay").textContent = `${v}x`;
+      document.querySelectorAll("[data-lev]").forEach(x => x.className = +x.getAttribute("data-lev") === v ? "seg-pill active-copper" : "seg-pill");
       runCalc();
-    }));
+    }
+    document.getElementById("calcLevSlider").addEventListener("input", e => setCalcLeverage(e.target.value));
+    document.querySelectorAll("[data-lev]").forEach(b => b.addEventListener("click", () => setCalcLeverage(b.getAttribute("data-lev"))));
     document.getElementById("useRecLevBtn").addEventListener("click", () => {
-      const rec = getRecommendedLev(document.getElementById("calcCoin").value);
-      document.getElementById("calcLev").value = rec;
-      document.querySelectorAll("[data-lev]").forEach(x => x.className = +x.getAttribute("data-lev") === rec ? "seg-pill active-copper" : "seg-pill");
-      runCalc();
+      setCalcLeverage(getRecommendedLev(document.getElementById("calcCoin").value));
     });
     document.getElementById("pinOrderBtn").addEventListener("click", () => {
       const plan = getCalcPlan();
