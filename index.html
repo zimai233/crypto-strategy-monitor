@@ -1069,14 +1069,50 @@
     }
 
     function getSR(bars, liveP) {
-      const rec = bars.slice(-48);
-      let res = Math.max(...rec.map(b => b.h)), sup = Math.min(...rec.map(b => b.l));
-      let br = Infinity, bs = Infinity;
-      for (let i = 2; i < rec.length - 2; i++) {
-        if (rec[i].h >= rec[i-1].h && rec[i].h >= rec[i+1].h && rec[i].h > liveP && rec[i].h - liveP < br) { br = rec[i].h - liveP; res = rec[i].h; }
-        if (rec[i].l <= rec[i-1].l && rec[i].l <= rec[i+1].l && rec[i].l < liveP && liveP - rec[i].l < bs) { bs = liveP - rec[i].l; sup = rec[i].l; }
+      const rec = bars.slice(-180);
+      if (rec.length < 15) return { sup: liveP * 0.985, res: liveP * 1.015 };
+      const atr = calcATR(rec.slice(-30), 14) || liveP * 0.005;
+      const minGap = Math.max(atr * 1.2, liveP * 0.0055); // ignore tiny intraday wiggles < 0.55%
+
+      const highs = [], lows = [];
+      for (let i = 3; i < rec.length - 3; i++) {
+        let isH = true, isL = true;
+        for (let k = 1; k <= 3; k++) {
+          if (rec[i].h < rec[i - k].h || rec[i].h < rec[i + k].h) isH = false;
+          if (rec[i].l > rec[i - k].l || rec[i].l > rec[i + k].l) isL = false;
+        }
+        if (isH && rec[i].h > liveP + minGap) highs.push({ p: rec[i].h, idx: i });
+        if (isL && rec[i].l < liveP - minGap) lows.push({ p: rec[i].l, idx: i });
       }
-      return { sup, res };
+
+      const pickZone = (pts, fallback) => {
+        if (!pts.length) return fallback;
+        // Cluster nearby pivots within 0.45% and prefer zones tested multiple times & not too far
+        const clusters = [];
+        pts.forEach(pt => {
+          const found = clusters.find(c => Math.abs(c.avg - pt.p) / c.avg < 0.0045);
+          if (found) {
+            found.cnt++;
+            found.avg = (found.avg * (found.cnt - 1) + pt.p) / found.cnt;
+            found.lastIdx = Math.max(found.lastIdx, pt.idx);
+          } else {
+            clusters.push({ avg: pt.p, cnt: 1, lastIdx: pt.idx });
+          }
+        });
+        clusters.sort((a, b) => {
+          const scoreA = a.cnt * 2.0 - (Math.abs(a.avg - liveP) / liveP) * 40 + (a.lastIdx / rec.length);
+          const scoreB = b.cnt * 2.0 - (Math.abs(b.avg - liveP) / liveP) * 40 + (b.lastIdx / rec.length);
+          return scoreB - scoreA;
+        });
+        return clusters[0].avg;
+      };
+
+      const maxH = Math.max(...rec.map(b => b.h));
+      const minL = Math.min(...rec.map(b => b.l));
+      return {
+        res: pickZone(highs, maxH > liveP + minGap ? maxH : liveP * 1.015),
+        sup: pickZone(lows, minL < liveP - minGap ? minL : liveP * 0.985)
+      };
     }
 
     function predict1hPath(sym, liveP, sup, res) {
