@@ -73,6 +73,21 @@ function guidance(state) {
     ),
   }[state];
 }
+function managementText(state, plan) {
+  if (plan?.follow && state === "trail")
+    return (
+      t(
+        "超级趋势线更新，可预览收紧止损至 ",
+        "Supertrend update. Preview stop at ",
+      ) + num(plan.trail)
+    );
+  if (plan?.follow && state === "reverse")
+    return t(
+      "超级趋势或大周期已反向，请核对退出条件。",
+      "Supertrend or higher timeframe reversed. Check exit conditions.",
+    );
+  return guidance(state);
+}
 function position(o, m) {
   const x = exposure(o, m.price),
     d = direction(o),
@@ -106,7 +121,7 @@ function outlook(m) {
  ${detail("1h EMA20 / RSI", num(c.ema) + " / " + num(c.rsi, 1))}</div>
  <div class="details">${detail(name(q), signalText(q, m))}<p>${q.rule[zh ? 0 : 1]}</p>
  ${valid(q, m) ? detail(t("入场 / 止损 / 目标", "Entry / stop / target"), [q.entry, q.sl, q.tp].map((n) => num(n)).join(" / ")) : `<small>${t("等待", "Wait for ")} ${q.tf} ${t("收盘确认。观察价不是挂单价。", "close. The watch level is not an order.")}</small>`}</div>
- <small>${t("单根振幅 ≥ 3% 或止损距离 > 3.5% 时过滤，触发后偏离 0.5R 即失效。趋势用已收盘价格与 EMA20、EMA50 排列判断。", "Range ≥3% or stop distance >3.5% blocks a signal. A 0.5R move expires it. Bias uses closed prices and EMA20/50 alignment.")}</small>
+ <small>${riskRule(q)}${exitDetails(q)}</small>
  ${button("pick", 0, t("查看其他策略", "Compare strategies"))}`,
   );
 }
@@ -117,7 +132,7 @@ function holding(o, m) {
   const manage = button("manage", i, t("调整方案", "Plan"), "text");
   const planText =
     plan || state === "stop" || state === "target"
-      ? guidance(state)
+      ? managementText(state, plan)
       : t("等待 K 线同步", "Waiting for candles");
   return `<div class="row"><div class="eyebrow">${icon("pulse")}${identity(o)} · ${o.lev}×</div>${button("log", i, t("操作记录", "Activity"), "text")}</div>
  <div><div class="hero ${ok ? tone(roi) : ""}">${ok ? pct(roi) : "—"}</div><small>${t("累计估算 · 未扣费", "Total est. before costs")} ${ok ? money(o, x.total) : ""} · ${fmtSize(o)}</small></div>
@@ -126,6 +141,7 @@ function holding(o, m) {
  <div class="details">${detail(t("均价 / 目标", "Average / target"), num(o.entry) + " / " + num(o.tp2))}${detail(t("止损 / 距离", "Stop / distance"), num(o.sl) + " · " + (ok ? num((100 * Math.abs(o.sl - m.price)) / m.price) + "%" : "—"))}
  ${detail(t("止损时总盈亏", "Total at stop"), money(o, exposure(o, o.sl).stop))}
  ${detail(t("当前策略", "Strategy"), button("pick", i, (q ? name(q) : t("切换", "Switch")) + " ›", "text"))}</div>
+ ${q ? `<small>${exitLabel(q)} · ${exitDetails(q)}</small>` : ""}
  ${progressBar(o, m, i)}
  <div class="row">${button("halfBE", i, t("减仓", "Trim ") + prefs().closePct + "% + " + t("移保本", "BE"), "text")}${button("be", i, t("移动保本", "Breakeven"), "text")}</div>
  <div class="actions">${button("roll", i, t("滚仓", "Add"))}${button("cut", i, t("减仓", "Trim"))}${button("protect", i, t("止盈止损", "SL / TP"))}${button("end", i, t("平仓", "Exit"))}</div>`;
@@ -143,11 +159,11 @@ function manage(i) {
  ${detail(t("止损时总盈亏", "Total at stop"), money(o, x.stop))}</div>
  ${
    plan
-     ? `<div class="strip details"><h3>${statusNames()[plan.state]}</h3><p>${guidance(plan.state)}</p>
+     ? `<div class="strip details"><h3>${statusNames()[plan.state]}</h3><p>${managementText(plan.state, plan)}</p>
  ${detail("1h ATR · " + t("止损距离", "Stop gap"), num(m.context.atr) + " · " + num(((m.price - o.sl) * direction(o)) / m.context.atr) + " ATR")}
  <small>${plan.roll ? t("加仓观察条件满足。", "Scale-in watch active.") : t("加仓观察需 1h、4h 和策略同向，累计盈利 ≥ 1R，回踩 EMA20 附近且目标还有空间。", "Scale-in watch needs aligned 1h, 4h and strategy, ≥1R gain, EMA20 retest and target room.")}</small></div>
  ${!plan.canTrail && !["stop", "target"].includes(plan.state) ? button("buffer", i, t("模拟波动止损", "Simulate ATR stop") + " · " + num(m.price - direction(o) * plan.buffer)) : ""}
- ${plan.canTrail && !["stop", "target"].includes(plan.state) ? button("trail", i, t("预览锁盈", "Preview trailing stop") + " · " + num(plan.trail), "primary") : ""}
+ ${plan.canTrail && !["stop", "target"].includes(plan.state) ? button("trail", i, t("预览跟踪止损", "Preview trailing stop") + " · " + num(plan.trail), "primary") : ""}
  ${plan.roll ? button("roll", i, t("预览滚仓", "Preview scale-in")) : ""}`
      : empty(message(m))
  }
@@ -238,7 +254,7 @@ function changeTrade(i, kind, halfBE = false) {
     auto = ["buffer", "trail"].includes(kind);
   if (auto && !plan) return toast(message(m));
   const stop = auto
-    ? +(p - d * plan.buffer).toFixed(2)
+    ? +(kind === "trail" ? plan.trail : p - d * plan.buffer).toFixed(2)
     : kind === "be" || halfBE
       ? +(
           o.entry +
@@ -433,7 +449,7 @@ function openPlan(id) {
     `
  <div class="strip details">
  ${detail(q.tf + " · " + side(q.dir), live ? t("信号已确认", "Confirmed") : t("仅试算，尚无有效信号", "Illustration only · No valid signal"))}
- <small>${q.rule[zh ? 0 : 1]}</small>
+ <small>${q.rule[zh ? 0 : 1]}</small><small>${exitDetails(q)}</small>${regimeNote(m, q)}
  ${detail(live ? t("确认收盘价", "Signal close") : t("参考位", "Reference"), num(entry))}
  <small>${live ? t("止损在最近 3 根极值外 0.2%，偏离 0.5R 失效。", "Stop 0.2% beyond 3-bar extreme. Expires at 0.5R drift.") : t("等待收盘确认。试算用参考位和 1.5 ATR，实际信号将重新定价。", "Await close. Example uses reference and 1.5 ATR. A real trigger recalculates levels.")}</small></div>
  <form>
@@ -485,11 +501,18 @@ function openPlan(id) {
       );
       return;
     }
+    const split =
+      q.mode === "split" && Math.abs(a.tp - a.entry) > Math.abs(a.entry - a.sl);
+    const gross = split
+      ? (prefs().closePct / 100) * Math.abs(a.entry - a.sl) +
+        (1 - prefs().closePct / 100) * Math.abs(a.tp - a.entry)
+      : Math.abs(a.tp - a.entry);
+    const reward = (gross - (a.entry * a.cost) / 100) * v.qty;
     $("#sizing").innerHTML =
       `<div class="row"><h2>${v.lev}× · ${+v.qty.toFixed(8)} ${short(sym)}</h2><small>${t("试算", "Estimate")}</small></div>
  ${detail(t("名义价值 / 保证金", "Notional / margin"), num(v.notional) + " / " + num(v.margin))}
- ${detail(t("止损亏损 / 目标盈亏", "Stop loss / target P&L"), num(-v.loss) + " / " + num(v.reward) + " USDT")}
- ${detail(t("账户风险 / 盈亏比", "Account risk / reward:risk"), num((v.loss / a.equity) * 100) + "% · " + num(v.reward / v.loss) + " : 1")}
+ ${detail(q.mode === "supertrend" ? t("止损 / 参考盈亏", "Loss / reference P&L") : t("止损亏损 / 目标盈亏", "Stop loss / target P&L"), num(-v.loss) + " / " + num(reward) + " USDT")}
+ ${detail(t("账户风险 / 盈亏比", "Account risk / reward:risk"), num((v.loss / a.equity) * 100) + "% · " + num(reward / v.loss) + " : 1")}
  <small>${v.limited ? t("已按上限缩小仓位。", "Size reduced to fit limits. ") : ""}${t("试算取满足预算的最低整数杠杆。", "Lowest integer leverage within budget.")}</small>`;
     return v;
   }
@@ -527,9 +550,73 @@ function openPlan(id) {
     }
     edit(-1, { entry, sl, tp, dir, id });
     const fields = $("form").elements;
+
     fields.lev.value = v.lev;
     fields.units.value = v.qty;
     entryPreview();
   };
   preview();
+}
+
+function manualReview() {
+  modal(
+    short(sym) + " · " + t("补录已平仓交易", "Add closed trade"),
+    `<form>
+ <div class="two"><label>${t("方向", "Side")}<select name="dir"><option value="LONG">${side(1)}</option><option value="SHORT">${side(-1)}</option></select></label>${field("lev", t("杠杆", "Leverage"), 1)}
+ ${field("entry", t("入场价", "Entry"), "")}${field("exitPrice", t("平仓价", "Exit"), "")}</div>
+ ${field("sl", t("初始止损", "Initial stop"), "")}
+ <label>${t("复盘笔记", "Notes")}<input name="note" maxlength="350"></label>
+ <small id="manualError"></small>${submit(t("保存复盘", "Save trade"))}</form>`,
+  );
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target.elements,
+      entry = +f.entry.value,
+      exitPrice = +f.exitPrice.value,
+      sl = +f.sl.value,
+      lev = +f.lev.value,
+      dir = f.dir.value,
+      d = dir === "LONG" ? 1 : -1;
+    if (d * (entry - sl) <= 0 || !Number.isInteger(lev) || lev > 125)
+      return ($("#manualError").textContent = t(
+        "请检查止损方向和杠杆",
+        "Check stop direction and leverage",
+      ));
+    reviews.unshift({
+      sym,
+      entry,
+      exitPrice,
+      sl,
+      origSl: sl,
+      lev,
+      dir,
+      time: new Date().toLocaleString(),
+      roiPct: ((100 * d * (exitPrice - entry)) / entry) * lev,
+      note: f.note.value,
+      manual: true,
+      tags: [],
+      history: [],
+      id: Date.now(),
+    });
+    save("vp_trade_reviews", reviews);
+    $("dialog").close();
+    render();
+  };
+}
+function journalEntry(i) {
+  const o = reviews[i];
+  activity(o);
+  const form = document.createElement("form");
+  form.innerHTML = `<div class="strip details">${detail(t("均价 / 平仓", "Average / exit"), num(o.entry) + " / " + num(o.exitPrice))}${detail(t("累计收益率", "Total ROI"), pct(o.roiPct))}
+ <small>${esc([o.userTag, ...(o.tags || []).map((tag) => tag.txt), o.advice].filter(Boolean).join(" · "))}</small></div>
+ <label>${t("复盘笔记", "Notes")}<input name="note" maxlength="350"></label>${submit(t("保存笔记", "Save notes"))}`;
+  form.elements.note.value = o.note || "";
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    o.note = form.elements.note.value;
+    save("vp_trade_reviews", reviews);
+    $("dialog").close();
+  };
+  $("#modal .empty")?.remove();
+  $("#modal").firstElementChild.after(form);
 }

@@ -14,13 +14,14 @@
           localStorage.vp_theme || "auto";
       } catch {}
     </script>
-    <link rel="stylesheet" href="style.css?v=3" />
-    <script defer src="engine.js?v=3"></script>
-    <script defer src="risk.js?v=3"></script>
-    <script defer src="trade.js?v=3"></script>
-    <script defer src="watch.js?v=3"></script>
-    <script defer src="rank.js?v=3"></script>
-    <script defer src="app.js?v=3"></script>
+    <link rel="stylesheet" href="style.css?v=4" />
+    <script defer src="engine.js?v=4"></script>
+    <script defer src="risk.js?v=4"></script>
+    <script defer src="trade.js?v=4"></script>
+    <script defer src="watch.js?v=4"></script>
+    <script defer src="rank.js?v=4"></script>
+    <script defer src="desk.js?v=4"></script>
+    <script defer src="app.js?v=4"></script>
   </head>
   <body>
     <header>
@@ -38,7 +39,7 @@
             /></svg
           >Pulse</strong
         >
-        <a id="classicSwitch" href="./classic.html">经典版 ⇄</a>
+        <button id="classicSwitch" data-do="layout">经典版 ⇄</button>
         <nav></nav>
         <div class="tools"></div>
       </div>
@@ -46,6 +47,15 @@
     <main class="wrap">
       <div id="switcher"></div>
       <section id="portfolio"></section>
+      <section id="modules" hidden>
+        <div id="moduleNav"></div>
+        <div id="panels">
+          <article id="panel-pair" class="card" hidden></article>
+          <article id="panel-factors" class="card" hidden></article>
+          <article id="panel-calendar" class="card" hidden></article>
+          <article id="panel-news" class="card" hidden></article>
+        </div>
+      </section>
       <div id="content"></div>
       <footer></footer>
     </main>

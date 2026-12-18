@@ -1,3 +1,95 @@
+const originalStrategies = {
+  supertrend_4h1h: {
+    zh: "超级趋势追踪 (4H+1H)",
+    en: "4H+1H Supertrend",
+    tf: "1h",
+    mode: "supertrend",
+  },
+  vegas_tunnel: {
+    zh: "维加斯隧道 (EMA144/169)",
+    en: "Vegas Tunnel 2.2R",
+    tf: "1h",
+    mode: "fixed",
+  },
+  turtle_donchian: {
+    zh: "海龟唐奇安 (20高突破)",
+    en: "Turtle Donchian 2.5R",
+    tf: "1h",
+    mode: "fixed",
+  },
+  st_ema_pullback: {
+    zh: "趋势回踩大波段 (2.5R)",
+    en: "ST+EMA200 Pullback",
+    tf: "1h",
+    mode: "fixed",
+  },
+  macd_zero: {
+    zh: "MACD 零轴顺势 (2.0R)",
+    en: "MACD Zero-Axis",
+    tf: "1h",
+    mode: "fixed",
+  },
+  ema9_21_cross: {
+    zh: "双均线极速交叉 (9/21)",
+    en: "EMA 9/21 Trail",
+    tf: "1h",
+    mode: "supertrend",
+  },
+  mid_rsi: {
+    zh: "波段推荐 (4H+1H+RSI)",
+    en: "Swing (4H+1H+RSI)",
+    tf: "1h",
+    mode: "split",
+  },
+  short_aligned: {
+    zh: "超短线 (1H三线+15m)",
+    en: "Scalp (1H+15m)",
+    tf: "15m",
+    mode: "split",
+  },
+  gold_pit: {
+    zh: "黄金坑 (1H+15m RSI)",
+    en: "Gold Pit RSI",
+    tf: "15m",
+    mode: "split",
+  },
+  night_owl: {
+    zh: "熬鹰专属 (0-8点回归)",
+    en: "Night Owl Rev",
+    tf: "1h",
+    mode: "split",
+  },
+  mid_fixed15: {
+    zh: "懒人固定1.5倍",
+    en: "Fixed 1.5R",
+    tf: "1h",
+    mode: "fixed",
+  },
+  mid_aligned: {
+    zh: "强趋势 (4H三线)",
+    en: "4H Aligned",
+    tf: "1h",
+    mode: "split",
+  },
+  boll_rev: {
+    zh: "邪修·布林外轨反包",
+    en: "Boll Outer Rev",
+    tf: "1h",
+    mode: "split",
+  },
+  breakout: {
+    zh: "突破追单 (1H破20根)",
+    en: "1H Breakout",
+    tf: "1h",
+    mode: "fixed",
+  },
+  fake_2b: {
+    zh: "主播最爱·15m假突破2B",
+    en: "15m 2B Trap",
+    tf: "15m",
+    mode: "split",
+  },
+};
 const parseK = (raw) =>
   raw.map((x) => ({
     t: +x[0],
@@ -122,7 +214,7 @@ function indicators(bars) {
   };
 }
 // Evaluate both live and historical signals at the instant the child candle closes.
-function scan(data, tf, i) {
+function scan(data, tf, i, options = {}) {
   const a = data[tf],
     fast = tf === "15m",
     parent = fast ? "1h" : "4h",
@@ -163,14 +255,37 @@ function scan(data, tf, i) {
     function highStop() {
       return Math.max(b.h, high(2)) * 1.002;
     }
-    const safe =
-      risk / entry <= 0.035 &&
-      risk / entry >= 0.002 &&
-      (b.h - b.l) / entry < 0.03;
+    const original = originalStrategies[id];
+    const mode = options.modes?.[id] ?? original?.mode ?? "fixed";
+    const safe = original
+      ? risk / entry >= 0.005 && risk / entry <= 0.04
+      : risk / entry >= 0.002 &&
+        risk / entry <= 0.035 &&
+        (b.h - b.l) / entry < 0.03;
+    const aliases = {
+      gold_pit: "黄金坑 · RSI",
+      short_aligned: "超短线回踩",
+      night_owl: "熬鹰 · 夜间回归",
+      fake_2b: "假突破 2B",
+      mid_fixed15: "懒人固定 1.5R",
+      turtle_donchian: "海龟唐奇安",
+      st_ema_pullback: "趋势回踩大波段",
+      macd_zero: "MACD 零轴顺势",
+      mid_rsi: "波段推荐 · RSI",
+      mid_aligned: "强趋势 · 三线",
+      boll_rev: "布林外轨反包",
+      supertrend_4h1h: "超级趋势追踪",
+      ema9_21_cross: "双均线交叉 9/21",
+    };
     results.push({
       id,
-      zh,
+      zh: aliases[id] || zh,
       en,
+      alias: zh,
+      mode,
+      original,
+      stDir: a.st.dir[i],
+      stLine: a.st.line[i],
       dir,
       level,
       rule,
@@ -186,17 +301,17 @@ function scan(data, tf, i) {
       mult,
     });
   }
-  const bounce = (x, l = e) =>
+  const bounce = (x, l = e, tol = 0.003) =>
     x === body &&
     (b.c - l) * x > 0 &&
-    (x > 0 ? b.l <= l * 1.003 : b.h >= l * 0.997);
-  const pull = (x) =>
-    bounce(x) ||
+    (x > 0 ? b.l <= l * (1 + tol) : b.h >= l * (1 - tol));
+  const pull = (x, tol = 0.003) =>
+    bounce(x, e, tol) ||
     (body === x &&
       (b.c - e) * x > 0 &&
       (x > 0
-        ? prev.l <= a.ema[20][i - 1] * 1.003
-        : prev.h >= a.ema[20][i - 1] * 0.997));
+        ? prev.l <= a.ema[20][i - 1] * (1 + tol)
+        : prev.h >= a.ema[20][i - 1] * (1 - tol)));
   const edge = (x) => (x > 0 ? hi : lo);
   const cross = (x, y, z) =>
     x * (y[i] - z[i]) > 0 && x * (y[i - 1] - z[i - 1]) <= 0;
@@ -211,7 +326,7 @@ function scan(data, tf, i) {
         "1h 均线排列，回踩 EMA20 后顺势收盘",
         "1h EMA stack, directional EMA20 retest",
       ],
-      pull(aligned),
+      pull(aligned, 0.002),
     );
     add(
       "gold_pit",
@@ -229,9 +344,9 @@ function scan(data, tf, i) {
           : a.r[i - 1] > 64 && r < a.r[i - 1]),
     );
     const x =
-      b.l < low(12)
+      b.l < low(12) && b.c > low(12) && body === 1
         ? 1
-        : b.h > high(12)
+        : b.h > high(12) && b.c < high(12) && body === -1
           ? -1
           : sign(high(12) + low(12) - 2 * b.c);
     add(
@@ -245,9 +360,9 @@ function scan(data, tf, i) {
         "Reject a 12-bar extreme and close back inside",
       ],
       body === x &&
-        b.c > low(12) &&
-        b.c < high(12) &&
-        (x > 0 ? b.l < low(12) : b.h > high(12)),
+        (x > 0
+          ? b.l < low(12) && b.c > low(12)
+          : b.h > high(12) && b.c < high(12)),
     );
     const v = recent.reduce((s, k) => s + k.c * k.v, 0) / (20 * vol || 1);
     add(
@@ -341,7 +456,7 @@ function scan(data, tf, i) {
       "4h 超级趋势与 EMA200 一致，回踩 EMA20 后同向收盘",
       "4h ST and EMA200 agree, directional EMA20 bounce",
     ],
-    bounce(d),
+    bounce(d, e, 0.002),
     2.5,
   );
   add(
@@ -351,10 +466,10 @@ function scan(data, tf, i) {
     trend,
     e,
     [
-      "顺 4h 趋势，MACD 快慢线交叉",
-      "MACD crosses signal in 4h trend direction",
+      "顺 4h 趋势，MACD 交叉，反向 DIF 不超过价格的 0.3%",
+      "MACD cross with 4h bias and 0.3% DIF filter",
     ],
-    cross(trend, a.mac.dif, a.mac.dea),
+    cross(trend, a.mac.dif, a.mac.dea) && trend * a.mac.dif[i] > -b.c * 0.003,
   );
   const f = sign(pc - pf);
   add(
@@ -454,7 +569,37 @@ function scan(data, tf, i) {
   );
   return results;
 }
-function backtest(data, days = 7) {
+// Closed candles only. Stops already active at the open take precedence.
+// A newly raised stop applies from the next candle.
+function settle(pos, bar, q, options = {}) {
+  const { entry, dir: d, risk, mode } = pos;
+  const stop = pos.stop ?? pos.sl;
+  const stopped = d > 0 ? bar.l <= stop : bar.h >= stop;
+  const favorable = d > 0 ? bar.h : bar.l;
+  const fraction = (options.closePct ?? 50) / 100;
+  function close(exit, reason) {
+    const gross = ((exit - entry) * d) / risk;
+    const result =
+      (pos.partial ? fraction + (1 - fraction) * gross : gross) -
+      (0.001 * entry) / risk;
+    return { exit, result, reason, partial: pos.partial || null };
+  }
+  if (stopped)
+    return close(stop, pos.partial ? "be" : stop !== pos.sl ? "trail" : "sl");
+  if (mode === "supertrend") {
+    if (q.stDir !== d) return close(bar.c, "flip");
+    if ((q.stLine - stop) * d > 0) pos.stop = q.stLine;
+    return null;
+  }
+  if (mode === "split" && !pos.partial && d * (favorable - entry) >= risk) {
+    pos.partial = { time: q.end, price: entry + d * risk, fraction };
+    pos.stop =
+      entry + d * Math.min(risk, (entry * (options.beBufferPct ?? 0.1)) / 100);
+  }
+  if (d * (favorable - pos.tp) >= 0) return close(pos.tp, "tp");
+  return null;
+}
+function backtest(data, days = 7, options = {}) {
   const stats = {};
   for (const tf of ["1h", "15m"]) {
     const bars = data[tf].bars;
@@ -463,7 +608,7 @@ function backtest(data, days = 7) {
       i < bars.length - 1;
       i++
     ) {
-      for (const q of scan(data, tf, i)) {
+      for (const q of scan(data, tf, i, options)) {
         const s = (stats[q.id] ??= {
           n: 0,
           w: 0,
@@ -475,11 +620,9 @@ function backtest(data, days = 7) {
         const pos = s.pos,
           b = bars[i];
         if (pos) {
-          const stop = pos.dir > 0 ? b.l <= pos.sl : b.h >= pos.sl,
-            hit = pos.dir > 0 ? b.h >= pos.tp : b.l <= pos.tp;
-          if (!stop && !hit) continue;
-          const result =
-            (stop ? -1 : pos.mult) - (0.001 * pos.entry) / pos.risk;
+          const outcome = settle(pos, b, q, options);
+          if (!outcome) continue;
+          const { result } = outcome;
           s.n++;
           s.w += Number(result > 0);
           s.net += result;
@@ -490,10 +633,12 @@ function backtest(data, days = 7) {
             end: q.end,
             dir: pos.dir,
             entry: pos.entry,
-            exit: stop ? pos.sl : pos.tp,
-            result,
+            risk: pos.risk,
+            sl: pos.sl,
+            ...outcome,
           });
           s.pos = null;
+          continue;
         }
         if (q.signal) s.pos = q;
       }

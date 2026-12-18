@@ -69,6 +69,9 @@ function boundaries(o) {
     ["target", o.tp2, d],
   ];
   if (
+    (o.first ||
+      market[o.sym]?.rows?.find((q) => q.id === selected[o.sym])?.mode ===
+        "split") &&
     !o.trimmed &&
     !o.halfClosed &&
     (first - o.entry) * d > 0 &&
@@ -315,21 +318,10 @@ function toolbox() {
   modal(
     t("盯盘工具", "Monitor tools"),
     `<h3>${t("移动止盈预警", "TP alerts")}</h3><form><small>${t("按均价到止盈价的进度提醒。行情跳空可能越过预警线。", "Based on progress from entry to TP. Price gaps may skip alerts.")}</small><div class="two">${field("early", t("提前提醒 %", "Early %"), l.early)}${field("urgent", t("临近提醒 %", "Near %"), l.urgent)}</div><h3>${t("快捷操作偏好", "Quick action defaults")}</h3><div class="two">${field("closePct", t("减仓比例 %", "Trim %"), v.closePct)}${field("rollPct", t("滚仓比例 %", "Add %"), v.rollPct)}</div><label>${t("保本缓冲 %", "Breakeven buffer %")}<input name="beBufferPct" type="number" min="0" max="5" step="any" required value="${+v.beBufferPct}"></label>${submit(t("保存偏好", "Save preferences"))}</form>
- <h3>${t("经典工具", "Classic tools")}</h3>
- <div class="two">${[
-   ["weatherGrid", "行情月历", "Calendar"],
-   ["outlookVerdict", "多维行情", "Market factors"],
-   ["newsList", "市场快讯", "News"],
-   ["lbRegimeBanner", "策略排行", "Rankings"],
-   ["simBtn", "模拟盘", "Simulator"],
-   ["calcOutput", "仓位计算器", "Calculator"],
- ]
-   .map(
-     ([anchor, cn, en]) =>
-       `<a class="outline toolLink" href="./classic.html?pair=${sym}#${anchor}">${t(cn, en)} ↗</a>`,
-   )
+ <div class="two">${moduleList()
+   .map(([id, label]) => button("module", id, label))
    .join("")}</div>
- <small>${t("经典版沿用原策略。为保留新版的加减仓明细，请在新版管理持仓。", "Classic uses legacy rules. Manage positions in Pulse to retain individual fills.")}</small>${button("settings", 0, t("声音与通知设置", "Sound and notifications"))}`,
+ ${button("settings", 0, t("声音与通知设置", "Sound and notifications"))}`,
   );
   const f = $("form").elements;
   f.early.max = 98;
@@ -350,6 +342,7 @@ function toolbox() {
       rollPct: +f.rollPct.value,
       beBufferPct: +f.beBufferPct.value,
     });
+    resetStats();
     $("dialog").close();
     render();
     toast(t("偏好已保存", "Preferences saved"));

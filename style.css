@@ -1472,3 +1472,229 @@ summary {
 .holding #focus .actions {
   margin-top: 6px;
 }
+
+#moduleNav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-bottom: 14px;
+}
+#moduleNav button {
+  font-size: 13px;
+  padding: 4px 0;
+  min-height: 30px;
+  font-weight: 500;
+  color: var(--sub);
+  border-radius: 0;
+  border-bottom: 1px solid transparent;
+}
+#moduleNav button.active,
+#moduleNav button:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+  background: none;
+}
+#panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+#panels:has(article:not([hidden])) {
+  margin-bottom: 18px;
+}
+#panels .card {
+  padding: 19px 22px;
+}
+#panels h3 {
+  margin-bottom: 13px;
+}
+#panels:has(#panel-pair:not([hidden])):has(#panel-news[hidden]) #panel-pair {
+  grid-column: 1/-1;
+}
+.pairDesk {
+  display: grid;
+  gap: 6px;
+}
+.pairDesk + .pairDesk {
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.factors {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.factor {
+  display: grid;
+  text-align: left;
+  justify-content: stretch;
+  padding: 7px;
+  gap: 3px;
+  background: var(--shade);
+  border-radius: 5px;
+}
+.factor.off {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.factor b {
+  font-size: 13px;
+}
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+  margin: 8px 0;
+  text-align: center;
+}
+.calendar > div {
+  font-size: 12px;
+  display: grid;
+  gap: 3px;
+  background: var(--shade);
+  border-radius: 4px;
+  padding: 5px 0;
+}
+.headline {
+  font-size: 13px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.headline:hover {
+  text-decoration: underline;
+}
+.exitChoices button {
+  flex: 1;
+  font-size: 12px;
+  padding: 6px;
+}
+[data-layout="classic"] #panels {
+  grid-template-columns: 1fr 1fr;
+}
+[data-layout="classic"] .card {
+  border-radius: 7px;
+}
+[data-layout="classic"] #switcher {
+  margin: 16px 0 10px;
+}
+[data-layout="classic"] #focus {
+  gap: 12px;
+}
+[data-layout="classic"] .ranking.line {
+  padding: 9px 0;
+}
+[data-layout="classic"] #portfolio {
+  margin-bottom: 8px;
+}
+[data-layout="classic"] #panel-factors .details {
+  gap: 8px;
+}
+@media (max-width: 850px) {
+  #panels,
+  [data-layout="classic"] #panels {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  #panels .card {
+    padding: 14px;
+  }
+  #moduleNav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px 6px;
+    margin-bottom: 12px;
+  }
+  #moduleNav button {
+    font-size: 12px;
+    border-radius: 5px;
+    background: var(--card);
+  }
+  .factor {
+    padding: 6px 3px;
+    text-align: center;
+  }
+  .factor b,
+  .factor small {
+    font-size: 11px;
+  }
+  .calendar > div {
+    font-size: 10px;
+  }
+}
+
+#content > #panels {
+  margin-top: 18px;
+}
+#catalog button {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.rankActions {
+  margin-bottom: 8px;
+}
+.rankActions button {
+  text-align: left;
+}
+@media (max-width: 480px) {
+  .rankActions button {
+    font-size: 12px;
+    padding: 3px;
+  }
+  .ranking strong small {
+    font-size: 10px;
+  }
+}
+
+#modules > #panel-pair:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 16px;
+  padding: 10px 20px;
+  gap: 32px;
+}
+#modules > #panel-pair h3 {
+  display: none;
+}
+#modules > #panel-pair .pairDesk + .pairDesk {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.pairDesk .pairGoto {
+  font-size: 16px;
+  font-weight: 600;
+  padding-inline: 0;
+}
+#content > #panels #panel-news:not([hidden]) {
+  grid-column: 1/-1;
+}
+#content > #panels #panel-news .details {
+  grid-template-columns: repeat(2, 1fr);
+}
+@media (max-width: 790px) {
+  #modules > #panel-pair:not([hidden]) {
+    gap: 10px;
+    padding: 10px;
+  }
+  #modules > #panel-pair .pairDesk svg,
+  #modules > #panel-pair .pairDesk .text {
+    display: none;
+  }
+  #modules > #panel-pair .pairDesk .row {
+    display: block;
+  }
+  #modules > #panel-pair .pairDesk .pairGoto {
+    font-size: 14px;
+    min-height: 24px;
+    padding: 0;
+  }
+  #modules > #panel-pair .pairDesk b {
+    font-size: 12px;
+  }
+  #content > #panels #panel-news .details {
+    grid-template-columns: 1fr;
+  }
+}

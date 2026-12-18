@@ -1,5 +1,5 @@
-importScripts("engine.js");
-self.onmessage = async ({ data: { symbol, days, cutoff } }) => {
+importScripts("engine.js?v=4");
+self.onmessage = async ({ data: { symbol, days, cutoff, options } }) => {
   try {
     const data = {},
       jobs = [];
@@ -45,7 +45,7 @@ self.onmessage = async ({ data: { symbol, days, cutoff } }) => {
       }),
     );
     for (const k of Object.keys(data)) data[k] = indicators(data[k]);
-    postMessage({ stats: backtest(data, days) });
+    postMessage({ stats: backtest(data, days, options) });
   } catch (e) {
     postMessage({ error: e.message });
   }

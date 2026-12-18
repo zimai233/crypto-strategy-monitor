@@ -149,3 +149,49 @@ for (const d of [1, -1]) {
     assert.equal(ctx.profitProgress(o, 100 + d * 5, 40, 50).stage, 2);
   });
 }
+
+for (const d of [1, -1]) {
+  const pos = () => ({
+    dir: d,
+    entry: 100,
+    risk: 2,
+    sl: 100 - 2 * d,
+    tp: 100 + 4 * d,
+    mode: "split",
+  });
+  const candle = (favorable, adverse) => ({
+    h: 100 + (d > 0 ? favorable : adverse),
+    l: 100 - (d > 0 ? adverse : favorable),
+    c: 100 + d,
+  });
+  const bar = { end: 100, stDir: d, stLine: 100 + d * 0.5 };
+  test("Scale-out and buffered stop " + d, () => {
+    const p = pos(),
+      options = { closePct: 40, beBufferPct: 0.1 };
+    assert.equal(ctx.settle(p, candle(2.2, 0.5), bar, options), null);
+    near(p.stop, 100 + d * 0.1);
+    const outcome = ctx.settle(p, candle(1, 0), bar, options);
+    assert.equal(outcome.reason, "be");
+    near(outcome.result, 0.4 + 0.6 * 0.05 - 0.05);
+    near(ctx.settle(pos(), candle(4.5, 0.3), bar, options).result, 1.55);
+    assert.equal(ctx.settle(pos(), candle(5, 3), bar, options).reason, "sl");
+  });
+  test("Supertrend tracks without fixed target " + d, () => {
+    const p = { ...pos(), mode: "supertrend" };
+    assert.equal(ctx.settle(p, candle(5, 1), bar), null);
+    near(p.stop, bar.stLine);
+    assert.equal(ctx.settle(p, candle(1, 1), bar).reason, "trail");
+    const other = { ...pos(), mode: "supertrend" };
+    assert.equal(
+      ctx.settle(other, candle(1, 0.5), { ...bar, stDir: -d }).reason,
+      "flip",
+    );
+  });
+}
+test("15 original strategy identities and exit methods", () => {
+  const originals = vm.runInNewContext("originalStrategies", ctx);
+  assert.equal(Object.keys(originals).length, 15);
+  assert.equal(originals.gold_pit.mode, "split");
+  assert.equal(originals.ema9_21_cross.mode, "supertrend");
+  assert.equal(originals.turtle_donchian.mode, "fixed");
+});

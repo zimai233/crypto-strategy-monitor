@@ -98,13 +98,16 @@ function planFor(o, m, q) {
   const c = m.context,
     x = exposure(o, m.price),
     d = direction(o);
-  const reversed = q?.dir === -d || c.h4 === -d;
+  const follow = q?.mode === "supertrend";
+  const reversed = q?.dir === -d || c.h4 === -d || (follow && q.stDir === -d);
   const aligned = q?.dir === d && c.h4 === d && c.h1 === d;
   const r = x.budget ? x.total / x.budget : 0;
   const buffer = c.atr * (c.hot ? 2 : 1.5);
-  const trail = m.price - d * buffer;
+  const trail = follow ? q.stLine : m.price - d * buffer;
   const canTrail =
-    r >= 1 && (trail - o.sl) * d > 0 && d * (trail - o.entry) > 0;
+    (follow ? q.stDir === d : r >= 1 && d * (trail - o.entry) > 0) &&
+    (trail - o.sl) * d > 0 &&
+    (m.price - trail) * d > 0;
   const near = (m.price - o.sl) * d < 0.65 * c.atr;
   const roll =
     aligned &&
@@ -134,7 +137,18 @@ function planFor(o, m, q) {
                     : r >= 1
                       ? "profit"
                       : "watch";
-  return { state, near, roll, canTrail, trail, buffer, reversed, aligned, r };
+  return {
+    state,
+    near,
+    roll,
+    canTrail,
+    trail,
+    buffer,
+    reversed,
+    aligned,
+    r,
+    follow,
+  };
 }
 
 // Linear-contract illustration. Round quantities down so the risk limit isn't exceeded.

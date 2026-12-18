@@ -31,6 +31,15 @@ let orders = read("vp_pinned_orders", []),
     ETHUSDT: "supertrend_4h1h",
   });
 const urlParams = new URLSearchParams(location.search);
+expanded =
+  urlParams.get("view") === "classic" ||
+  (!urlParams.has("view") && read("pulse_expanded", false));
+if (urlParams.has("view")) {
+  save("pulse_expanded", expanded);
+  const url = new URL(location.href);
+  url.searchParams.delete("view");
+  history.replaceState(null, "", url);
+}
 let sym = coins.includes(urlParams.get("pair"))
     ? urlParams.get("pair")
     : orders[0]?.sym || coins[0],
@@ -85,6 +94,15 @@ const token = (s) =>
     ? '<span class="token">₿</span>'
     : '<span class="token eth"><svg width="70%" viewBox="0 0 20 26"><path fill="#fff" d="M10 0 2 13l8 5 8-5z M2 15l8 11 8-11-8 5z"/><path fill="#c7d5ff" d="M10 0v18l8-5z M10 20v6l8-11z"/></svg></span>';
 window.addEventListener("storage", (ev) => {
+  if (ev.key?.startsWith("pulse_modes_") || ev.key === "vp_trade_prefs") {
+    resetStats();
+    for (const [s, m] of Object.entries(market)) {
+      const modes = simulationOptions(s).modes;
+      for (const q of m.rows || [])
+        q.mode = modes[q.id] ?? q.original?.mode ?? "fixed";
+    }
+    render();
+  }
   if (
     ["vp_pinned_orders", "vp_trade_reviews", "pulse_selected"].includes(ev.key)
   ) {
@@ -127,8 +145,12 @@ function html(sel, str) {
 function render() {
   initPositions();
   const switcher = $("#classicSwitch");
-  switcher.textContent = t("经典版 ⇄", "Classic ⇄");
-  switcher.href = "./classic.html?pair=" + sym;
+  switcher.textContent = expanded
+    ? t("简约版 ⇄", "Simple ⇄")
+    : t("经典版 ⇄", "Classic ⇄");
+  switcher.setAttribute("aria-pressed", String(expanded));
+  document.documentElement.dataset.layout = expanded ? "classic" : "simple";
+  renderModules();
   positionBoard();
   const m = market[sym],
     ok = fresh(m);
@@ -157,10 +179,11 @@ function render() {
   );
   html(
     "footer",
-    `<span>Binance · ${t("现货参考价，非合约标记价 · 仅本地提醒，不执行交易", "Spot reference, not futures mark · Local alerts only, no execution")}</span><a href="./classic.html?pair=${sym}">${t("经典版", "Classic")} ↗</a>`,
+    `<span>Binance · ${t("现货参考价，非合约标记价 · 仅本地提醒，不执行交易", "Spot reference, not futures mark · Local alerts only, no execution")}</span><button class="text" data-do="layout">${switcher.textContent}</button>`,
   );
   const container = $("#content");
   if (container.dataset.page !== page) {
+    $("#modules").append($("#panels"));
     container.dataset.page = page;
     container.innerHTML =
       page === "home"
@@ -171,7 +194,7 @@ function render() {
     const rows = reviews.filter((o) => o.sym === sym);
     html(
       "#list",
-      `<h2>${short(sym)} · ${t("复盘记录", "Journal")} (${rows.length})</h2><p class="muted">${t("累计盈亏 / 累计投入保证金，未扣费", "Total P&L / cumulative margin before costs")}</p>` +
+      `<div class="row"><h2>${short(sym)} · ${t("复盘记录", "Journal")} (${rows.length})</h2>${button("manualReview", 0, t("补录交易", "Add trade"), "text")}</div><p class="muted">${t("累计盈亏 / 累计投入保证金，未扣费", "Total P&L / cumulative margin before costs")}</p>` +
         rows
           .map(
             (o) =>
@@ -198,6 +221,11 @@ function render() {
       "urgentPosition",
       !!active && !!mainHit(active),
     );
+    if (!section && expanded) {
+      if ($("#panels").parentElement !== $("#content"))
+        $("#content").insertBefore($("#panels"), $("#list"));
+    } else if ($("#panels").parentElement !== $("#modules"))
+      $("#modules").append($("#panels"));
     html("#extra", active ? entry : "");
     html("#focus", active ? holding(active, m) : entry);
     drawMarket(m);
@@ -240,7 +268,8 @@ function decision(m, active) {
   return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? side(q.dir) + t("信号", " signal") : q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal")}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
  <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.level)}</b></div><div style="text-align:right"><small>${t("方向", "Bias")} · ${q.tf}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
- ${hit ? detail(t("止损 / 目标", "Stop / target"), num(q.sl) + " / " + num(q.tp)) : detail(t("距观察价", "Distance"), num(gap(q, m) * 100) + "%")}
+ ${detail(t("退出方式", "Exit method"), exitLabel(q))}
+ ${hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 目标", "Stop / target"), num(q.sl) + " / " + num(q.tp)) : detail(t("距观察价", "Distance"), num(gap(q, m) * 100) + "%")}
  ${detail(t("下次收盘", "Next close"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
  <div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, t("开仓计划", "Entry plan"), "primary")}</div>`;
 }
@@ -682,9 +711,10 @@ function rule(q) {
     days = page === "lab" ? rankDays : 7,
     s = periodStats(m, days)?.[q.id];
   modal(
-    name(q),
-    `<div class="strip details">${detail(q.tf + " · " + side(q.dir), signalText(q, m))}<p>${q.rule[zh ? 0 : 1]}</p>${detail(t("参考位", "Reference"), num(q.level))}${detail(t("止盈倍数", "Target"), q.mult + "R")}</div>
- <small>${t("观察价仅作参考。收盘确认，止损设在最近 3 根极值外 0.2%。风险距离超过 3.5% 或单根振幅达到 3% 时过滤，价格偏离入场 0.5R 后停止提示。", "Reference only. Confirm on close, stop 0.2% beyond three-bar extreme. Filter risk above 3.5% or range ≥3%. Signal expires at 0.5R drift.")}</small>
+    q.original ? (zh ? q.original.zh : q.original.en) : name(q),
+    `<div class="strip details">${detail(q.tf + " · " + side(q.dir), signalText(q, m))}<p>${q.rule[zh ? 0 : 1]}</p>${detail(t("参考位", "Reference"), num(q.level))}</div>
+ ${regimeNote(m, q)}${modeEditor(q)}
+ <small>${riskRule(q)}${t("收盘确认，止损在最近 3 根极值外 0.2%。偏离入场 0.5R 后信号失效。", "Confirm on close. Stop 0.2% beyond three-bar extreme. Expires at 0.5R drift.")}</small>
  <h3>${days}${t(" 天模拟", "-day simulation")}</h3><div class="metrics">${metric(t("已结束", "Closed"), s?.n || 0)}${metric(t("胜率", "Win rate"), s?.n ? pct((100 * s.w) / s.n).replace("+", "") : "—")}${metric(t("净 R", "Net R"), s?.n ? num(s.net) : "—")}</div>
  <small>${t("双边合计成本 0.1%，不含滑点。历史模拟不代表未来表现。", "0.1% round trip, no slippage. Past simulations do not predict returns.")}</small>
  ${tradeBreakdown(s)}
@@ -697,6 +727,32 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const { do: k, id } = b.dataset,
     m = market[sym];
+  if (k === "layout") {
+    expanded = !expanded;
+    section = "";
+    save("pulse_expanded", expanded);
+    render();
+    return;
+  }
+  if (k === "module") return showModule(id);
+  if (k === "month") {
+    monthOffset = Math.max(-12, Math.min(0, monthOffset + Number(id)));
+    renderModules();
+    return;
+  }
+  if (k === "factor") {
+    const n = Number(id);
+    if (skipFactors.has(n)) skipFactors.delete(n);
+    else skipFactors.add(n);
+    renderModules();
+    return;
+  }
+  if (k === "pairPlan") {
+    sym = id;
+    render();
+    return openPlan(selected[sym]);
+  }
+  if (k === "exitMode") return setExit(id);
   if (k === "close") return $("dialog").close();
   if (k === "selectOrder") return chooseOrder(orders[+id]);
   if (k === "toolbox") return toolbox();
@@ -717,7 +773,16 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (k === "halfBE") return changeTrade(+id, "cut", true);
+  if (k === "dateRange") return rangeDialog();
+  if (k === "catalog") return directory();
+  if (k === "catalogRule") {
+    const q = m.rows.find((a) => a.id === id);
+    if (!periodStats(m, rankDays))
+      return toast(t("等待模拟完成", "Simulation pending"));
+    return rule(q);
+  }
   if (k === "period") {
+    chosenRange = null;
     rankDays = +id;
     return render();
   }
@@ -725,6 +790,7 @@ document.addEventListener("click", (e) => {
     if (page !== "lab") {
       page = "lab";
       rankDays = 7;
+      chosenRange = null;
       window.scrollTo(0, 0);
     }
     sortBy = id;
@@ -764,7 +830,8 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (k === "log") return activity(orders[+id]);
-  if (k === "review") return activity(reviews[+id]);
+  if (k === "review") return journalEntry(+id);
+  if (k === "manualReview") return manualReview();
   if (k === "manage") return manage(+id);
   if (["roll", "cut", "be", "trail", "buffer", "protect"].includes(k))
     return changeTrade(+id, k);
@@ -922,10 +989,13 @@ function monitor(s) {
 }
 const api = "https://data-api.binance.vision/api/v3/";
 async function get(path) {
-  const response = await fetch(api + path, {
-    signal: AbortSignal.timeout(8500),
-    cache: "no-store",
-  });
+  const response = await fetch(
+    path.startsWith("https://") ? path : api + path,
+    {
+      signal: AbortSignal.timeout(8500),
+      cache: "no-store",
+    },
+  );
   if (!response.ok) throw Error(response.status);
   return response.json();
 }
@@ -1013,7 +1083,7 @@ async function sync(s) {
       );
     } catch {}
     m.rows = ["1h", "15m"].flatMap((k) =>
-      scan(data, k, data[k].bars.length - 2),
+      scan(data, k, data[k].bars.length - 2, simulationOptions(s)),
     );
     m.ready = true;
     m.stats = null;
