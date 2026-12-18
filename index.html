@@ -246,6 +246,26 @@
       font-variant-numeric: tabular-nums;
       margin-top: 2px;
     }
+    .coin-meta { font-size: 11.5px; color: var(--fog); margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .alert-hist-wrap { position: relative; display: inline-block; }
+    .alert-hist-panel {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      width: 310px;
+      max-width: calc(100vw - 24px);
+      max-height: 320px;
+      overflow-y: auto;
+      background: var(--carbon);
+      border: 1px solid var(--slate);
+      border-radius: 10px;
+      padding: 10px 12px;
+      z-index: 980;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+      display: none;
+    }
+    .alert-hist-item { padding: 7px 0; border-bottom: 1px solid var(--graphite); font-size: 12px; }
+    .alert-hist-item:last-child { border-bottom: none; }
     .status-pill {
       font-size: 12.5px;
       font-weight: 600;
@@ -636,6 +656,10 @@
       <div class="nav-actions">
         <span class="pill-btn"><span class="dot" id="wsDot"></span><span id="wsText">连接中</span></span>
         <button class="pill-btn" id="soundToggle"></button>
+        <div class="alert-hist-wrap">
+          <button class="pill-btn" id="alertHistBtn"><span data-i18n="histBtn">记录</span> <span id="alertHistCnt" style="color:var(--copper);font-weight:600;">0</span></button>
+          <div class="alert-hist-panel" id="alertHistPanel"></div>
+        </div>
         <button class="pill-btn" id="langToggle">EN / 中文</button>
       </div>
     </header>
@@ -688,6 +712,7 @@
           <div>
             <div class="coin-label">BTC · <span data-i18n="btcName">大饼</span></div>
             <div class="coin-price" id="price-BTCUSDT">--</div>
+            <div class="coin-meta" id="meta-BTCUSDT">--</div>
           </div>
           <span class="status-pill st-wait" id="badge-BTCUSDT">检测中</span>
         </div>
@@ -697,6 +722,11 @@
         <div class="chart-wrap">
           <div class="chart-top">
             <span id="stratLabel-BTCUSDT">当前策略走势</span>
+            <div class="seg-bar" style="padding:2px;">
+              <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="BTCUSDT:15m">15m</button>
+              <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="BTCUSDT:1h">1H</button>
+              <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="BTCUSDT:4h">4H</button>
+            </div>
             <span id="hoverLabel-BTCUSDT" style="color:var(--bone)">移动鼠标/手指查看点位</span>
           </div>
           <div class="tv-chart" id="chart-BTCUSDT"></div>
@@ -716,6 +746,7 @@
           <div>
             <div class="coin-label">ETH · <span data-i18n="ethName">二饼</span></div>
             <div class="coin-price" id="price-ETHUSDT">--</div>
+            <div class="coin-meta" id="meta-ETHUSDT">--</div>
           </div>
           <span class="status-pill st-wait" id="badge-ETHUSDT">检测中</span>
         </div>
@@ -725,6 +756,11 @@
         <div class="chart-wrap">
           <div class="chart-top">
             <span id="stratLabel-ETHUSDT">当前策略走势</span>
+            <div class="seg-bar" style="padding:2px;">
+              <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="ETHUSDT:15m">15m</button>
+              <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="ETHUSDT:1h">1H</button>
+              <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="ETHUSDT:4h">4H</button>
+            </div>
             <span id="hoverLabel-ETHUSDT" style="color:var(--bone)">移动鼠标/手指查看点位</span>
           </div>
           <div class="tv-chart" id="chart-ETHUSDT"></div>
@@ -874,7 +910,9 @@
     const WS_URL = "wss://data-stream.binance.vision/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker/btcusdt@kline_15m/ethusdt@kline_15m";
 
     let lang = "zh", soundOn = false, calcDir = "LONG", lbCoin = "BTCUSDT", lbDays = 30, selectedStratId = "mid_rsi";
-    let weatherExpanded = false, weatherMonthOffset = 0;
+    let weatherExpanded = false, weatherMonthOffset = 0, lastPinRender = 0;
+    const chartTfOverride = { BTCUSDT: null, ETHUSDT: null };
+    const alertHistory = [];
     const disabledDims = new Set();
     let liveNewsBias = -0.25; // updated dynamically by loadNews()
     let liveUSBias = -0.35, liveUSTag = "预计偏利空", liveUSCls = "tag-bear", liveUSNote = "未开盘·预测偏空";
@@ -888,7 +926,7 @@
       zh: {
         brandTitle: "合约小雷达",
         subtitle: "极简跟单 · 只看“现在能不能做”",
-        soundOff: "提醒: 关", soundOn: "提醒: 开",
+        soundOff: "提醒: 关", soundOn: "提醒: 开", histBtn: "记录",
         weatherTitle: "七日晴雨表 + 2日预报", weatherSub: "过去7天 + 未来2天天气",
         pulseLabel: "多维度行情走向：", dimHint: "点击维度可开关重算", nextClose: "收线倒计时：",
         btcName: "大饼", ethName: "二饼",
@@ -906,7 +944,7 @@
       en: {
         brandTitle: "Contract Radar",
         subtitle: "Minimalist Radar · Know Instantly When to Act",
-        soundOff: "Alerts: OFF", soundOn: "Alerts: ON",
+        soundOff: "Alerts: OFF", soundOn: "Alerts: ON", histBtn: "Log",
         weatherTitle: "7-Day Weather + 2D Forecast", weatherSub: "Past 7d + Next 2d BTC",
         pulseLabel: "Multi-Dim Outlook: ", dimHint: "Click to toggle factors", nextClose: "Close In: ",
         btcName: "Bitcoin", ethName: "Ethereum",
@@ -1028,7 +1066,8 @@
         fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then(r => r.json()).catch(() => null)
       ]);
       state[sym] = {
-        price: +t24.lastPrice, k15: parseK(k15), k1: parseK(k1), k4: parseK(k4), k1d: parseK(k1d), depth,
+        price: +t24.lastPrice, chg24: +t24.priceChangePercent || 0,
+        k15: parseK(k15), k1: parseK(k1), k4: parseK(k4), k1d: parseK(k1d), depth,
         funding: prem && prem.lastFundingRate ? +prem.lastFundingRate : 0
       };
     }
@@ -1082,6 +1121,10 @@
       if (days <= 30) return;
       const today = new Date().toISOString().slice(0, 10);
       try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith("vp_lb_") && !k.startsWith(`vp_lb_${today}_`)) localStorage.removeItem(k);
+        }
         localStorage.setItem(`vp_lb_${today}_${sym}_${days}`, JSON.stringify(rows.map(x => ({ id: x.st.id, r: x.r }))));
       } catch (e) {}
     }
@@ -1384,12 +1427,18 @@
         }
       }).observe(container);
 
-      charts[sym] = { chart, realSeries, predSeries, supLine: null, resLine: null, entryLine: null, fitted: false };
+      charts[sym] = { chart, realSeries, predSeries, supLine: null, resLine: null, entryLine: null, posLines: [], fitted: false };
       return charts[sym];
     }
 
     function drawChart(sym, tf, ev) {
-      const s = state[sym], bars = tf === "15m" ? s.k15 : s.k1;
+      const s = state[sym];
+      const activeTf = chartTfOverride[sym] || tf;
+      document.querySelectorAll(`[data-ctf^="${sym}:"]`).forEach(btn => {
+        const [, t] = btn.getAttribute("data-ctf").split(":");
+        btn.className = t === activeTf ? "seg-pill active-copper" : "seg-pill";
+      });
+      const bars = activeTf === "15m" ? s.k15 : activeTf === "4h" ? s.k4 : s.k1;
       if (!bars || bars.length < 50) return;
       const obj = ensureChart(sym);
       if (!obj) return;
@@ -1431,6 +1480,26 @@
           price: orderPrice, color: "#ffffff", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed,
           axisLabelVisible: true, title: entryTitle
         });
+      }
+
+      if (obj.posLines && obj.posLines.length) {
+        obj.posLines.forEach(l => obj.realSeries.removePriceLine(l));
+        obj.posLines = [];
+      }
+      const myOrder = pinnedOrders.find(o => o.sym === sym);
+      if (myOrder) {
+        obj.posLines.push(obj.realSeries.createPriceLine({
+          price: myOrder.entry, color: "#e6c88a", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Solid,
+          axisLabelVisible: true, title: lang === "zh" ? "持仓" : "Entry"
+        }));
+        obj.posLines.push(obj.realSeries.createPriceLine({
+          price: myOrder.sl, color: "#d96b78", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: true, title: lang === "zh" ? "我的损" : "My SL"
+        }));
+        obj.posLines.push(obj.realSeries.createPriceLine({
+          price: myOrder.tp1, color: "#6ec295", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: true, title: "TP1"
+        }));
       }
 
       if (!obj.fitted) {
@@ -1697,28 +1766,37 @@
         const ev = evalLive(sym, strat);
         evals[sym] = ev;
         document.getElementById(`price-${sym}`).textContent = fmt(ev.liveP, sym);
-        document.getElementById(`stratLabel-${sym}`).textContent = `${ev.tf} · ${lang === "zh" ? strat.nameZh : strat.nameEn}`;
+        const metaEl = document.getElementById(`meta-${sym}`);
+        if (metaEl) {
+          const chg = state[sym].chg24 || 0, fr = (state[sym].funding || 0) * 100;
+          const chgCol = chg >= 0 ? "var(--sage)" : "var(--rose)";
+          metaEl.innerHTML = `24H <span style="color:${chgCol}">${chg>=0?"+":""}${chg.toFixed(2)}%</span> · ${lang==="zh"?"资金费率":"Funding"} <span style="color:${fr>=0?"var(--amber)":"var(--sage)"}">${fr>=0?"+":""}${fr.toFixed(3)}%</span>`;
+        }
+        document.getElementById(`stratLabel-${sym}`).textContent = `${chartTfOverride[sym] || ev.tf} · ${lang === "zh" ? strat.nameZh : strat.nameEn}`;
 
         const badge = document.getElementById(`badge-${sym}`);
         const act = document.getElementById(`action-${sym}`);
         const checksHtml = `<div class="prereq-list">${ev.checks.map(c =>
           `<div class="prereq-item ${c.ok ? "ok" : c.bad ? "no" : ""}"><span>${c.ok ? "✓" : c.bad ? "✕" : "○"}</span><span>${c.text}</span></div>`
         ).join("")}${ev.timingWarn ? `<div class="prereq-warn">${ev.timingWarn}</div>` : ""}</div>`;
+        const quickPinHtml = (ev.sig === "LONG" || ev.sig === "SHORT")
+          ? `<button type="button" class="pill-btn quick-track-btn" data-qsym="${sym}" style="padding:3px 10px;font-size:11px;border-color:var(--copper);color:var(--copper);margin-top:6px;">+ ${lang==="zh"?"一键加入追踪":"Track Signal"}</button>`
+          : "";
 
         if (ev.sig === "LONG") {
           badge.className = "status-pill st-long"; badge.innerHTML = `${ic("trending-up", "var(--sage)")} ${lang === "zh" ? "条件齐 · 可做多" : "LONG READY"}`;
           act.style.borderLeftColor = "var(--sage)";
           act.innerHTML = (lang === "zh"
             ? `<strong>现在可开多 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
-            : `<strong>LONG @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`) + checksHtml;
-          triggerAlert(`sig_${sym}_${strat.id}_LONG`, `${sym.replace("USDT","")} 触发做多信号`, `策略【${strat.nameZh}】@ ${fmt(ev.entry, sym)} · 止损 ${fmt(ev.sl, sym)}`, "good", 600000);
+            : `<strong>LONG @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`) + quickPinHtml + checksHtml;
+          triggerAlert(`sig_${sym}_${strat.id}_LONG`, `${sym.replace("USDT","")} ${lang==="zh"?"触发做多信号":"LONG Signal"}`, `${strat.nameZh} @ ${fmt(ev.entry, sym)} · SL ${fmt(ev.sl, sym)}`, "good", 600000);
         } else if (ev.sig === "SHORT") {
           badge.className = "status-pill st-short"; badge.innerHTML = `${ic("trending-down", "var(--rose)")} ${lang === "zh" ? "条件齐 · 可做空" : "SHORT READY"}`;
           act.style.borderLeftColor = "var(--rose)";
           act.innerHTML = (lang === "zh"
             ? `<strong>现在可开空 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
-            : `<strong>SHORT @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`) + checksHtml;
-          triggerAlert(`sig_${sym}_${strat.id}_SHORT`, `${sym.replace("USDT","")} 触发做空信号`, `策略【${strat.nameZh}】@ ${fmt(ev.entry, sym)} · 止损 ${fmt(ev.sl, sym)}`, "danger", 600000);
+            : `<strong>SHORT @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`) + quickPinHtml + checksHtml;
+          triggerAlert(`sig_${sym}_${strat.id}_SHORT`, `${sym.replace("USDT","")} ${lang==="zh"?"触发做空信号":"SHORT Signal"}`, `${strat.nameZh} @ ${fmt(ev.entry, sym)} · SL ${fmt(ev.sl, sym)}`, "danger", 600000);
         } else if (ev.trend === "NONE") {
           badge.className = "status-pill st-off"; badge.innerHTML = `${ic("pause", "var(--fog)")} ${lang === "zh" ? "先别做" : "Wait"}`;
           act.style.borderLeftColor = "var(--steel)";
@@ -1734,8 +1812,23 @@
             ? `<strong>潜在${dirTxt}机会 · 先看 ${fmt(ev.target, sym)} 附近表现</strong>`
             : `<strong>Potential ${dirTxt} · Watch ${fmt(ev.target, sym)}</strong>`) + checksHtml;
         }
-        drawChart(sym, strat.tf, ev);
+      drawChart(sym, strat.tf, ev);
       }
+      document.querySelectorAll(".quick-track-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const qsym = btn.getAttribute("data-qsym"), qev = evals[qsym];
+          if (!qev || qev.sig === "WAIT") return;
+          const r = Math.abs(qev.entry - qev.sl) || (qev.entry * 0.008);
+          const tp1 = qev.sig === "LONG" ? qev.entry + r : qev.entry - r;
+          const tp15 = qev.sig === "LONG" ? qev.entry + 1.5 * r : qev.entry - 1.5 * r;
+          const tp2 = qev.sig === "LONG" ? qev.entry + 2 * r : qev.entry - 2 * r;
+          pinnedOrders.unshift({ sym: qsym, dir: qev.sig, entry: qev.entry, tier: "light", origSl: qev.sl, sl: qev.sl, tp1, tp15, tp2 });
+          savePinned();
+          renderPinnedOrders();
+          drawChart(qsym, strat.tf, qev);
+          showToast(lang==="zh"?"已一键加入追踪":"Signal Tracked", `${qsym.replace("USDT","")} ${qev.sig} @ ${fmt(qev.entry, qsym)}`, "good");
+        });
+      });
 
       // Multi-Dimension Market Outlook
       if (evals.BTCUSDT && evals.ETHUSDT) {
@@ -1979,11 +2072,33 @@
       setTimeout(() => { if (el.parentNode) el.remove(); }, 9000);
     }
 
+    function renderAlertHistory() {
+      const cntEl = document.getElementById("alertHistCnt");
+      const panel = document.getElementById("alertHistPanel");
+      if (cntEl) cntEl.textContent = String(alertHistory.length);
+      if (!panel) return;
+      if (!alertHistory.length) {
+        panel.innerHTML = `<div style="font-size:12px;color:var(--fog);text-align:center;padding:10px 0;">${lang==="zh"?"暂无提醒记录":"No alerts yet"}</div>`;
+        return;
+      }
+      panel.innerHTML = alertHistory.map(h => {
+        const col = h.level === "danger" ? "var(--rose)" : h.level === "good" ? "var(--sage)" : "var(--copper)";
+        return `<div class="alert-hist-item">
+          <div style="display:flex;justify-content:space-between;color:var(--fog);font-size:10.5px;"><span>${h.time}</span><span style="color:${col}">${h.level==="danger"?"⚠":h.level==="good"?"✓":"•"}</span></div>
+          <div style="color:var(--white);font-weight:600;margin:2px 0;">${h.title}</div>
+          <div style="color:var(--mist);">${h.body}</div>
+        </div>`;
+      }).join("");
+    }
+
     function triggerAlert(key, title, body, level = "info", cooldownMs = 300000) {
       const now = Date.now();
       const prev = firedAlerts.get(key) || 0;
       if (now - prev < cooldownMs) return;
       firedAlerts.set(key, now);
+      alertHistory.unshift({ time: new Date().toLocaleTimeString(), title, body, level });
+      if (alertHistory.length > 10) alertHistory.pop();
+      renderAlertHistory();
       showToast(title, body, level);
       playAlertTone(level);
       if (soundOn && "Notification" in window && Notification.permission === "granted") {
@@ -2343,8 +2458,10 @@
         if (msg.stream.includes("miniTicker")) {
           state[sym].price = +data.c;
           document.getElementById(`price-${sym}`).textContent = fmt(+data.c, sym);
-          renderStaticIcons();
-    renderPinnedOrders();
+          if (Date.now() - lastPinRender > 900) {
+            lastPinRender = Date.now();
+            renderPinnedOrders();
+          }
         } else if (msg.stream.includes("kline_15m") && data.k) {
           const k = data.k, bar = { t:+k.t, o:+k.o, h:+k.h, l:+k.l, c:+k.c };
           const arr = state[sym].k15;
@@ -2504,6 +2621,23 @@
         renderPinnedOrders();
       });
     })();
+
+    document.querySelectorAll("[data-ctf]").forEach(btn => btn.addEventListener("click", () => {
+      const [sym, tf] = btn.getAttribute("data-ctf").split(":");
+      chartTfOverride[sym] = tf;
+      if (charts[sym]) charts[sym].fitted = false;
+      renderDesk();
+    }));
+    document.getElementById("alertHistBtn").addEventListener("click", e => {
+      e.stopPropagation();
+      const p = document.getElementById("alertHistPanel");
+      p.style.display = p.style.display === "block" ? "none" : "block";
+      renderAlertHistory();
+    });
+    document.addEventListener("click", () => {
+      const p = document.getElementById("alertHistPanel");
+      if (p) p.style.display = "none";
+    });
 
     renderStaticIcons();
     renderPinnedOrders();
