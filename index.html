@@ -480,7 +480,10 @@
 
       <!-- Authoritative News -->
       <div class="panel-card">
-        <h3 class="panel-title" style="display:flex;align-items:center;gap:8px;"><span id="iconNewsTitle"></span><span data-i18n="tabNews">权威大新闻</span></h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
+          <h3 class="panel-title" style="display:flex;align-items:center;gap:8px;margin-bottom:0;"><span id="iconNewsTitle"></span><span data-i18n="tabNews">权威大新闻</span></h3>
+          <span id="newsUpdated" style="font-size:11px;color:var(--fog);">3分钟自动更新</span>
+        </div>
         <div id="newsList">加载中...</div>
       </div>
     </section>
@@ -1200,28 +1203,98 @@
       });
     }
 
+    function classifySentiment(title) {
+      const t = (title || "").toLowerCase();
+      const bullKw = ["launch", "approv", "adopt", "inflow", "surge", "rally", "bull", "partner", "joins", "tokenized", "guard", "invest", "etf", "cut", "decrease"];
+      const bearKw = ["fine", "settle", "violation", "hack", "outflow", "ban", "lawsuit", "sec ", "crash", "plunge", "drop", "warn", "fraud", "bankrupt", "hike", "increase"];
+      let b = 0, s = 0;
+      bullKw.forEach(w => { if (t.includes(w)) b++; });
+      bearKw.forEach(w => { if (t.includes(w)) s++; });
+      if (b > s) return { cls: "tag-bull", zh: "偏利好", en: "Bullish" };
+      if (s > b) return { cls: "tag-bear", zh: "偏利空", en: "Bearish" };
+      return { cls: "tag-neu", zh: "中性观察", en: "Neutral" };
+    }
+
     async function loadNews() {
       const macro = [
         { src: "日本央行 (BOJ) · 12-18", cls: "tag-neu", tag: "中性偏微利空", title: "如期加息 25bp 至 1.50%，行长表态偏温和，无黑天鹅。" },
         { src: "美联储 (FOMC) · 12-09", cls: "tag-bear", tag: "中期利空", title: "12月加息 25bp 至 4.00%–4.25%，压制高风险资产估值。" },
         { src: "美国现货 ETF · 12月", cls: "tag-bear", tag: "短期抛压", title: "12月现货 BTC ETF 累计净流出超 10 亿美元，留意美股开盘波动。" }
       ];
+
+      let futureHtml = "";
+      try {
+        const events = await fetch("https://gamma-api.polymarket.com/events?active=true&closed=false&limit=10&order=volume24hr&ascending=false").then(r => r.json());
+        const fed = events.find(e => /fed decision/i.test(e.title));
+        if (fed && fed.markets && fed.markets.length) {
+          let bestOpt = "", bestProb = 0;
+          fed.markets.forEach(m => {
+            try {
+              const p = parseFloat(JSON.parse(m.outcomePrices)[0]);
+              if (p > bestProb) { bestProb = p; bestOpt = m.groupItemTitle || m.question; }
+            } catch (e) {}
+          });
+          let tag = "预计中性", cls = "tag-neu", optZh = bestOpt;
+          if (/increase/i.test(bestOpt)) { tag = "预计利空"; cls = "tag-bear"; optZh = bestOpt.replace("bps increase", "bp 加息"); }
+          else if (/decrease/i.test(bestOpt)) { tag = "预计利好"; cls = "tag-bull"; optZh = bestOpt.replace("bps decrease", "bp 降息"); }
+          else if (/no change/i.test(bestOpt)) { tag = "预计中性"; cls = "tag-neu"; optZh = "维持利率不变"; }
+
+          futureHtml += `
+            <div class="news-item">
+              <div class="news-top"><span>未来事件 · Polymarket 实时押注</span><span class="${cls}">${tag}</span></div>
+              <div class="news-title">${fed.title} — 市场 ${(bestProb * 100).toFixed(1)}% 押注「${optZh}」</div>
+            </div>
+          `;
+        }
+        const btcEv = events.find(e => /what price will bitcoin/i.test(e.title));
+        if (btcEv && btcEv.markets && btcEv.markets.length) {
+          const curP = state.BTCUSDT.price || 45000;
+          // Find market nearest to current price or top probability
+          let topM = null, topDiff = Infinity;
+          btcEv.markets.forEach(m => {
+            const match = (m.groupItemTitle || "").match(/([\d,]+)/);
+            if (match) {
+              const val = parseFloat(match[1].replace(/,/g, ""));
+              if (Math.abs(val - curP) < topDiff && val > 10000) { topDiff = Math.abs(val - curP); topM = m; }
+            }
+          });
+          if (topM) {
+            const p = parseFloat(JSON.parse(topM.outcomePrices)[0]) * 100;
+            const cls = p >= 55 ? "tag-bull" : p <= 40 ? "tag-bear" : "tag-neu";
+            const tag = p >= 55 ? "预计偏利好" : p <= 40 ? "预计偏利空" : "多空分歧";
+            futureHtml += `
+              <div class="news-item">
+                <div class="news-top"><span>未来目标 · Polymarket 赔率</span><span class="${cls}">${tag}</span></div>
+                <div class="news-title">${btcEv.title}（${topM.groupItemTitle} 概率 ${p.toFixed(1)}%）</div>
+              </div>
+            `;
+          }
+        }
+      } catch (e) {}
+
       let liveHtml = "";
       try {
         const d = await fetch("https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent("https://www.coindesk.com/arc/outboundfeeds/rss/")).then(r => r.json());
-        liveHtml = (d.items || []).slice(0, 3).map(it => `
-          <div class="news-item">
-            <div class="news-top"><span>CoinDesk · ${(it.pubDate||"").slice(0,16)}</span><span class="tag-neu">实时快讯</span></div>
-            <a class="news-title" href="${it.link}" target="_blank" rel="noopener noreferrer">${it.title}</a>
-          </div>
-        `).join("");
+        liveHtml = (d.items || []).slice(0, 3).map(it => {
+          const sent = classifySentiment(it.title);
+          return `
+            <div class="news-item">
+              <div class="news-top"><span>CoinDesk · ${(it.pubDate||"").slice(0,16)}</span><span class="${sent.cls}">${lang==="zh"?sent.zh:sent.en}</span></div>
+              <a class="news-title" href="${it.link}" target="_blank" rel="noopener noreferrer">${it.title}</a>
+            </div>
+          `;
+        }).join("");
       } catch (e) {}
-      document.getElementById("newsList").innerHTML = macro.map(m => `
+
+      document.getElementById("newsList").innerHTML = futureHtml + macro.map(m => `
         <div class="news-item">
           <div class="news-top"><span>${m.src}</span><span class="${m.cls}">${m.tag}</span></div>
           <div class="news-title">${m.title}</div>
         </div>
       `).join("") + liveHtml;
+
+      const upd = document.getElementById("newsUpdated");
+      if (upd) upd.textContent = (lang === "zh" ? "自动更新: " : "Auto: ") + new Date().toLocaleTimeString();
     }
 
     function updateTimers() {
@@ -1325,6 +1398,7 @@
     loadAll();
     connectWS();
     setInterval(loadAll, 20000);
+    setInterval(loadNews, 180000);
     setInterval(updateTimers, 1000);
     updateTimers();
   </script>
