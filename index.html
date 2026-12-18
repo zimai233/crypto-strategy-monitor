@@ -993,6 +993,7 @@
       clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
       pause: '<circle cx="12" cy="12" r="10"/><line x1="10" x2="10" y1="15" y2="9"/><line x1="14" x2="14" y1="15" y2="9"/>',
       "alert-triangle": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+      "alert-circle": '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
       "check-circle": '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
       activity: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
       zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
@@ -2074,17 +2075,37 @@
       const bars = state[sym].k1;
       if (!entry || !bars.length) return null;
       const liveP = state[sym].price || bars[bars.length - 1].c;
-      const atr = calcATR(bars, 14);
-      const structSL = calcDir === "LONG" ? Math.min(...bars.slice(-4,-1).map(b=>b.l))*0.998 : Math.max(...bars.slice(-4,-1).map(b=>b.h))*1.002;
-      const atrSL = calcDir === "LONG" ? entry - 1.2 * atr : entry + 1.2 * atr;
-      const sl = calcDir === "LONG" ? Math.min(structSL, atrSL) : Math.max(structSL, atrSL);
+      const atr = calcATR(bars, 14) || entry * 0.008;
+      const sr = getSR(bars, entry);
+      const structSL = calcDir === "LONG" ? Math.min(...bars.slice(-4,-1).map(b=>b.l))*0.9985 : Math.max(...bars.slice(-4,-1).map(b=>b.h))*1.0015;
+      const slAgg = calcDir === "LONG" ? Math.max(structSL, entry - 1.0 * atr) : Math.min(structSL, entry + 1.0 * atr);
+      const wideAtrSL = calcDir === "LONG" ? entry - 1.8 * atr : entry + 1.8 * atr;
+      const srSL = calcDir === "LONG" ? Math.max(entry * 0.965, sr.sup * 0.998) : Math.min(entry * 1.035, sr.res * 1.002);
+      const slCons = calcDir === "LONG" ? Math.min(wideAtrSL, srSL) : Math.max(wideAtrSL, srSL);
+      const sl = (slAgg + slCons) / 2;
       const r = Math.abs(entry - sl) || 1;
       const slPct = r / entry;
+
       const tp1 = calcDir === "LONG" ? entry + r : entry - r;
-      const tp15 = calcDir === "LONG" ? entry + 1.5*r : entry - 1.5*r;
-      const tp2 = calcDir === "LONG" ? entry + 2*r : entry - 2*r;
-      return { sym, dir: calcDir, entry, tier, lev, liveP, sl, r, slPct, tp1, tp15, tp2 };
+      const tp15 = calcDir === "LONG" ? entry + 1.5 * r : entry - 1.5 * r;
+      const tp2 = calcDir === "LONG" ? entry + 2 * r : entry - 2 * r;
+      const srTP = calcDir === "LONG" ? sr.res * 0.998 : sr.sup * 1.002;
+      const tpCons = calcDir === "LONG"
+        ? (srTP > entry + 0.7 * r ? Math.min(srTP, entry + 1.35 * r) : entry + 1.15 * r)
+        : (srTP < entry - 0.7 * r ? Math.max(srTP, entry - 1.35 * r) : entry - 1.15 * r);
+      const tpAgg = calcDir === "LONG" ? entry + 2.4 * r : entry - 2.4 * r;
+
+      const whySl = lang === "zh"
+        ? `激进止损（${fmt(slAgg, sym)}）贴近最近 4 根 1H 极值/1×ATR，亏得少但易被插针扫；保守止损（${fmt(slCons, sym)}）放在结构${calcDir==="LONG"?"支撑":"压力"}（${fmt(calcDir==="LONG"?sr.sup:sr.res, sym)}）外侧并留足 1.8×ATR 缓冲，抗插针更稳。`
+        : `Aggressive SL sits at recent 4-bar swing/1×ATR; Conservative SL sits outside S/R with 1.8×ATR wick buffer.`;
+      const whyTp = lang === "zh"
+        ? `保守止盈（${fmt(tpCons, sym)}）卡在前方${calcDir==="LONG"?"压力":"支撑"}（${fmt(calcDir==="LONG"?sr.res:sr.sup, sym)}）前提前落袋，防止差一点打不到；激进止盈（${fmt(tpAgg, sym)}）按 2.4R 顺势波段延展位测算。`
+        : `Conservative TP takes profit ahead of S/R; Aggressive TP targets 2.4R trend extension.`;
+
+      return { sym, dir: calcDir, entry, tier, lev, liveP, sl, slAgg, slCons, r, slPct, tp1, tp15, tp2, tpCons, tpAgg, whySl, whyTp };
     }
+
+    let calcWhyOpen = false;
 
     function runCalc() {
       const curSym = document.getElementById("calcCoin").value;
@@ -2094,13 +2115,17 @@
 
       const plan = getCalcPlan();
       if (!plan) return;
-      const { sym, dir, entry, tier, lev, liveP, sl, r, slPct, tp1, tp15, tp2 } = plan;
+      const { sym, dir, entry, tier, lev, liveP, sl, slAgg, slCons, r, slPct, tp1, tp15, tp2, tpCons, tpAgg, whySl, whyTp } = plan;
 
       const pnlPoints = dir === "LONG" ? (liveP - entry) : (entry - liveP);
       const pnlR = pnlPoints / r;
       const roiPct = (pnlPoints / entry) * 100 * lev;
       const slRoi = -(slPct * 100 * lev);
+      const slAggRoi = -(Math.abs(entry - slAgg) / entry) * 100 * lev;
+      const slConsRoi = -(Math.abs(entry - slCons) / entry) * 100 * lev;
       const tp1Roi = slPct * 100 * lev;
+      const tpConsRoi = (Math.abs(tpCons - entry) / entry) * 100 * lev;
+      const tpAggRoi = (Math.abs(tpAgg - entry) / entry) * 100 * lev;
       const tp2Roi = tp1Roi * 2;
       const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[0];
       const ev = evalLive(sym, strat);
@@ -2136,10 +2161,27 @@
         <div class="action-box" style="margin-bottom:10px;border-color:${adviceColor};color:${adviceColor};font-size:13.5px;display:flex;align-items:center;gap:8px;">
           ${ic(adviceIcon, adviceColor)}<span>${adviceBadge}</span>
         </div>
-        <div class="ledger-row"><span>${lang==="zh"?`实时回报率 (${lev}x)`:`Live ROI (${lev}x)`}</span><strong style="color:${roiPct>=0?"var(--sage)":"var(--rose)"}">${roiPct>=0?"+":""}${roiPct.toFixed(1)}% (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</strong></div>
-        <div class="ledger-row"><span>${lang==="zh"?"建议止损 (亏损回报率)":"Suggested SL (ROI)"}</span><strong style="color:var(--rose)">${fmt(sl, sym)} (${slRoi.toFixed(0)}%)</strong></div>
-        <div class="ledger-row"><span>${lang==="zh"?"TP1 平半保本 / TP2 全平":"TP1 (50%) / TP2 (All)"}</span><strong style="color:var(--sage)">${fmt(tp1, sym)} (+${tp1Roi.toFixed(0)}%) / ${fmt(tp2, sym)} (+${tp2Roi.toFixed(0)}%)</strong></div>
+        <div class="ledger-row">
+          <span>${lang==="zh"?`实时回报率 (${lev}x)`:`Live ROI (${lev}x)`}</span>
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <strong style="color:${roiPct>=0?"var(--sage)":"var(--rose)"}">${roiPct>=0?"+":""}${roiPct.toFixed(1)}% (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</strong>
+            <button type="button" id="calcWhyBtn" title="查看依据" style="background:none;border:none;cursor:pointer;padding:0;display:inline-flex;align-items:center;">${ic("alert-circle", "var(--copper)")}</button>
+          </span>
+        </div>
+        <div class="ledger-row"><span>${lang==="zh"?"止损 (激进 / 保守)":"SL (Agg / Cons)"}</span><strong style="color:var(--rose)">${fmt(slAgg, sym)} (${slAggRoi.toFixed(0)}%) / ${fmt(slCons, sym)} (${slConsRoi.toFixed(0)}%)</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"止盈 (保守 / 激进)":"TP (Cons / Agg)"}</span><strong style="color:var(--sage)">${fmt(tpCons, sym)} (+${tpConsRoi.toFixed(0)}%) / ${fmt(tpAgg, sym)} (+${tpAggRoi.toFixed(0)}%)</strong></div>
+        <div id="calcWhyBox" style="display:${calcWhyOpen ? "block" : "none"};margin-top:8px;padding:10px 12px;background:var(--obsidian);border:1px solid var(--graphite);border-left:2px solid var(--copper);border-radius:8px;font-size:12px;line-height:1.5;color:var(--mist);">
+          <div style="color:var(--copper);font-weight:600;margin-bottom:4px;">${lang==="zh"?"止盈止损测算依据：":"TP / SL Basis:"}</div>
+          <div style="margin-bottom:4px;">• ${whySl}</div>
+          <div>• ${whyTp}</div>
+        </div>
       `;
+      const wb = document.getElementById("calcWhyBtn");
+      if (wb) wb.addEventListener("click", () => {
+        calcWhyOpen = !calcWhyOpen;
+        const box = document.getElementById("calcWhyBox");
+        if (box) box.style.display = calcWhyOpen ? "block" : "none";
+      });
     }
 
     let audioCtx = null;
