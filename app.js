@@ -26,10 +26,15 @@ function save(k, v) {
 let orders = read("vp_pinned_orders", []),
   reviews = read("vp_trade_reviews", []),
   alerts = read("pulse_alerts", []),
-  selected = read("pulse_selected", {
+  savedSelected = read("pulse_selected", null),
+  userPicked = {
+    BTCUSDT: !!savedSelected?.BTCUSDT,
+    ETHUSDT: !!savedSelected?.ETHUSDT,
+  },
+  selected = savedSelected || {
     BTCUSDT: "mid_rsi",
     ETHUSDT: "supertrend_4h1h",
-  });
+  };
 const urlParams = new URLSearchParams(location.search);
 expanded =
   urlParams.get("view") === "classic" ||
@@ -529,6 +534,7 @@ function edit(i = -1, q) {
     if (q?.id && selected[sym] !== q.id) {
       const old = selected[sym];
       selected[sym] = q.id;
+      userPicked[sym] = true;
       save("pulse_selected", selected);
       for (const held of orders.filter((a) => a.sym === sym))
         record(held, "strategy", null, old);
@@ -858,6 +864,7 @@ document.addEventListener("click", (e) => {
         ),
       );
     }
+    userPicked[sym] = true;
     save("pulse_selected", selected);
     $("dialog").close();
     page = "home";
@@ -1088,6 +1095,10 @@ async function sync(s) {
     m.ready = true;
     m.stats = null;
     m.daily = null;
+    if (!userPicked[s] && typeof bestCompositeStrat === "function") {
+      const topId = bestCompositeStrat(m, s);
+      if (topId) selected[s] = topId;
+    }
     for (const q of m.rows) {
       const live = data[q.tf].bars.at(-1);
       if (

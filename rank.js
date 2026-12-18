@@ -15,7 +15,7 @@ function periodStats(m, days) {
   if (rankCache.has(key)) return rankCache.get(key);
   if (running?.key !== key) {
     running?.worker.terminate();
-    const worker = new Worker("./history-worker.js?v=5");
+    const worker = new Worker("./history-worker.js?v=6");
     const job = (running = { key, worker, progress: 0 });
     function reply(data) {
       if (running !== job) return;
@@ -41,6 +41,30 @@ function periodStats(m, days) {
   }
   return null;
 }
+function compositeScore(s) {
+  if (!s?.n) return -Infinity;
+  const win = s.w / s.n;
+  const sampleFactor = Math.min(1, s.n / 5);
+  const profitScore =
+    s.net >= 0
+      ? s.net * (0.45 + 0.55 * win) * sampleFactor
+      : s.net * (1.2 - 0.3 * win);
+  return profitScore - s.dd * 0.35 + (win - 0.5) * 2.5 * sampleFactor;
+}
+function bestCompositeStrat(m, s = sym) {
+  if (!m?.data || !m?.rows?.length) return null;
+  const stats = (m.stats ??= backtest(m.data, 7, simulationOptions(s)));
+  let bestId = null,
+    bestScore = -Infinity;
+  for (const q of m.rows) {
+    const sc = compositeScore(stats[q.id]);
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestId = q.id;
+    }
+  }
+  return bestId;
+}
 function ranking(m) {
   const full = page === "lab",
     days = full ? rankDays : 7,
@@ -57,16 +81,6 @@ function ranking(m) {
         : `<div class="empty">${t("正在加载历史行情", "Loading history")} · ${Math.floor(100 * running.progress)}%</div>`)
     );
   const sort = full ? sortBy : "score";
-  const compositeScore = (s) => {
-    if (!s?.n) return -Infinity;
-    const win = s.w / s.n;
-    const sampleFactor = Math.min(1, s.n / 5);
-    const profitScore =
-      s.net >= 0
-        ? s.net * (0.45 + 0.55 * win) * sampleFactor
-        : s.net * (1.2 - 0.3 * win);
-    return profitScore - s.dd * 0.35 + (win - 0.5) * 2.5 * sampleFactor;
-  };
   const score = (q) => {
     const s = stats[q.id];
     if (!s?.n) return -Infinity;
@@ -95,7 +109,7 @@ function ranking(m) {
         const s = stats[q.id],
           active = selected[sym] === q.id,
           isTop = i === 0 && s.n && s.net > 0 && sort === "score";
-        return `<button class="ranking line" data-do="rule" data-id="${q.id}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${isTop ? `<span class="badge ok" style="margin-left:6px;">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${q.tf} · ${exitLabel(q)}${active ? t(" · 使用中", " · Active") : ""}${valid(q, m) ? t(" · 信号", " · Signal") : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small></strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
+        return `<button class="ranking line ${active ? "active" : ""}" data-do="rule" data-id="${q.id}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${active ? `<span class="badge active-strat">✓ ${t("当前使用", "Active")}</span>` : ""}${isTop ? `<span class="badge ok">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${q.tf} · ${exitLabel(q)}${valid(q, m) ? t(" · 信号", " · Signal") : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small></strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
       })
       .join("") +
     `<small class="method">${t("默认按「综合评分（净收益 × 胜率 − 回撤惩罚，兼顾开单样本数）」排序，也可点击表头按净R/胜率/回撤切换 · 收盘模拟，止损优先，往返成本 0.1%。", "Sorted by composite score (net R, win rate, drawdown & sample size); tap headers to sort by Net R, Win%, or Max DD. Close entry, stop first, 0.1% round trip.")}</small>`

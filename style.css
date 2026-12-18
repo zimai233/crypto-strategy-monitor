@@ -305,6 +305,24 @@ footer {
 .badge.down {
   background: #ed476715;
 }
+.badge.ok {
+  background: #11bc9920;
+  color: var(--green);
+  margin-left: 6px;
+  font-size: 11px;
+  padding: 2px 7px;
+}
+.badge.active-strat {
+  background: var(--ink);
+  color: var(--bg);
+  margin-left: 6px;
+  font-size: 11px;
+  padding: 2px 7px;
+}
+.ranking.line.active {
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--ink);
+}
 #plot {
   height: 258px;
   position: relative;
