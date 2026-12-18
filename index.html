@@ -327,10 +327,10 @@
       </div>
     </header>
 
-    <!-- One-Line 15m Outlook -->
+    <!-- One-Line 30m Outlook -->
     <div class="pulse-bar">
       <div class="pulse-main">
-        <span class="eyebrow" data-i18n="pulseLabel">未来 15 分钟大盘：</span>
+        <span class="eyebrow" data-i18n="pulseLabel">未来 30 分钟大盘：</span>
         <strong id="outlookVerdict">计算中...</strong>
       </div>
       <div class="pulse-timer">
@@ -360,7 +360,7 @@
           <svg class="chart-svg" id="svg-BTCUSDT" viewBox="0 0 460 150" preserveAspectRatio="none"></svg>
           <div style="display:flex;gap:12px;font-size:11px;color:var(--fog);margin-top:4px;flex-wrap:wrap;">
             <span><span style="color:#fff0cc">━━</span> <span data-i18n="legReal">实际走势</span></span>
-            <span><span style="color:#cc9166">┈┈</span> <span data-i18n="legPred">预测15m</span></span>
+            <span><span style="color:#cc9166">┈┈</span> <span data-i18n="legPred">预测30m</span></span>
             <span><span style="color:#6ec295">╌╌</span> <span data-i18n="legSup">支撑</span></span>
             <span><span style="color:#d96b78">╌╌</span> <span data-i18n="legRes">压力</span></span>
           </div>
@@ -387,7 +387,7 @@
           <svg class="chart-svg" id="svg-ETHUSDT" viewBox="0 0 460 150" preserveAspectRatio="none"></svg>
           <div style="display:flex;gap:12px;font-size:11px;color:var(--fog);margin-top:4px;flex-wrap:wrap;">
             <span><span style="color:#fff0cc">━━</span> <span data-i18n="legReal">实际走势</span></span>
-            <span><span style="color:#cc9166">┈┈</span> <span data-i18n="legPred">预测15m</span></span>
+            <span><span style="color:#cc9166">┈┈</span> <span data-i18n="legPred">预测30m</span></span>
             <span><span style="color:#6ec295">╌╌</span> <span data-i18n="legSup">支撑</span></span>
             <span><span style="color:#d96b78">╌╌</span> <span data-i18n="legRes">压力</span></span>
           </div>
@@ -515,7 +515,7 @@
         brandTitle: "合约小雷达",
         subtitle: "极简跟单 · 只看“现在能不能做”",
         soundOff: "声音: 关", soundOn: "声音: 开",
-        pulseLabel: "未来 15 分钟大盘：", nextClose: "收线倒计时：",
+        pulseLabel: "未来 30 分钟大盘：", nextClose: "收线倒计时：",
         btcName: "大饼", ethName: "二饼",
         lbEyebrow: "点哪一行，上面就按哪个策略给你算", lbTitle: "策略排行榜（综合评分排序）",
         thName: "策略名称", thWin: "胜率", thNet: "净收益", thDD: "最大回撤",
@@ -524,7 +524,7 @@
         entryLabel: "开仓价", sizeLabel: "仓位", fillLive: "填入现价",
         tierAnt: "蚂蚁仓", tierLight: "轻仓", tierMid: "中仓", tierHeavy: "偏重仓",
         pinOrder: "挂单监控", pinnedTitle: "我的挂单实时监控（自动随现价更新）",
-        legReal: "实际走势", legPred: "预测15m", legSup: "支撑", legRes: "压力",
+        legReal: "实际走势", legPred: "预测30m", legSup: "支撑", legRes: "压力",
         promptHint: "随时复制发给任何 AI（已填好当前策略 + 实时价格）", togglePrompt: "展开查看", copyBtn: "一键复制提示词",
         footer: "Binance 公开实时流（免 Key 零权限） · 仅作客观数据参考，请用逐仓并带好止损。"
       },
@@ -532,7 +532,7 @@
         brandTitle: "Contract Radar",
         subtitle: "Minimalist Radar · Know Instantly When to Act",
         soundOff: "Sound: OFF", soundOn: "Sound: ON",
-        pulseLabel: "Next 15m Outlook: ", nextClose: "Close In: ",
+        pulseLabel: "Next 30m Outlook: ", nextClose: "Close In: ",
         btcName: "Bitcoin", ethName: "Ethereum",
         lbEyebrow: "Click any strategy to apply above", lbTitle: "Strategy Leaderboard",
         thName: "Strategy", thWin: "Win Rate", thNet: "Net Return", thDD: "Max DD",
@@ -541,7 +541,7 @@
         entryLabel: "Entry Price", sizeLabel: "Position", fillLive: "Use Live",
         tierAnt: "Tiny", tierLight: "Light", tierMid: "Medium", tierHeavy: "Heavy",
         pinOrder: "Track Position", pinnedTitle: "Tracked Positions (Live Alerts)",
-        legReal: "Actual", legPred: "15m Forecast", legSup: "Support", legRes: "Resistance",
+        legReal: "Actual", legPred: "30m Forecast", legSup: "Support", legRes: "Resistance",
         promptHint: "Copy prompt for any AI (pre-filled with live data)", togglePrompt: "Show", copyBtn: "Copy Prompt",
         footer: "Binance Public Stream (No API Key) · Educational data only, always use Isolated Margin + Stop Loss."
       }
@@ -792,15 +792,21 @@
       return { sup, res };
     }
 
-    function predict15mPath(sym, liveP, sup, res) {
+    function predict30mPath(sym, liveP, sup, res) {
       const s = state[sym];
-      const k15 = s.k15;
+      const k15 = s.k15, k1 = s.k1;
       if (!k15 || k15.length < 25) return [liveP, liveP, liveP];
       const c15 = k15.map(b => b.c);
       const e15 = calcEMA(c15, 20);
       const r15 = calcRSI(c15, 14).slice(-1)[0] || 50;
       const atr15 = calcATR(k15.slice(-30), 14) || liveP * 0.002;
-      const slope = e15[e15.length - 1] - e15[e15.length - 3];
+      const slope15 = e15[e15.length - 1] - e15[e15.length - 3];
+
+      let slope1h = 0;
+      if (k1 && k1.length >= 25) {
+        const e1 = calcEMA(k1.map(b => b.c), 20);
+        slope1h = e1[e1.length - 1] - e1[e1.length - 2];
+      }
 
       let bidShare = 0.5;
       if (s.depth && s.depth.bids && s.depth.asks) {
@@ -810,19 +816,19 @@
         if (bv + av > 0) bidShare = bv / (bv + av);
       }
 
-      // Direction score (-1 to +1)
+      // 30m Direction score (-1 to +1)
       let bias = 0;
-      bias += slope > 0 ? 0.35 : -0.35;
-      bias += (r15 - 50) / 50 * 0.35;
-      bias += (bidShare - 0.5) * 0.6;
+      bias += slope15 > 0 ? 0.3 : -0.3;
+      bias += slope1h > 0 ? 0.25 : -0.25;
+      bias += (r15 - 50) / 50 * 0.25;
+      bias += (bidShare - 0.5) * 0.5;
       bias = Math.max(-1, Math.min(1, bias));
 
-      const stepDelta = bias * atr15 * 0.32;
-      const p1 = liveP + stepDelta * 0.8;
+      const stepDelta = bias * atr15 * 0.45;
+      const p1 = liveP + stepDelta * 0.75;
       const p2 = p1 + stepDelta * 0.9;
       let p3 = p2 + stepDelta;
-      // Soft clamp within support/resistance band so forecast respects structure
-      p3 = Math.max(sup * 0.999, Math.min(res * 1.001, p3));
+      p3 = Math.max(sup * 0.998, Math.min(res * 1.002, p3));
       return [p1, p2, p3];
     }
 
@@ -831,7 +837,7 @@
       if (!bars || bars.length < 50) return;
       const slice = bars.slice(-36), liveP = s.price || slice[slice.length - 1].c;
       const { sup, res } = getSR(bars, liveP);
-      const pred = predict15mPath(sym, liveP, sup, res);
+      const pred = predict30mPath(sym, liveP, sup, res);
       document.getElementById(`srLabel-${sym}`).textContent = lang === "zh" ? `支撑 ${fmt(sup, sym)} / 压力 ${fmt(res, sym)}` : `Sup ${fmt(sup, sym)} / Res ${fmt(res, sym)}`;
 
       const W = 460, H = 150, padL = 6, padR = 66, padT = 12, padB = 12;
