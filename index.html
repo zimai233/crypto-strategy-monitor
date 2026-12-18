@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>VaultPulse — 极简合约跟单看板</title>
+  <title>合约小雷达 — BTC & ETH 实时跟单看板</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@400;500&display=swap" rel="stylesheet" />
@@ -317,8 +317,8 @@
     <!-- Top Nav -->
     <header class="topbar">
       <div class="brand">
-        <span class="brand-title">VaultPulse</span>
-        <span class="eyebrow" data-i18n="subtitle">极简跟单雷达 · 只看“现在能不能做”</span>
+        <span class="brand-title" data-i18n="brandTitle">合约小雷达</span>
+        <span class="eyebrow" data-i18n="subtitle">极简跟单 · 只看“现在能不能做”</span>
       </div>
       <div class="nav-actions">
         <span class="pill-btn"><span class="dot" id="wsDot"></span><span id="wsText">连接中</span></span>
@@ -500,7 +500,8 @@
 
     const I18N = {
       zh: {
-        subtitle: "极简跟单雷达 · 只看“现在能不能做”",
+        brandTitle: "合约小雷达",
+        subtitle: "极简跟单 · 只看“现在能不能做”",
         soundOff: "声音: 关", soundOn: "声音: 开",
         pulseLabel: "未来 15 分钟大盘：", nextClose: "收线倒计时：",
         btcName: "大饼", ethName: "二饼",
@@ -515,6 +516,7 @@
         footer: "Binance 公开实时流（免 Key 零权限） · 仅作客观数据参考，请用逐仓并带好止损。"
       },
       en: {
+        brandTitle: "Contract Radar",
         subtitle: "Minimalist Radar · Know Instantly When to Act",
         soundOff: "Sound: OFF", soundOn: "Sound: ON",
         pulseLabel: "Next 15m Outlook: ", nextClose: "Close In: ",
