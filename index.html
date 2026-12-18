@@ -722,6 +722,7 @@
         <div class="chart-wrap">
           <div class="chart-top">
             <span id="stratLabel-BTCUSDT">当前策略走势</span>
+            <span class="rec-pill" id="levBadge-BTCUSDT" style="margin-left:0;font-size:10.5px;">推荐杠杆 --x</span>
             <div class="seg-bar" style="padding:2px;">
               <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="BTCUSDT:15m">15m</button>
               <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="BTCUSDT:1h">1H</button>
@@ -756,6 +757,7 @@
         <div class="chart-wrap">
           <div class="chart-top">
             <span id="stratLabel-ETHUSDT">当前策略走势</span>
+            <span class="rec-pill" id="levBadge-ETHUSDT" style="margin-left:0;font-size:10.5px;">推荐杠杆 --x</span>
             <div class="seg-bar" style="padding:2px;">
               <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="ETHUSDT:15m">15m</button>
               <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="ETHUSDT:1h">1H</button>
@@ -823,6 +825,7 @@
         </div>
         <input type="hidden" id="calcCoin" value="BTCUSDT" />
         <input type="hidden" id="calcTier" value="light" />
+        <input type="hidden" id="calcLev" value="15" />
         <div class="form-row">
           <div class="input-group">
             <label data-i18n="coinLabel">币种</label>
@@ -854,6 +857,21 @@
               <button class="seg-pill active-copper" style="flex:1;padding:5px 4px;" data-tier="light" data-i18n="tierLight">轻仓</button>
               <button class="seg-pill" style="flex:1;padding:5px 4px;" data-tier="mid" data-i18n="tierMid">中仓</button>
               <button class="seg-pill" style="flex:1;padding:5px 4px;" data-tier="heavy" data-i18n="tierHeavy">偏重仓</button>
+            </div>
+          </div>
+        </div>
+        <div class="form-row" style="grid-template-columns:1fr;">
+          <div class="input-group">
+            <label style="display:flex;justify-content:space-between;align-items:center;">
+              <span data-i18n="levLabel">杠杆倍数</span>
+              <button type="button" class="inline-pill-btn" id="useRecLevBtn">按市价推荐: <strong id="recLevVal">--x</strong></button>
+            </label>
+            <div class="seg-bar" style="width:100%;display:flex;">
+              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-lev="5">5x</button>
+              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-lev="10">10x</button>
+              <button class="seg-pill active-copper" style="flex:1;padding:5px 4px;" data-lev="15">15x</button>
+              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-lev="20">20x</button>
+              <button class="seg-pill" style="flex:1;padding:5px 4px;" data-lev="50">50x</button>
             </div>
           </div>
         </div>
@@ -1844,6 +1862,8 @@
           const chgCol = chg >= 0 ? "var(--sage)" : "var(--rose)";
           metaEl.innerHTML = `24H <span style="color:${chgCol}">${chg>=0?"+":""}${chg.toFixed(2)}%</span> · ${lang==="zh"?"资金费率":"Funding"} <span style="color:${fr>=0?"var(--amber)":"var(--sage)"}">${fr>=0?"+":""}${fr.toFixed(3)}%</span>`;
         }
+        const levEl = document.getElementById(`levBadge-${sym}`);
+        if (levEl) levEl.textContent = `${lang==="zh"?"推荐杠杆":"Rec Lev"} ${getRecommendedLev(sym)}x`;
         document.getElementById(`stratLabel-${sym}`).textContent = `${chartTfOverride[sym] || ev.tf} · ${lang === "zh" ? strat.nameZh : strat.nameEn}`;
 
         const badge = document.getElementById(`badge-${sym}`);
@@ -1894,7 +1914,7 @@
           const tp1 = qev.sig === "LONG" ? qev.entry + r : qev.entry - r;
           const tp15 = qev.sig === "LONG" ? qev.entry + 1.5 * r : qev.entry - 1.5 * r;
           const tp2 = qev.sig === "LONG" ? qev.entry + 2 * r : qev.entry - 2 * r;
-          pinnedOrders.unshift({ sym: qsym, dir: qev.sig, entry: qev.entry, tier: "light", origSl: qev.sl, sl: qev.sl, tp1, tp15, tp2 });
+          pinnedOrders.unshift({ sym: qsym, dir: qev.sig, entry: qev.entry, tier: "light", lev: getRecommendedLev(qsym), origSl: qev.sl, sl: qev.sl, tp1, tp15, tp2 });
           savePinned();
           renderPinnedOrders();
           drawChart(qsym, strat.tf, qev);
@@ -2033,10 +2053,23 @@
       }
     }
 
+    function getRecommendedLev(sym) {
+      const s = state[sym];
+      if (!s || !s.k1 || s.k1.length < 20) return 15;
+      const liveP = s.price || s.k1[s.k1.length - 1].c;
+      const atr = calcATR(s.k1.slice(-30), 14) || liveP * 0.008;
+      const slPct = Math.max(0.006, (1.2 * atr) / liveP);
+      // Keep liquidation >= 2.5x stop-loss distance
+      const raw = 1 / (slPct * 2.5);
+      const tiers = [5, 10, 15, 20, 25, 30, 50];
+      return tiers.reduce((prev, cur) => (cur <= raw + 2 ? cur : prev), 5);
+    }
+
     function getCalcPlan() {
       const sym = document.getElementById("calcCoin").value;
       const entry = parseFloat(document.getElementById("calcEntry").value);
       const tier = document.getElementById("calcTier").value;
+      const lev = parseFloat(document.getElementById("calcLev").value) || getRecommendedLev(sym);
       const bars = state[sym].k1;
       if (!entry || !bars.length) return null;
       const liveP = state[sym].price || bars[bars.length - 1].c;
@@ -2049,16 +2082,25 @@
       const tp1 = calcDir === "LONG" ? entry + r : entry - r;
       const tp15 = calcDir === "LONG" ? entry + 1.5*r : entry - 1.5*r;
       const tp2 = calcDir === "LONG" ? entry + 2*r : entry - 2*r;
-      return { sym, dir: calcDir, entry, tier, liveP, sl, r, slPct, tp1, tp15, tp2 };
+      return { sym, dir: calcDir, entry, tier, lev, liveP, sl, r, slPct, tp1, tp15, tp2 };
     }
 
     function runCalc() {
+      const curSym = document.getElementById("calcCoin").value;
+      const recLev = getRecommendedLev(curSym);
+      const recEl = document.getElementById("recLevVal");
+      if (recEl) recEl.textContent = `${recLev}x`;
+
       const plan = getCalcPlan();
       if (!plan) return;
-      const { sym, dir, entry, tier, liveP, sl, r, slPct, tp1, tp15, tp2 } = plan;
+      const { sym, dir, entry, tier, lev, liveP, sl, r, slPct, tp1, tp15, tp2 } = plan;
 
       const pnlPoints = dir === "LONG" ? (liveP - entry) : (entry - liveP);
       const pnlR = pnlPoints / r;
+      const roiPct = (pnlPoints / entry) * 100 * lev;
+      const slRoi = -(slPct * 100 * lev);
+      const tp1Roi = slPct * 100 * lev;
+      const tp2Roi = tp1Roi * 2;
       const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[0];
       const ev = evalLive(sym, strat);
       const trendAligned = ev.trend === dir;
@@ -2067,24 +2109,24 @@
 
       let adviceBadge = "", adviceColor = "var(--amber)", adviceIcon = "clock";
       if (pnlR <= -1.0) {
-        adviceBadge = lang === "zh" ? "建议立刻止损平仓：已破止损位，别硬扛！" : "Close Now: Breached SL.";
+        adviceBadge = lang === "zh" ? `建议立刻止损平仓（回报率 ${roiPct.toFixed(1)}%）：已破止损位！` : `Close Now (${roiPct.toFixed(1)}% ROI): Breached SL.`;
         adviceColor = "var(--rose)"; adviceIcon = "alert-triangle";
       } else if (pnlR >= 1.5) {
-        adviceBadge = lang === "zh" ? `建议直接止盈落袋（已赚 +${pnlR.toFixed(1)}R）！` : `Take Profit Now (+${pnlR.toFixed(1)}R)!`;
+        adviceBadge = lang === "zh" ? `建议直接止盈落袋（回报率 +${roiPct.toFixed(1)}%）！` : `Take Profit Now (+${roiPct.toFixed(1)}% ROI)!`;
         adviceColor = "var(--sage)"; adviceIcon = "check-circle";
       } else if (pnlR >= 1.0) {
         adviceBadge = isAnt
-          ? (lang === "zh" ? `蚂蚁仓可拿去等 ${fmt(tp15, sym)} 全平，或把止损移到 ${fmt(entry, sym)} 保本！` : `Tiny size: hold for ${fmt(tp15, sym)} or move SL to ${fmt(entry, sym)}.`)
-          : (lang === "zh" ? `建议平一半 + 止损移到 ${fmt(entry, sym)} 保本，剩下博 ${fmt(tp2, sym)}！` : `Close 50% & Move SL to ${fmt(entry, sym)}.`);
+          ? (lang === "zh" ? `蚂蚁仓可拿去等 ${fmt(tp15, sym)}，或把止损移到 ${fmt(entry, sym)} 保本！` : `Tiny size: hold for ${fmt(tp15, sym)} or move SL to BE.`)
+          : (lang === "zh" ? `回报率已达 +${roiPct.toFixed(1)}%！建议平一半 + 移保本，剩下博 +${tp2Roi.toFixed(0)}%！` : `ROI +${roiPct.toFixed(1)}% — Close 50% & Move SL to BE.`);
         adviceColor = "var(--sage)"; adviceIcon = "check-circle";
       } else if (pnlR >= 0) {
         adviceBadge = trendAligned
-          ? (lang === "zh" ? `建议持有观望：浮盈中且顺着大方向，拿住等止盈。` : `Hold & Watch: In profit and trend-aligned.`)
+          ? (lang === "zh" ? `建议持有观望（回报率 +${roiPct.toFixed(1)}%）：顺势等 +${tp1Roi.toFixed(0)}% 考虑分批止盈。` : `Hold (+${roiPct.toFixed(1)}% ROI): wait for +${tp1Roi.toFixed(0)}% TP1.`)
           : (lang === "zh" ? (isHeavy ? `仓位偏重且逆势，建议先平一半或移保本损！` : `小幅浮盈但大方向相反，建议早点落袋或设保本。`) : `Counter-trend profit, consider trimming.`);
         adviceColor = trendAligned ? "var(--amber)" : "var(--copper)"; adviceIcon = trendAligned ? "clock" : "alert-triangle";
       } else {
         adviceBadge = trendAligned
-          ? (lang === "zh" ? `建议继续观望：未破止损且顺势，不用慌，到 ${fmt(sl, sym)} 再走。` : `Hold & Watch: SL intact & trend-aligned.`)
+          ? (lang === "zh" ? `建议继续观望（${roiPct.toFixed(1)}%）：未破止损且顺势，回报率到 ${slRoi.toFixed(0)}% 坚决止损。` : `Hold (${roiPct.toFixed(1)}%): SL at ${slRoi.toFixed(0)}% ROI.`)
           : (lang === "zh" ? (isHeavy ? `重仓逆势浮亏！建议趁反抽立刻减仓或平掉，绝不扛单！` : `逆势浮亏中，建议趁反抽少亏点平掉，破 ${fmt(sl, sym)} 坚决走！`) : `Counter-trend drawdown: trim or exit on bounce.`);
         adviceColor = trendAligned ? "var(--amber)" : "var(--rose)"; adviceIcon = trendAligned ? "clock" : "alert-triangle";
       }
@@ -2093,10 +2135,9 @@
         <div class="action-box" style="margin-bottom:10px;border-color:${adviceColor};color:${adviceColor};font-size:13.5px;display:flex;align-items:center;gap:8px;">
           ${ic(adviceIcon, adviceColor)}<span>${adviceBadge}</span>
         </div>
-        <div class="ledger-row"><span>${lang==="zh"?"当前现价 / 盈亏倍数":"Live / PnL"}</span><strong>${fmt(liveP, sym)} (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</strong></div>
-        <div class="ledger-row"><span>${lang==="zh"?"建议止损":"Suggested SL"}</span><strong style="color:var(--rose)">${fmt(sl, sym)} (-${(slPct*100).toFixed(2)}%)</strong></div>
-        <div class="ledger-row"><span>${lang==="zh"?"蚂蚁仓全平止盈 (1.5:1)":"Fixed TP (1.5:1)"}</span><strong style="color:var(--sage)">${fmt(tp15, sym)}</strong></div>
-        <div class="ledger-row"><span>${lang==="zh"?"分批 TP1(保本) / TP2":"TP1(BE) / TP2"}</span><strong style="color:var(--sage)">${fmt(tp1, sym)} / ${fmt(tp2, sym)}</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?`实时回报率 (${lev}x)`:`Live ROI (${lev}x)`}</span><strong style="color:${roiPct>=0?"var(--sage)":"var(--rose)"}">${roiPct>=0?"+":""}${roiPct.toFixed(1)}% (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"建议止损 (亏损回报率)":"Suggested SL (ROI)"}</span><strong style="color:var(--rose)">${fmt(sl, sym)} (${slRoi.toFixed(0)}%)</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"TP1 平半保本 / TP2 全平":"TP1 (50%) / TP2 (All)"}</span><strong style="color:var(--sage)">${fmt(tp1, sym)} (+${tp1Roi.toFixed(0)}%) / ${fmt(tp2, sym)} (+${tp2Roi.toFixed(0)}%)</strong></div>
       `;
     }
 
@@ -2266,33 +2307,92 @@
       return { symShort, liveP, pnlPct, pnlR, trendAligned, badgeTxt, warnTxt, warnColor, warnIc };
     }
 
+    let editingOrderIdx = -1;
+
     function buildOrderCardHtml(o, idx, compact = false) {
       const tierMap = { ant: "蚂蚁仓", light: "轻仓", mid: "中仓", heavy: "偏重仓" };
+      const lev = o.lev || 15;
       const a = evalOrderAdvice(o);
+      const roiPct = a.pnlPct * lev;
+      const origR = Math.abs(o.entry - (o.origSl || o.sl)) / o.entry;
+      const slRoi = -(Math.abs(o.entry - o.sl) / o.entry) * 100 * lev;
+      const tp1Roi = origR * 100 * lev;
+      const tp2Roi = tp1Roi * 2;
       const canBE = a.pnlR >= 0.35 && Math.abs(o.sl - o.entry) > 1e-6;
       const canHalf = a.pnlR >= 0.7 && !o.halfClosed;
+      const isEdit = editingOrderIdx === idx;
+
+      const editHtml = isEdit ? `
+        <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--graphite);display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:11px;">
+          <div><div style="color:var(--fog);margin-bottom:2px;">均价(滚仓调整)</div><input type="number" step="any" class="pill-input ed-entry" value="${o.entry}" style="padding:4px 8px;font-size:11.5px;"></div>
+          <div><div style="color:var(--fog);margin-bottom:2px;">止损价</div><input type="number" step="any" class="pill-input ed-sl" value="${o.sl}" style="padding:4px 8px;font-size:11.5px;"></div>
+          <div><div style="color:var(--fog);margin-bottom:2px;">杠杆(x)</div><input type="number" step="1" min="1" max="125" class="pill-input ed-lev" value="${lev}" style="padding:4px 8px;font-size:11.5px;"></div>
+          <div style="grid-column:1/-1;display:flex;gap:6px;justify-content:flex-end;margin-top:2px;">
+            <button class="pill-btn ed-cancel" style="padding:2px 8px;font-size:10.5px;">取消</button>
+            <button class="pill-btn active ed-save" data-idx="${idx}" style="padding:2px 10px;font-size:10.5px;border-color:var(--copper);color:var(--copper);">保存调整</button>
+          </div>
+        </div>
+      ` : "";
+
       return `
         <div class="action-box" style="margin-bottom:8px;padding:${compact ? "10px" : "12px"};border-left-color:${a.warnColor};">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap;">
-            <strong style="font-size:${compact ? "12.5px" : "13.5px"};">${a.symShort} ${o.dir==="LONG"?"做多":"做空"} (${tierMap[o.tier]||"轻仓"}${o.halfClosed?"·已平半":""}) @ ${fmt(o.entry, o.sym)}</strong>
+            <strong style="font-size:${compact ? "12.5px" : "13.5px"};">${a.symShort} ${o.dir==="LONG"?"做多":"做空"} ${lev}x (${tierMap[o.tier]||"轻仓"}${o.halfClosed?"·已平半":""}) @ ${fmt(o.entry, o.sym)}</strong>
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
               <span class="news-badge" style="color:${a.warnColor};">${a.badgeTxt}</span>
               ${canHalf ? `<button class="pill-btn act-half" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--sage);border-color:rgba(110,194,149,0.5);">平一半</button>` : ""}
               ${canBE ? `<button class="pill-btn move-be" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--copper);border-color:rgba(204,145,102,0.5);">移保本</button>` : ""}
+              <button class="pill-btn act-edit" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">编辑</button>
               <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">已平仓</button>
             </div>
           </div>
           <div style="color:${a.warnColor};font-size:12.5px;font-weight:500;margin-bottom:4px;display:flex;align-items:center;gap:6px;">
-            ${ic(a.warnIc, a.warnColor)}<span>${a.warnTxt}（${a.pnlPct>=0?"+":""}${a.pnlPct.toFixed(2)}% / ${a.pnlR>=0?"+":""}${a.pnlR.toFixed(2)}R）</span>
+            ${ic(a.warnIc, a.warnColor)}<span>${a.warnTxt}（回报率 ${roiPct>=0?"+":""}${roiPct.toFixed(1)}% / ${a.pnlR>=0?"+":""}${a.pnlR.toFixed(2)}R）</span>
           </div>
-          <div style="font-size:11px;color:var(--fog);">
-            现价 ${fmt(a.liveP, o.sym)} · <span style="color:${a.trendAligned?"var(--sage)":"var(--rose)"}">${a.trendAligned?"顺势":"逆势"}</span> · 损 ${fmt(o.sl, o.sym)} · TP1 ${fmt(o.tp1, o.sym)} · TP2 ${fmt(o.tp2, o.sym)}
+          <div style="font-size:11px;color:var(--fog);line-height:1.45;">
+            现价 ${fmt(a.liveP, o.sym)} · <span style="color:${a.trendAligned?"var(--sage)":"var(--rose)"}">${a.trendAligned?"顺势":"逆势"}</span> · 建议止损回报 ${slRoi.toFixed(0)}% · 止盈回报 +${tp1Roi.toFixed(0)}%~+${tp2Roi.toFixed(0)}%
           </div>
+          ${editHtml}
         </div>
       `;
     }
 
     function bindOrderActions(container) {
+      container.querySelectorAll(".act-edit").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const i = +btn.getAttribute("data-idx");
+          editingOrderIdx = editingOrderIdx === i ? -1 : i;
+          renderPinnedOrders();
+        });
+      });
+      container.querySelectorAll(".ed-cancel").forEach(btn => {
+        btn.addEventListener("click", () => { editingOrderIdx = -1; renderPinnedOrders(); });
+      });
+      container.querySelectorAll(".ed-save").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const i = +btn.getAttribute("data-idx");
+          const card = btn.closest(".action-box");
+          const newE = parseFloat(card.querySelector(".ed-entry").value);
+          const newS = parseFloat(card.querySelector(".ed-sl").value);
+          const newL = parseFloat(card.querySelector(".ed-lev").value);
+          if (newE > 0 && newS > 0 && newL >= 1) {
+            const o = pinnedOrders[i];
+            o.entry = newE;
+            o.sl = newS;
+            o.origSl = newS;
+            o.lev = newL;
+            const r = Math.abs(newE - newS) || newE * 0.008;
+            o.tp1 = o.dir === "LONG" ? newE + r : newE - r;
+            o.tp15 = o.dir === "LONG" ? newE + 1.5 * r : newE - 1.5 * r;
+            o.tp2 = o.dir === "LONG" ? newE + 2 * r : newE - 2 * r;
+            editingOrderIdx = -1;
+            savePinned();
+            renderPinnedOrders();
+            renderDesk();
+            showToast("仓位已更新", `${o.sym.replace("USDT","")} 均价 ${fmt(newE, o.sym)} · ${newL}x`, "good");
+          }
+        });
+      });
       container.querySelectorAll(".act-half").forEach(btn => {
         btn.addEventListener("click", () => {
           const i = +btn.getAttribute("data-idx");
@@ -2633,13 +2733,26 @@
       b.className = "seg-pill active-copper";
       runCalc();
     }));
+    document.querySelectorAll("[data-lev]").forEach(b => b.addEventListener("click", () => {
+      document.getElementById("calcLev").value = b.getAttribute("data-lev");
+      document.querySelectorAll("[data-lev]").forEach(x => x.className = "seg-pill");
+      b.className = "seg-pill active-copper";
+      runCalc();
+    }));
+    document.getElementById("useRecLevBtn").addEventListener("click", () => {
+      const rec = getRecommendedLev(document.getElementById("calcCoin").value);
+      document.getElementById("calcLev").value = rec;
+      document.querySelectorAll("[data-lev]").forEach(x => x.className = +x.getAttribute("data-lev") === rec ? "seg-pill active-copper" : "seg-pill");
+      runCalc();
+    });
     document.getElementById("pinOrderBtn").addEventListener("click", () => {
       const plan = getCalcPlan();
       if (!plan) return;
-      pinnedOrders.unshift({ sym: plan.sym, dir: plan.dir, entry: plan.entry, tier: plan.tier, sl: plan.sl, tp1: plan.tp1, tp15: plan.tp15, tp2: plan.tp2 });
+      pinnedOrders.unshift({ sym: plan.sym, dir: plan.dir, entry: plan.entry, tier: plan.tier, lev: plan.lev, origSl: plan.sl, sl: plan.sl, tp1: plan.tp1, tp15: plan.tp15, tp2: plan.tp2 });
       savePinned();
       renderStaticIcons();
-    renderPinnedOrders();
+      renderPinnedOrders();
+      renderDesk();
     });
     document.getElementById("copyPromptBtn").addEventListener("click", () => {
       aiPrompt.select(); navigator.clipboard.writeText(aiPrompt.value);
