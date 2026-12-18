@@ -423,6 +423,43 @@
     }
     @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
+    /* Floating Draggable Position Tracker */
+    .float-tracker {
+      position: fixed;
+      left: 16px;
+      bottom: 16px;
+      z-index: 950;
+      width: 345px;
+      max-width: calc(100vw - 24px);
+      background: rgba(12, 13, 17, 0.96);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--slate);
+      border-top: 2px solid var(--copper);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .float-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 12px;
+      background: var(--carbon);
+      border-bottom: 1px solid var(--graphite);
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+      gap: 8px;
+    }
+    .float-head:active { cursor: grabbing; }
+    .float-body {
+      padding: 10px;
+      max-height: 55vh;
+      overflow-y: auto;
+    }
+
     /* Minimal Chart */
     .chart-wrap {
       background: var(--obsidian);
@@ -818,6 +855,16 @@
     </footer>
   </div>
   <div class="toast-stack" id="toastStack"></div>
+  <div class="float-tracker" id="floatingTracker">
+    <div class="float-head" id="floatDragHead">
+      <span style="font-size:12px;font-weight:600;color:var(--copper);display:inline-flex;align-items:center;gap:6px;" id="floatTitle"></span>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span id="floatMiniSummary" style="font-size:11px;color:var(--mist);"></span>
+        <button class="pill-btn" id="floatMinBtn" style="padding:1px 8px;font-size:11px;">收起</button>
+      </div>
+    </div>
+    <div class="float-body" id="floatBody"></div>
+  </div>
 
   <script>
     const REST_BASE = "https://data-api.binance.vision/api/v3";
@@ -1883,106 +1930,141 @@
 
     let pinnedOrders = [];
     try { pinnedOrders = JSON.parse(localStorage.getItem("vp_pinned_orders") || "[]"); } catch (e) {}
+    let floatMinimized = false;
 
     function savePinned() {
       try { localStorage.setItem("vp_pinned_orders", JSON.stringify(pinnedOrders)); } catch (e) {}
     }
 
-    function renderPinnedOrders() {
-      const wrap = document.getElementById("pinnedOrdersWrap");
-      const list = document.getElementById("pinnedOrdersList");
-      if (!pinnedOrders.length) { wrap.style.display = "none"; return; }
-      wrap.style.display = "block";
-
+    function evalOrderAdvice(o) {
       const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[0];
+      const symShort = o.sym.replace("USDT", "");
+      const liveP = state[o.sym]?.price || o.entry;
+      const r = Math.abs(o.entry - (o.origSl || o.sl)) || (o.entry * 0.008);
+      const pnlPct = ((o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / o.entry) * 100;
+      const pnlR = (o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / r;
+
+      let trendAligned = true, nearSR = false;
+      if (state[o.sym]?.k1?.length >= 50) {
+        const ev = evalLive(o.sym, strat);
+        trendAligned = ev.trend === o.dir || ev.trend === "NONE";
+        const sr = getSR(state[o.sym].k1, liveP);
+        if (o.dir === "LONG" && sr.res > liveP && (sr.res - liveP) / liveP < 0.004) nearSR = true;
+        if (o.dir === "SHORT" && sr.sup < liveP && (liveP - sr.sup) / liveP < 0.004) nearSR = true;
+      }
+      const isHeavy = o.tier === "mid" || o.tier === "heavy";
+      const isAnt = o.tier === "ant";
+
+      let badgeTxt = lang === "zh" ? "继续拿着" : "HOLD", warnTxt = "", warnColor = "var(--amber)", warnIc = "clock";
+      const slBreached = o.dir === "LONG" ? liveP <= o.sl : liveP >= o.sl;
+
+      if (slBreached || pnlR <= -1.0) {
+        badgeTxt = lang === "zh" ? "立刻平仓" : "EXIT NOW";
+        warnTxt = o.halfClosed
+          ? (lang === "zh" ? "触及保本线！剩仓平掉，本次已稳赚落袋" : "Hit breakeven SL! Close remainder.")
+          : (lang === "zh" ? "已破止损位！别扛单，立刻离场" : "Breached SL! Close now.");
+        warnColor = "var(--rose)"; warnIc = "alert-triangle";
+        triggerAlert(`sl_${o.sym}_${o.entry}`, `${symShort} 触发止损/保本警报`, `现价 ${fmt(liveP, o.sym)} 已触及止损 ${fmt(o.sl, o.sym)}`, "danger");
+      } else if (pnlR >= 2.0) {
+        badgeTxt = lang === "zh" ? "全平落袋" : "EXIT ALL";
+        warnTxt = lang === "zh" ? `到达终极目标 TP2（+${pnlR.toFixed(2)}R）！建议全部止盈落袋，别贪回吐` : `Hit TP2 (+${pnlR.toFixed(2)}R)! Close all.`;
+        warnColor = "var(--sage)"; warnIc = "check-circle";
+        triggerAlert(`tp2_${o.sym}_${o.entry}`, `${symShort} 到达 TP2 终极止盈`, `现价 ${fmt(liveP, o.sym)}（+${pnlR.toFixed(2)}R），建议全平落袋`, "good");
+      } else if (pnlR >= 1.5) {
+        badgeTxt = o.halfClosed ? (lang==="zh"?"上移止损":"TRAIL SL") : (lang==="zh"?"止盈大半":"TAKE 70%");
+        warnTxt = o.halfClosed
+          ? (lang === "zh" ? `剩仓已赚 +1.5R！把止损上移到 ${fmt(o.tp1, o.sym)} 锁死利润，继续冲 TP2` : `Move SL to TP1 ${fmt(o.tp1, o.sym)} & ride to TP2.`)
+          : (lang === "zh" ? `已赚 +1.5R！建议平掉 70% 或全平落袋，别把盈利拿成亏损` : `Up +1.5R! Take 70%-100% profit now.`);
+        warnColor = "var(--sage)"; warnIc = "check-circle";
+        triggerAlert(`tp15_${o.sym}_${o.entry}`, `${symShort} 到达 1.5R 止盈`, `现价 ${fmt(liveP, o.sym)}（+${pnlR.toFixed(2)}R），建议锁住利润`, "good");
+      } else if (pnlR >= 1.0) {
+        badgeTxt = o.halfClosed ? (lang==="zh"?"零风险拿":"RISK FREE") : (lang==="zh"?"平一半+保本":"CLOSE 50%+BE");
+        warnTxt = o.halfClosed
+          ? (lang === "zh" ? `已平一半且保本！剩仓零风险，放心拿去博 TP2 (${fmt(o.tp2, o.sym)})` : `50% closed & BE set! Ride risk-free to TP2.`)
+          : isAnt
+          ? (lang === "zh" ? `到达 TP1！蚂蚁仓可先平一半，或止损移到 ${fmt(o.entry, o.sym)} 保本博 ${fmt(o.tp15, o.sym)}` : `Hit TP1! Close 50% or move SL to BE.`)
+          : (lang === "zh" ? `到达 TP1！建议立刻平一半（50%）落袋，剩仓止损移到 ${fmt(o.entry, o.sym)} 保本` : `Hit TP1! Close 50% & move SL to ${fmt(o.entry, o.sym)}.`);
+        warnColor = "var(--sage)"; warnIc = "check-circle";
+        triggerAlert(`tp1_${o.sym}_${o.entry}`, `${symShort} 到达 TP1！建议平一半`, `平掉 50% 落袋，剩仓止损移至 ${fmt(o.entry, o.sym)} 保本`, "good");
+      } else if (pnlR >= 0.75 && isHeavy && !o.halfClosed) {
+        badgeTxt = lang === "zh" ? "可先平1/3" : "TRIM 1/3";
+        warnTxt = lang === "zh" ? `重/中仓已赚 +${pnlR.toFixed(2)}R，接近 TP1 可先平 1/3 降压，其余等 TP1` : `Heavy size up +${pnlR.toFixed(2)}R: trim 1/3 early.`;
+        warnColor = "var(--sage)"; warnIc = "check-circle";
+      } else if (pnlR >= 0.4) {
+        badgeTxt = lang === "zh" ? "脱离成本" : "IN PROFIT";
+        warnTxt = nearSR
+          ? (lang === "zh" ? "前方撞到强支撑/压力，建议先平一半或设保本保护利润！" : "Near key S/R: consider closing 50% or moving to BE.")
+          : (lang === "zh" ? `浮盈安全区（+${pnlR.toFixed(2)}R），可点「移保本」锁死不亏` : `In profit (+${pnlR.toFixed(2)}R): safe to move SL to BE.`);
+        warnColor = "var(--sage)"; warnIc = "check-circle";
+      } else if (!trendAligned && pnlR < 0.2) {
+        badgeTxt = lang === "zh" ? (isHeavy ? "建议减仓" : "反抽快跑") : "TRIM / EXIT";
+        warnTxt = lang === "zh"
+          ? (isHeavy ? "行情已转逆势且仓位偏重！趁反抽立刻减仓或平掉" : `大方向已转逆势，趁反抽少亏离场，破 ${fmt(o.sl, o.sym)} 坚决走`)
+          : "Trend flipped against you — consider exiting on bounce.";
+        warnColor = "var(--rose)"; warnIc = "alert-triangle";
+        triggerAlert(`flip_${o.sym}_${o.entry}`, `${symShort} 趋势反转预警`, `你的 ${o.dir==="LONG"?"多":"空"}单已转为逆势，注意控制风险`, "danger", 600000);
+      } else if (pnlR < -0.7) {
+        badgeTxt = lang === "zh" ? "高危预警" : "NEAR SL";
+        warnTxt = lang === "zh" ? `距止损仅剩 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点，做好离场准备` : `Approaching SL ${fmt(o.sl, o.sym)}!`;
+        warnColor = "var(--copper)"; warnIc = "alert-triangle";
+        triggerAlert(`nearsl_${o.sym}_${o.entry}`, `${symShort} 接近止损线`, `现价 ${fmt(liveP, o.sym)}，距离止损 ${fmt(o.sl, o.sym)} 很近`, "danger");
+      } else {
+        warnTxt = trendAligned
+          ? (lang === "zh" ? `顺势持仓中 · 距止损 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点` : `Trend-aligned · ${fmt(Math.abs(liveP - o.sl), o.sym)} to SL`)
+          : (lang === "zh" ? `逆势观察中 · 破 ${fmt(o.sl, o.sym)} 必须走` : `Counter-trend · Strict SL ${fmt(o.sl, o.sym)}`);
+      }
+      return { symShort, liveP, pnlPct, pnlR, trendAligned, badgeTxt, warnTxt, warnColor, warnIc };
+    }
+
+    function buildOrderCardHtml(o, idx, compact = false) {
       const tierMap = { ant: "蚂蚁仓", light: "轻仓", mid: "中仓", heavy: "偏重仓" };
-      list.innerHTML = pinnedOrders.map((o, idx) => {
-        const symShort = o.sym.replace("USDT", "");
-        const liveP = state[o.sym]?.price || o.entry;
-        const r = Math.abs(o.entry - o.sl) || (o.entry * 0.008);
-        const pnlPct = ((o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / o.entry) * 100;
-        const pnlR = (o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / r;
-
-        let trendAligned = true, nearSR = false;
-        if (state[o.sym]?.k1?.length >= 50) {
-          const ev = evalLive(o.sym, strat);
-          trendAligned = ev.trend === o.dir || ev.trend === "NONE";
-          const sr = getSR(state[o.sym].k1, liveP);
-          if (o.dir === "LONG" && sr.res > liveP && (sr.res - liveP) / liveP < 0.004) nearSR = true;
-          if (o.dir === "SHORT" && sr.sup < liveP && (liveP - sr.sup) / liveP < 0.004) nearSR = true;
-        }
-        const isHeavy = o.tier === "mid" || o.tier === "heavy";
-
-        let badgeTxt = lang === "zh" ? "继续拿着" : "HOLD", warnTxt = "", warnColor = "var(--amber)", warnIc = "clock";
-        if (pnlR <= -1.0) {
-          badgeTxt = lang === "zh" ? "立刻平仓" : "EXIT NOW";
-          warnTxt = lang === "zh" ? "已破止损位！别扛单，立刻离场" : "Breached SL! Close now.";
-          warnColor = "var(--rose)"; warnIc = "alert-triangle";
-          triggerAlert(`sl_${o.sym}_${o.entry}`, `${symShort} 触发止损警报`, `现价 ${fmt(liveP, o.sym)} 已跌破止损 ${fmt(o.sl, o.sym)}，建议立刻平仓`, "danger");
-        } else if (pnlR >= 1.5) {
-          badgeTxt = lang === "zh" ? "止盈落袋" : "TAKE PROFIT";
-          warnTxt = lang === "zh" ? "已达 1.5 倍止盈目标，落袋为安" : "Hit 1.5R target! Lock in profit.";
-          warnColor = "var(--sage)"; warnIc = "check-circle";
-          triggerAlert(`tp15_${o.sym}_${o.entry}`, `${symShort} 到达 1.5R 止盈`, `现价 ${fmt(liveP, o.sym)}（+${pnlR.toFixed(2)}R），建议落袋`, "good");
-        } else if (pnlR >= 1.0) {
-          badgeTxt = lang === "zh" ? "减半+保本" : "TRIM & BE";
-          warnTxt = lang === "zh" ? `到达第一目标！平一半，止损移到 ${fmt(o.entry, o.sym)} 保本` : `Hit TP1! Close 50% & move SL to ${fmt(o.entry, o.sym)}.`;
-          warnColor = "var(--sage)"; warnIc = "check-circle";
-          triggerAlert(`tp1_${o.sym}_${o.entry}`, `${symShort} 到达第一止盈`, `建议平一半，止损移至开仓价 ${fmt(o.entry, o.sym)} 保本`, "good");
-        } else if (!trendAligned && pnlR < 0.2) {
-          badgeTxt = lang === "zh" ? (isHeavy ? "建议减仓" : "反抽快跑") : "TRIM / EXIT";
-          warnTxt = lang === "zh"
-            ? (isHeavy ? "行情已转逆势且仓位偏重！趁反抽立刻减仓或平掉" : `大方向已转逆势，趁反抽少亏离场，破 ${fmt(o.sl, o.sym)} 坚决走`)
-            : "Trend flipped against you — consider exiting on bounce.";
-          warnColor = "var(--rose)"; warnIc = "alert-triangle";
-          triggerAlert(`flip_${o.sym}_${o.entry}`, `${symShort} 趋势反转预警`, `你的 ${o.dir==="LONG"?"多":"空"}单已转为逆势，注意控制风险`, "danger", 600000);
-        } else if (pnlR < -0.7) {
-          badgeTxt = lang === "zh" ? "高危预警" : "NEAR SL";
-          warnTxt = lang === "zh" ? `距止损仅剩 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点，做好离场准备` : `Approaching SL ${fmt(o.sl, o.sym)}!`;
-          warnColor = "var(--copper)"; warnIc = "alert-triangle";
-          triggerAlert(`nearsl_${o.sym}_${o.entry}`, `${symShort} 接近止损线`, `现价 ${fmt(liveP, o.sym)}，距离止损 ${fmt(o.sl, o.sym)} 很近`, "danger");
-        } else if (nearSR && pnlR > 0.25) {
-          badgeTxt = lang === "zh" ? "遇阻/撑" : "NEAR S/R";
-          warnTxt = lang === "zh" ? "前方临近强支撑/压力，可先落袋一部分或移保本" : "Near key S/R — consider locking partial profit.";
-          warnColor = "var(--sage)"; warnIc = "check-circle";
-        } else {
-          warnTxt = trendAligned
-            ? (lang === "zh" ? `顺势持仓中 · 距止损 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点` : `Trend-aligned · ${fmt(Math.abs(liveP - o.sl), o.sym)} to SL`)
-            : (lang === "zh" ? `逆势观察中 · 破 ${fmt(o.sl, o.sym)} 必须走` : `Counter-trend · Strict SL ${fmt(o.sl, o.sym)}`);
-        }
-
-        const canBE = pnlR >= 0.35 && Math.abs(o.sl - o.entry) > 1e-6;
-        return `
-          <div class="action-box" style="margin-bottom:8px;padding:12px;border-left-color:${warnColor};">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-              <strong>${symShort} ${o.dir==="LONG"?"做多":"做空"} (${tierMap[o.tier]||"轻仓"}) @ ${fmt(o.entry, o.sym)}</strong>
-              <div style="display:flex;align-items:center;gap:6px;">
-                <span class="news-badge" style="color:${warnColor};">${badgeTxt}</span>
-                ${canBE ? `<button class="pill-btn move-be" data-idx="${idx}" style="padding:2px 8px;font-size:11px;color:var(--sage);border-color:rgba(110,194,149,0.5);">移保本</button>` : ""}
-                <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 8px;font-size:11px;">已平仓</button>
-              </div>
-            </div>
-            <div style="color:${warnColor};font-size:13px;font-weight:500;margin-bottom:4px;display:flex;align-items:center;gap:6px;">
-              ${ic(warnIc, warnColor)}<span>${warnTxt}（${pnlPct>=0?"+":""}${pnlPct.toFixed(2)}% / ${pnlR>=0?"+":""}${pnlR.toFixed(2)}R）</span>
-            </div>
-            <div style="font-size:11.5px;color:var(--fog);">
-              现价 ${fmt(liveP, o.sym)} · 方向: <span style="color:${trendAligned?"var(--sage)":"var(--rose)"}">${trendAligned?"顺势":"逆势"}</span> · 止损 ${fmt(o.sl, o.sym)} · TP1 ${fmt(o.tp1, o.sym)} · TP2 ${fmt(o.tp2, o.sym)}
+      const a = evalOrderAdvice(o);
+      const canBE = a.pnlR >= 0.35 && Math.abs(o.sl - o.entry) > 1e-6;
+      const canHalf = a.pnlR >= 0.7 && !o.halfClosed;
+      return `
+        <div class="action-box" style="margin-bottom:8px;padding:${compact ? "10px" : "12px"};border-left-color:${a.warnColor};">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap;">
+            <strong style="font-size:${compact ? "12.5px" : "13.5px"};">${a.symShort} ${o.dir==="LONG"?"做多":"做空"} (${tierMap[o.tier]||"轻仓"}${o.halfClosed?"·已平半":""}) @ ${fmt(o.entry, o.sym)}</strong>
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+              <span class="news-badge" style="color:${a.warnColor};">${a.badgeTxt}</span>
+              ${canHalf ? `<button class="pill-btn act-half" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--sage);border-color:rgba(110,194,149,0.5);">平一半</button>` : ""}
+              ${canBE ? `<button class="pill-btn move-be" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--copper);border-color:rgba(204,145,102,0.5);">移保本</button>` : ""}
+              <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">已平仓</button>
             </div>
           </div>
-        `;
-      }).join("");
+          <div style="color:${a.warnColor};font-size:12.5px;font-weight:500;margin-bottom:4px;display:flex;align-items:center;gap:6px;">
+            ${ic(a.warnIc, a.warnColor)}<span>${a.warnTxt}（${a.pnlPct>=0?"+":""}${a.pnlPct.toFixed(2)}% / ${a.pnlR>=0?"+":""}${a.pnlR.toFixed(2)}R）</span>
+          </div>
+          <div style="font-size:11px;color:var(--fog);">
+            现价 ${fmt(a.liveP, o.sym)} · <span style="color:${a.trendAligned?"var(--sage)":"var(--rose)"}">${a.trendAligned?"顺势":"逆势"}</span> · 损 ${fmt(o.sl, o.sym)} · TP1 ${fmt(o.tp1, o.sym)} · TP2 ${fmt(o.tp2, o.sym)}
+          </div>
+        </div>
+      `;
+    }
 
-      list.querySelectorAll(".move-be").forEach(btn => {
+    function bindOrderActions(container) {
+      container.querySelectorAll(".act-half").forEach(btn => {
         btn.addEventListener("click", () => {
           const i = +btn.getAttribute("data-idx");
+          pinnedOrders[i].origSl = pinnedOrders[i].origSl || pinnedOrders[i].sl;
+          pinnedOrders[i].halfClosed = true;
+          pinnedOrders[i].sl = pinnedOrders[i].entry;
+          savePinned();
+          showToast("已平一半 + 移保本", `${pinnedOrders[i].sym.replace("USDT","")} 剩仓零风险，放心博 TP2`, "good");
+          renderPinnedOrders();
+        });
+      });
+      container.querySelectorAll(".move-be").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const i = +btn.getAttribute("data-idx");
+          pinnedOrders[i].origSl = pinnedOrders[i].origSl || pinnedOrders[i].sl;
           pinnedOrders[i].sl = pinnedOrders[i].entry;
           savePinned();
           showToast("已设为保本止损", `${pinnedOrders[i].sym.replace("USDT","")} 止损已移至开仓价 ${fmt(pinnedOrders[i].entry, pinnedOrders[i].sym)}`, "good");
           renderPinnedOrders();
         });
       });
-
-      list.querySelectorAll(".remove-pin").forEach(btn => {
+      container.querySelectorAll(".remove-pin").forEach(btn => {
         btn.addEventListener("click", () => {
           pinnedOrders.splice(+btn.getAttribute("data-idx"), 1);
           savePinned();
@@ -1990,6 +2072,38 @@
           renderPinnedOrders();
         });
       });
+    }
+
+    function renderPinnedOrders() {
+      const wrap = document.getElementById("pinnedOrdersWrap");
+      const list = document.getElementById("pinnedOrdersList");
+      const flt = document.getElementById("floatingTracker");
+      const fltBody = document.getElementById("floatBody");
+      const fltTitle = document.getElementById("floatTitle");
+      const fltMini = document.getElementById("floatMiniSummary");
+
+      if (!pinnedOrders.length) {
+        wrap.style.display = "none";
+        if (flt) flt.style.display = "none";
+        return;
+      }
+      wrap.style.display = "block";
+      list.innerHTML = pinnedOrders.map((o, idx) => buildOrderCardHtml(o, idx, false)).join("");
+      bindOrderActions(list);
+
+      if (flt && fltBody) {
+        flt.style.display = "flex";
+        fltTitle.innerHTML = `${ic("pin", "var(--copper)")} <span>${lang==="zh" ? "仓位悬浮追踪 (可拖拽)" : "Floating Tracker"}</span>`;
+        const firstA = evalOrderAdvice(pinnedOrders[0]);
+        fltMini.textContent = floatMinimized
+          ? `${firstA.symShort} ${firstA.pnlR>=0?"+":""}${firstA.pnlR.toFixed(2)}R · ${firstA.badgeTxt}`
+          : `${pinnedOrders.length}${lang==="zh"?"单追踪中":" active"}`;
+        fltBody.style.display = floatMinimized ? "none" : "block";
+        if (!floatMinimized) {
+          fltBody.innerHTML = pinnedOrders.map((o, idx) => buildOrderCardHtml(o, idx, true)).join("");
+          bindOrderActions(fltBody);
+        }
+      }
     }
 
     function classifySentiment(title) {
@@ -2247,6 +2361,53 @@
       copyPromptBtn.textContent = lang==="zh"?"已复制 ✓":"Copied ✓";
       setTimeout(() => copyPromptBtn.textContent = I18N[lang].copyBtn, 1500);
     });
+
+    // Draggable Floating Tracker Setup
+    (function initFloatDrag() {
+      const box = document.getElementById("floatingTracker");
+      const head = document.getElementById("floatDragHead");
+      const minBtn = document.getElementById("floatMinBtn");
+      if (!box || !head) return;
+      try {
+        const pos = JSON.parse(localStorage.getItem("vp_float_pos") || "null");
+        if (pos && typeof pos.x === "number" && typeof pos.y === "number") {
+          box.style.left = Math.max(8, Math.min(window.innerWidth - 120, pos.x)) + "px";
+          box.style.top = Math.max(8, Math.min(window.innerHeight - 60, pos.y)) + "px";
+          box.style.bottom = "auto";
+        }
+      } catch (e) {}
+
+      let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+      head.addEventListener("pointerdown", e => {
+        if (e.target === minBtn) return;
+        dragging = true;
+        const rect = box.getBoundingClientRect();
+        sx = e.clientX; sy = e.clientY; ox = rect.left; oy = rect.top;
+        box.style.bottom = "auto";
+        head.setPointerCapture(e.pointerId);
+      });
+      head.addEventListener("pointermove", e => {
+        if (!dragging) return;
+        const nx = Math.max(4, Math.min(window.innerWidth - box.offsetWidth - 4, ox + (e.clientX - sx)));
+        const ny = Math.max(4, Math.min(window.innerHeight - 44, oy + (e.clientY - sy)));
+        box.style.left = nx + "px";
+        box.style.top = ny + "px";
+      });
+      const stopDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        const r = box.getBoundingClientRect();
+        try { localStorage.setItem("vp_float_pos", JSON.stringify({ x: r.left, y: r.top })); } catch (e) {}
+      };
+      head.addEventListener("pointerup", stopDrag);
+      head.addEventListener("pointercancel", stopDrag);
+
+      minBtn.addEventListener("click", () => {
+        floatMinimized = !floatMinimized;
+        minBtn.textContent = floatMinimized ? (lang === "zh" ? "展开" : "Open") : (lang === "zh" ? "收起" : "Min");
+        renderPinnedOrders();
+      });
+    })();
 
     renderStaticIcons();
     renderPinnedOrders();
