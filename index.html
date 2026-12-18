@@ -428,9 +428,16 @@
           <input type="number" step="any" id="calcEntry" class="pill-input" placeholder="输入开仓价" />
         </div>
         <div class="input-group">
-          <label>&nbsp;</label>
-          <button class="pill-btn" id="fillLiveBtn" style="width:100%;justify-content:center;padding:10px;" data-i18n="fillLive">填入当前现价</button>
+          <label data-i18n="sizeLabel">仓位大小 (USDT 总价值，如 20U=2U×10倍)</label>
+          <input type="number" step="any" id="calcSize" class="pill-input" value="100" placeholder="例如 100" />
         </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <button class="pill-btn" id="fillLiveBtn" data-i18n="fillLive">填入现价</button>
+        <button class="pill-btn size-preset" data-size="20">20U 蚂蚁仓</button>
+        <button class="pill-btn size-preset active" data-size="100">100U 轻仓</button>
+        <button class="pill-btn size-preset" data-size="500">500U 中仓</button>
+        <button class="pill-btn size-preset" data-size="1000">1000U 重仓</button>
       </div>
       <div id="calcOutput"></div>
     </section>
@@ -475,7 +482,7 @@
         thName: "策略名称", thWin: "胜率", thNet: "净收益", thDD: "最大回撤",
         tabCalc: "📐 算止盈止损", tabNews: "📰 权威大新闻", tabPrompt: "🤖 复制问 AI",
         coinLabel: "币种", dirLabel: "方向", longBtn: "做多 Long", shortBtn: "做空 Short",
-        entryLabel: "开仓价", fillLive: "填入当前现价",
+        entryLabel: "开仓价", sizeLabel: "仓位大小 (USDT 总价值)", fillLive: "填入现价",
         promptHint: "已自动填好当前选中策略 + 实时价格，复制发给任何 AI 即可：", copyBtn: "一键复制提示词",
         footer: "Binance 公开实时流（免 Key 零权限） · 仅作客观数据参考，请用逐仓并带好止损。"
       },
@@ -488,7 +495,7 @@
         thName: "Strategy", thWin: "Win Rate", thNet: "Net Return", thDD: "Max DD",
         tabCalc: "📐 TP / SL Calc", tabNews: "📰 Macro News", tabPrompt: "🤖 Ask Any AI",
         coinLabel: "Coin", dirLabel: "Side", longBtn: "Long", shortBtn: "Short",
-        entryLabel: "Entry Price", fillLive: "Use Live Price",
+        entryLabel: "Entry Price", sizeLabel: "Position Size (USDT Value)", fillLive: "Use Live Price",
         promptHint: "Pre-filled with active strategy & live prices — copy to any AI:", copyBtn: "Copy Prompt",
         footer: "Binance Public Stream (No API Key) · Educational data only, always use Isolated Margin + Stop Loss."
       }
@@ -793,6 +800,7 @@
     function runCalc() {
       const sym = document.getElementById("calcCoin").value;
       const entry = parseFloat(document.getElementById("calcEntry").value);
+      const size = parseFloat(document.getElementById("calcSize").value) || 100;
       const bars = state[sym].k1;
       if (!entry || !bars.length) return;
       const liveP = state[sym].price || bars[bars.length - 1].c;
@@ -801,12 +809,24 @@
       const atrSL = calcDir === "LONG" ? entry - 1.2 * atr : entry + 1.2 * atr;
       const sl = calcDir === "LONG" ? Math.min(structSL, atrSL) : Math.max(structSL, atrSL);
       const r = Math.abs(entry - sl) || 1;
+      const slPct = r / entry;
       const tp1 = calcDir === "LONG" ? entry + r : entry - r;
       const tp15 = calcDir === "LONG" ? entry + 1.5*r : entry - 1.5*r;
       const tp2 = calcDir === "LONG" ? entry + 2*r : entry - 2*r;
 
       const pnlPoints = calcDir === "LONG" ? (liveP - entry) : (entry - liveP);
       const pnlR = pnlPoints / r;
+      const pnlUsdt = size * (pnlPoints / entry);
+      const lossUsdt = size * slPct;
+      const gain15Usdt = lossUsdt * 1.5;
+      const gain2Usdt = lossUsdt * 2;
+
+      let sizeJudge = "";
+      if (size <= 50) sizeJudge = lang === "zh" ? "🐜 蚂蚁仓（心态最稳，适合练手）" : "🐜 Tiny / Practice size";
+      else if (size <= 300) sizeJudge = lang === "zh" ? "👌 轻仓（稳健，适合日常跟单）" : "👌 Light / Steady size";
+      else if (size <= 800) sizeJudge = lang === "zh" ? "⚖️ 中仓（注意严格执行止损）" : "⚖️ Medium size (Strict SL)";
+      else sizeJudge = lang === "zh" ? `⚠️ 偏重仓（打损一次亏 ${lossUsdt.toFixed(1)}U，切忌扛单）` : `⚠️ Heavy size (-${lossUsdt.toFixed(1)}U at SL)`;
+
       const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[0];
       const ev = evalLive(sym, strat);
       const trendAligned = ev.trend === calcDir;
@@ -816,20 +836,20 @@
         adviceBadge = lang === "zh" ? "🔴 建议立刻止损平仓：现价已击穿止损防线，不要硬扛！" : "🔴 Close / Stop Out Now: Price breached SL.";
         adviceColor = "var(--rose)";
       } else if (pnlR >= 1.5) {
-        adviceBadge = lang === "zh" ? `🟢 建议止盈落袋：已浮盈 +${pnlR.toFixed(1)}R，达到蚂蚁仓全平目标，可直接平仓或留极小仓位保本博更高！` : `🟢 Take Profit Now: Up +${pnlR.toFixed(1)}R.`;
+        adviceBadge = lang === "zh" ? `🟢 建议止盈落袋：已赚 +${pnlUsdt.toFixed(2)}U（+${pnlR.toFixed(1)}R），达到目标可直接落袋！` : `🟢 Take Profit Now: +${pnlUsdt.toFixed(2)}U.`;
         adviceColor = "var(--sage)";
       } else if (pnlR >= 1.0) {
-        adviceBadge = lang === "zh" ? `🟢 建议平一半 + 止损移到 ${fmt(entry, sym)} 保本：已赚够 1 倍空间，先把本金锁死，剩下博 ${fmt(tp2, sym)}！` : `🟢 Close 50% & Move SL to Breakeven (${fmt(entry, sym)}).`;
+        adviceBadge = lang === "zh" ? `🟢 建议平一半 + 止损移到 ${fmt(entry, sym)} 保本：已赚 +${pnlUsdt.toFixed(2)}U，先锁本金！` : `🟢 Close 50% & Move SL to Breakeven (${fmt(entry, sym)}).`;
         adviceColor = "var(--sage)";
       } else if (pnlR >= 0) {
         adviceBadge = trendAligned
-          ? (lang === "zh" ? `🟡 建议持有观望：当前小幅浮盈（+${pnlR.toFixed(2)}R）且顺着大方向，挂好止损拿住等 TP1！` : `🟡 Hold & Watch: Small profit (+${pnlR.toFixed(2)}R), aligned with trend.`)
-          : (lang === "zh" ? `🟠 建议落袋或保本：虽有浮盈（+${pnlR.toFixed(2)}R），但当前大周期方向与你相反，建议先平一部分或移到保本损！` : `🟠 Caution / Trim: Counter-trend profit, consider taking profit.`);
+          ? (lang === "zh" ? `🟡 建议持有观望：当前浮盈 +${pnlUsdt.toFixed(2)}U 且顺着大方向，挂好止损拿住！` : `🟡 Hold & Watch: +${pnlUsdt.toFixed(2)}U, trend aligned.`)
+          : (lang === "zh" ? `🟠 建议落袋或保本：虽赚 +${pnlUsdt.toFixed(2)}U，但大方向与你相反，建议先跑或移保本！` : `🟠 Trim / Breakeven: Counter-trend profit.`);
         adviceColor = trendAligned ? "var(--amber)" : "var(--copper)";
       } else {
         adviceBadge = trendAligned
-          ? (lang === "zh" ? `🟡 建议持有观望：当前浮亏 ${pnlR.toFixed(2)}R，未到止损线且大方向仍顺势，别乱手动提前割。` : `🟡 Hold & Watch: Down ${pnlR.toFixed(2)}R, SL intact & trend aligned.`)
-          : (lang === "zh" ? `🔴 建议趁反抽减仓/平仓：当前浮亏 ${pnlR.toFixed(2)}R 且大方向已转逆势，切勿加仓死扛，到 ${fmt(sl, sym)} 坚决走！` : `🔴 Caution / Close on Bounce: Counter-trend drawdown (${pnlR.toFixed(2)}R).`);
+          ? (lang === "zh" ? `🟡 建议持有观望：当前浮亏 ${pnlUsdt.toFixed(2)}U，未破止损且顺势，别乱手动割。` : `🟡 Hold & Watch: ${pnlUsdt.toFixed(2)}U, SL intact.`)
+          : (lang === "zh" ? `🔴 建议趁反抽减仓/平仓：浮亏 ${pnlUsdt.toFixed(2)}U 且逆势，到 ${fmt(sl, sym)} 坚决走！` : `🔴 Close on Bounce: Counter-trend drawdown.`);
         adviceColor = trendAligned ? "var(--amber)" : "var(--rose)";
       }
 
@@ -837,10 +857,11 @@
         <div class="action-box" style="margin-bottom:10px;border-color:${adviceColor};color:${adviceColor};font-size:13.5px;">
           ${adviceBadge}
         </div>
-        <div class="ledger-row"><span>${lang==="zh"?"当前现价 / 浮动盈亏":"Live / PnL"}</span><strong>${fmt(liveP, sym)} (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</strong></div>
-        <div class="ledger-row"><span>${lang==="zh"?"建议止损":"Suggested SL"}</span><strong style="color:var(--rose)">${fmt(sl, sym)} (-${(r/entry*100).toFixed(2)}%)</strong></div>
-        <div class="ledger-row"><span>${lang==="zh"?"蚂蚁仓全平止盈 (1.5:1)":"Fixed TP (1.5:1)"}</span><strong style="color:var(--sage)">${fmt(tp15, sym)}</strong></div>
-        <div class="ledger-row"><span>${lang==="zh"?"分批止盈 TP1(保本) / TP2":"TP1(BE) / TP2"}</span><strong style="color:var(--sage)">${fmt(tp1, sym)} / ${fmt(tp2, sym)}</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"仓位评估":"Size Check"}</span><strong>${sizeJudge}</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"当前现价 / 浮动盈亏":"Live / PnL"}</span><strong>${fmt(liveP, sym)} (${pnlUsdt>=0?"+":""}${pnlUsdt.toFixed(2)}U)</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"建议止损（最多亏）":"Suggested SL"}</span><strong style="color:var(--rose)">${fmt(sl, sym)} (-${lossUsdt.toFixed(2)}U)</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"1.5倍止盈（能赚）":"1.5R Target"}</span><strong style="color:var(--sage)">${fmt(tp15, sym)} (+${gain15Usdt.toFixed(2)}U)</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"分批 TP1(保本) / TP2":"TP1(BE) / TP2"}</span><strong style="color:var(--sage)">${fmt(tp1, sym)} / ${fmt(tp2, sym)} (+${gain2Usdt.toFixed(2)}U)</strong></div>
       `;
     }
 
@@ -936,6 +957,16 @@
     document.getElementById("calcShortBtn").addEventListener("click", () => { calcDir="SHORT"; calcShortBtn.className="seg-btn active-short"; calcLongBtn.className="seg-btn"; runCalc(); });
     document.getElementById("fillLiveBtn").addEventListener("click", () => { const sym=calcCoin.value; if(state[sym].price){ calcEntry.value=fmt(state[sym].price,sym); runCalc(); } });
     document.getElementById("calcEntry").addEventListener("input", runCalc);
+    document.getElementById("calcSize").addEventListener("input", () => {
+      document.querySelectorAll(".size-preset").forEach(x => x.classList.remove("active"));
+      runCalc();
+    });
+    document.querySelectorAll(".size-preset").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll(".size-preset").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      document.getElementById("calcSize").value = b.getAttribute("data-size");
+      runCalc();
+    }));
     document.getElementById("calcCoin").addEventListener("change", () => { const sym=calcCoin.value; if(state[sym].price){ calcEntry.value=fmt(state[sym].price,sym); runCalc(); } });
     document.getElementById("copyPromptBtn").addEventListener("click", () => {
       aiPrompt.select(); navigator.clipboard.writeText(aiPrompt.value);
