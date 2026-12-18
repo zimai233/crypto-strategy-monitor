@@ -278,6 +278,45 @@
       padding: 14px 18px;
     }
 
+    /* Toast Alert Stack */
+    .toast-stack {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 340px;
+      width: calc(100vw - 32px);
+      pointer-events: none;
+    }
+    .toast-item {
+      pointer-events: auto;
+      background: var(--carbon);
+      border: 1px solid var(--slate);
+      border-left: 3px solid var(--copper);
+      border-radius: 10px;
+      padding: 11px 13px;
+      font-size: 12.5px;
+      color: var(--bone);
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      animation: toastIn 0.2s ease-out;
+    }
+    .toast-title { font-weight: 600; color: var(--white); margin-bottom: 2px; }
+    .toast-close {
+      margin-left: auto;
+      background: none;
+      border: none;
+      color: var(--fog);
+      cursor: pointer;
+      font-size: 14px;
+      line-height: 1;
+    }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
     /* Minimal Chart */
     .chart-wrap {
       background: var(--obsidian);
@@ -575,9 +614,12 @@
 
     <!-- Step 3: Exposed Calculator & Authoritative News -->
     <section class="exposed-grid">
-      <!-- Calculator -->
+      <!-- Calculator / Position Tracker -->
       <div class="panel-card">
-        <h3 class="panel-title" style="display:flex;align-items:center;gap:8px;"><span id="iconCalcTitle"></span><span data-i18n="tabCalc">算止盈止损</span></h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
+          <h3 class="panel-title" style="display:flex;align-items:center;gap:8px;margin-bottom:0;"><span id="iconCalcTitle"></span><span data-i18n="tabCalc">仓位追踪（该不该拿）</span></h3>
+          <span style="font-size:11px;color:var(--fog);" data-i18n="trackerSub">输入仓位 · 随行情实时预警</span>
+        </div>
         <input type="hidden" id="calcCoin" value="BTCUSDT" />
         <input type="hidden" id="calcTier" value="light" />
         <div class="form-row">
@@ -650,6 +692,7 @@
       Binance 公开实时流（免 Key 零权限） · 仅作客观数据参考，请用逐仓并带好止损。
     </footer>
   </div>
+  <div class="toast-stack" id="toastStack"></div>
 
   <script>
     const REST_BASE = "https://data-api.binance.vision/api/v3";
@@ -666,17 +709,17 @@
       zh: {
         brandTitle: "合约小雷达",
         subtitle: "极简跟单 · 只看“现在能不能做”",
-        soundOff: "声音: 关", soundOn: "声音: 开",
+        soundOff: "提醒: 关", soundOn: "提醒: 开",
         weatherTitle: "七日行情晴雨表", weatherSub: "过去 7 天大盘天气一目了然（基于 BTC 日线）",
         pulseLabel: "未来 1 小时大盘：", nextClose: "收线倒计时：",
         btcName: "大饼", ethName: "二饼",
         lbEyebrow: "点哪一行，上面就按哪个策略给你算", lbTitle: "策略排行榜（综合评分排序）",
         thName: "策略名称", thWin: "胜率", thNet: "净收益", thDD: "最大回撤",
-        tabCalc: "算止盈止损", tabNews: "权威大新闻", tabPrompt: "复制问 AI",
+        tabCalc: "仓位追踪（该不该拿）", trackerSub: "输入仓位 · 随行情实时预警", tabNews: "权威大新闻", tabPrompt: "复制问 AI",
         coinLabel: "币种", dirLabel: "方向", longBtn: "做多 Long", shortBtn: "做空 Short",
         entryLabel: "开仓价", sizeLabel: "仓位", fillLive: "填入现价",
         tierAnt: "蚂蚁仓", tierLight: "轻仓", tierMid: "中仓", tierHeavy: "偏重仓",
-        pinOrder: "挂单监控", pinnedTitle: "我的挂单实时监控（自动随现价更新）",
+        pinOrder: "加入追踪", pinnedTitle: "追踪中的仓位（随行情实时判断该不该拿）",
         legReal: "实际走势", legPred: "预测1H", legSup: "支撑", legRes: "压力", legEntry: "做单位置",
         promptHint: "随时复制发给任何 AI（已填好当前策略 + 实时价格）", togglePrompt: "展开查看", copyBtn: "一键复制提示词",
         footer: "Binance 公开实时流（免 Key 零权限） · 仅作客观数据参考，请用逐仓并带好止损。"
@@ -684,17 +727,17 @@
       en: {
         brandTitle: "Contract Radar",
         subtitle: "Minimalist Radar · Know Instantly When to Act",
-        soundOff: "Sound: OFF", soundOn: "Sound: ON",
+        soundOff: "Alerts: OFF", soundOn: "Alerts: ON",
         weatherTitle: "7-Day Market Weather", weatherSub: "Past 7 days BTC daily weather at a glance",
         pulseLabel: "Next 1H Outlook: ", nextClose: "Close In: ",
         btcName: "Bitcoin", ethName: "Ethereum",
         lbEyebrow: "Click any strategy to apply above", lbTitle: "Strategy Leaderboard",
         thName: "Strategy", thWin: "Win Rate", thNet: "Net Return", thDD: "Max DD",
-        tabCalc: "TP / SL Calc", tabNews: "Macro News", tabPrompt: "Ask Any AI",
+        tabCalc: "Position Tracker", trackerSub: "Live Hold / Exit Alerts", tabNews: "Macro News", tabPrompt: "Ask Any AI",
         coinLabel: "Coin", dirLabel: "Side", longBtn: "Long", shortBtn: "Short",
         entryLabel: "Entry Price", sizeLabel: "Position", fillLive: "Use Live",
         tierAnt: "Tiny", tierLight: "Light", tierMid: "Medium", tierHeavy: "Heavy",
-        pinOrder: "Track Position", pinnedTitle: "Tracked Positions (Live Alerts)",
+        pinOrder: "Track Position", pinnedTitle: "Tracked Positions (Live Hold/Exit Verdict)",
         legReal: "Actual", legPred: "1H Forecast", legSup: "Support", legRes: "Resistance", legEntry: "Entry Zone",
         promptHint: "Copy prompt for any AI (pre-filled with live data)", togglePrompt: "Show", copyBtn: "Copy Prompt",
         footer: "Binance Public Stream (No API Key) · Educational data only, always use Isolated Margin + Stop Loss."
@@ -1265,11 +1308,13 @@
           act.innerHTML = lang === "zh"
             ? `<strong>现在开多 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
             : `<strong>LONG @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`;
+          triggerAlert(`sig_${sym}_${strat.id}_LONG`, `${sym.replace("USDT","")} 触发做多信号`, `策略【${strat.nameZh}】@ ${fmt(ev.entry, sym)} · 止损 ${fmt(ev.sl, sym)}`, "good", 600000);
         } else if (ev.sig === "SHORT") {
           badge.className = "status-pill st-short"; badge.innerHTML = `${ic("trending-down", "var(--rose)")} ${lang === "zh" ? "现在可做空" : "SHORT NOW"}`;
           act.innerHTML = lang === "zh"
             ? `<strong>现在开空 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
             : `<strong>SHORT @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`;
+          triggerAlert(`sig_${sym}_${strat.id}_SHORT`, `${sym.replace("USDT","")} 触发做空信号`, `策略【${strat.nameZh}】@ ${fmt(ev.entry, sym)} · 止损 ${fmt(ev.sl, sym)}`, "danger", 600000);
         } else if (ev.trend === "NONE") {
           badge.className = "status-pill st-off"; badge.innerHTML = `${ic("pause", "var(--fog)")} ${lang === "zh" ? "先别做" : "Wait"}`;
           act.innerHTML = lang === "zh"
@@ -1374,6 +1419,62 @@
       `;
     }
 
+    let audioCtx = null;
+    const firedAlerts = new Map();
+
+    function ensureAudio() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    }
+
+    function playAlertTone(level = "info") {
+      if (!soundOn) return;
+      ensureAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const notes = level === "danger" ? [440, 330, 440] : level === "good" ? [587, 880] : [523, 659];
+      notes.forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = level === "danger" ? "triangle" : "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.14);
+        gain.gain.setValueAtTime(0.001, now + i * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.11, now + i * 0.14 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.13);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now + i * 0.14); osc.stop(now + i * 0.14 + 0.14);
+      });
+    }
+
+    function showToast(title, body, level = "info") {
+      const stack = document.getElementById("toastStack");
+      if (!stack) return;
+      const color = level === "danger" ? "var(--rose)" : level === "good" ? "var(--sage)" : "var(--copper)";
+      const iconName = level === "danger" ? "alert-triangle" : level === "good" ? "check-circle" : "bell";
+      const el = document.createElement("div");
+      el.className = "toast-item";
+      el.style.borderLeftColor = color;
+      el.innerHTML = `${ic(iconName, color)}<div><div class="toast-title">${title}</div><div style="color:var(--mist);line-height:1.4;">${body}</div></div><button class="toast-close">×</button>`;
+      el.querySelector(".toast-close").addEventListener("click", () => el.remove());
+      stack.appendChild(el);
+      while (stack.children.length > 3) stack.removeChild(stack.firstChild);
+      setTimeout(() => { if (el.parentNode) el.remove(); }, 9000);
+    }
+
+    function triggerAlert(key, title, body, level = "info", cooldownMs = 300000) {
+      const now = Date.now();
+      const prev = firedAlerts.get(key) || 0;
+      if (now - prev < cooldownMs) return;
+      firedAlerts.set(key, now);
+      showToast(title, body, level);
+      playAlertTone(level);
+      if (soundOn && "Notification" in window && Notification.permission === "granted") {
+        try { new Notification(title, { body }); } catch (e) {}
+      }
+    }
+
     let pinnedOrders = [];
     try { pinnedOrders = JSON.parse(localStorage.getItem("vp_pinned_orders") || "[]"); } catch (e) {}
 
@@ -1387,43 +1488,100 @@
       if (!pinnedOrders.length) { wrap.style.display = "none"; return; }
       wrap.style.display = "block";
 
+      const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[0];
       const tierMap = { ant: "蚂蚁仓", light: "轻仓", mid: "中仓", heavy: "偏重仓" };
       list.innerHTML = pinnedOrders.map((o, idx) => {
+        const symShort = o.sym.replace("USDT", "");
         const liveP = state[o.sym]?.price || o.entry;
-        const r = Math.abs(o.entry - o.sl) || 1;
+        const r = Math.abs(o.entry - o.sl) || (o.entry * 0.008);
+        const pnlPct = ((o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / o.entry) * 100;
         const pnlR = (o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / r;
 
-        let warnTxt = "", warnColor = "var(--mist)", warnIc = "clock";
+        let trendAligned = true, nearSR = false;
+        if (state[o.sym]?.k1?.length >= 50) {
+          const ev = evalLive(o.sym, strat);
+          trendAligned = ev.trend === o.dir || ev.trend === "NONE";
+          const sr = getSR(state[o.sym].k1, liveP);
+          if (o.dir === "LONG" && sr.res > liveP && (sr.res - liveP) / liveP < 0.004) nearSR = true;
+          if (o.dir === "SHORT" && sr.sup < liveP && (liveP - sr.sup) / liveP < 0.004) nearSR = true;
+        }
+        const isHeavy = o.tier === "mid" || o.tier === "heavy";
+
+        let badgeTxt = lang === "zh" ? "继续拿着" : "HOLD", warnTxt = "", warnColor = "var(--amber)", warnIc = "clock";
         if (pnlR <= -1.0) {
-          warnTxt = "警告：已触发止损线！建议立刻平仓"; warnColor = "var(--rose)"; warnIc = "alert-triangle";
+          badgeTxt = lang === "zh" ? "立刻平仓" : "EXIT NOW";
+          warnTxt = lang === "zh" ? "已破止损位！别扛单，立刻离场" : "Breached SL! Close now.";
+          warnColor = "var(--rose)"; warnIc = "alert-triangle";
+          triggerAlert(`sl_${o.sym}_${o.entry}`, `${symShort} 触发止损警报`, `现价 ${fmt(liveP, o.sym)} 已跌破止损 ${fmt(o.sl, o.sym)}，建议立刻平仓`, "danger");
         } else if (pnlR >= 1.5) {
-          warnTxt = "到达 1.5倍止盈目标！建议落袋"; warnColor = "var(--sage)"; warnIc = "check-circle";
+          badgeTxt = lang === "zh" ? "止盈落袋" : "TAKE PROFIT";
+          warnTxt = lang === "zh" ? "已达 1.5 倍止盈目标，落袋为安" : "Hit 1.5R target! Lock in profit.";
+          warnColor = "var(--sage)"; warnIc = "check-circle";
+          triggerAlert(`tp15_${o.sym}_${o.entry}`, `${symShort} 到达 1.5R 止盈`, `现价 ${fmt(liveP, o.sym)}（+${pnlR.toFixed(2)}R），建议落袋`, "good");
         } else if (pnlR >= 1.0) {
-          warnTxt = `到达 TP1！建议平一半，止损移到 ${fmt(o.entry, o.sym)} 保本`; warnColor = "var(--sage)"; warnIc = "check-circle";
+          badgeTxt = lang === "zh" ? "减半+保本" : "TRIM & BE";
+          warnTxt = lang === "zh" ? `到达第一目标！平一半，止损移到 ${fmt(o.entry, o.sym)} 保本` : `Hit TP1! Close 50% & move SL to ${fmt(o.entry, o.sym)}.`;
+          warnColor = "var(--sage)"; warnIc = "check-circle";
+          triggerAlert(`tp1_${o.sym}_${o.entry}`, `${symShort} 到达第一止盈`, `建议平一半，止损移至开仓价 ${fmt(o.entry, o.sym)} 保本`, "good");
+        } else if (!trendAligned && pnlR < 0.2) {
+          badgeTxt = lang === "zh" ? (isHeavy ? "建议减仓" : "反抽快跑") : "TRIM / EXIT";
+          warnTxt = lang === "zh"
+            ? (isHeavy ? "行情已转逆势且仓位偏重！趁反抽立刻减仓或平掉" : `大方向已转逆势，趁反抽少亏离场，破 ${fmt(o.sl, o.sym)} 坚决走`)
+            : "Trend flipped against you — consider exiting on bounce.";
+          warnColor = "var(--rose)"; warnIc = "alert-triangle";
+          triggerAlert(`flip_${o.sym}_${o.entry}`, `${symShort} 趋势反转预警`, `你的 ${o.dir==="LONG"?"多":"空"}单已转为逆势，注意控制风险`, "danger", 600000);
         } else if (pnlR < -0.7) {
-          warnTxt = `警告：快接近止损 ${fmt(o.sl, o.sym)}，做好离场准备`; warnColor = "var(--copper)"; warnIc = "alert-triangle";
+          badgeTxt = lang === "zh" ? "高危预警" : "NEAR SL";
+          warnTxt = lang === "zh" ? `距止损仅剩 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点，做好离场准备` : `Approaching SL ${fmt(o.sl, o.sym)}!`;
+          warnColor = "var(--copper)"; warnIc = "alert-triangle";
+          triggerAlert(`nearsl_${o.sym}_${o.entry}`, `${symShort} 接近止损线`, `现价 ${fmt(liveP, o.sym)}，距离止损 ${fmt(o.sl, o.sym)} 很近`, "danger");
+        } else if (nearSR && pnlR > 0.25) {
+          badgeTxt = lang === "zh" ? "遇阻/撑" : "NEAR S/R";
+          warnTxt = lang === "zh" ? "前方临近强支撑/压力，可先落袋一部分或移保本" : "Near key S/R — consider locking partial profit.";
+          warnColor = "var(--sage)"; warnIc = "check-circle";
         } else {
-          warnTxt = `持仓中 · 距止损 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点`; warnColor = "var(--amber)"; warnIc = "clock";
+          warnTxt = trendAligned
+            ? (lang === "zh" ? `顺势持仓中 · 距止损 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点` : `Trend-aligned · ${fmt(Math.abs(liveP - o.sl), o.sym)} to SL`)
+            : (lang === "zh" ? `逆势观察中 · 破 ${fmt(o.sl, o.sym)} 必须走` : `Counter-trend · Strict SL ${fmt(o.sl, o.sym)}`);
         }
 
+        const canBE = pnlR >= 0.35 && Math.abs(o.sl - o.entry) > 1e-6;
         return `
-          <div class="action-box" style="margin-bottom:8px;padding:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-              <strong>${o.sym.replace("USDT","")} ${o.dir==="LONG"?"做多":"做空"} (${tierMap[o.tier]||"轻仓"}) @ ${fmt(o.entry, o.sym)}</strong>
-              <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 9px;font-size:11px;">平仓移除</button>
+          <div class="action-box" style="margin-bottom:8px;padding:12px;border-left-color:${warnColor};">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+              <strong>${symShort} ${o.dir==="LONG"?"做多":"做空"} (${tierMap[o.tier]||"轻仓"}) @ ${fmt(o.entry, o.sym)}</strong>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="news-badge" style="color:${warnColor};">${badgeTxt}</span>
+                ${canBE ? `<button class="pill-btn move-be" data-idx="${idx}" style="padding:2px 8px;font-size:11px;color:var(--sage);border-color:rgba(110,194,149,0.5);">移保本</button>` : ""}
+                <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 8px;font-size:11px;">已平仓</button>
+              </div>
             </div>
-            <div style="color:${warnColor};font-size:13px;font-weight:500;margin-bottom:4px;display:flex;align-items:center;gap:6px;">${ic(warnIc, warnColor)}<span>${warnTxt} (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</span></div>
-            <div style="font-size:12px;color:var(--fog);">止损 ${fmt(o.sl, o.sym)} · TP1 ${fmt(o.tp1, o.sym)} · 1.5倍 ${fmt(o.tp15, o.sym)} · TP2 ${fmt(o.tp2, o.sym)}</div>
+            <div style="color:${warnColor};font-size:13px;font-weight:500;margin-bottom:4px;display:flex;align-items:center;gap:6px;">
+              ${ic(warnIc, warnColor)}<span>${warnTxt}（${pnlPct>=0?"+":""}${pnlPct.toFixed(2)}% / ${pnlR>=0?"+":""}${pnlR.toFixed(2)}R）</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--fog);">
+              现价 ${fmt(liveP, o.sym)} · 方向: <span style="color:${trendAligned?"var(--sage)":"var(--rose)"}">${trendAligned?"顺势":"逆势"}</span> · 止损 ${fmt(o.sl, o.sym)} · TP1 ${fmt(o.tp1, o.sym)} · TP2 ${fmt(o.tp2, o.sym)}
+            </div>
           </div>
         `;
       }).join("");
+
+      list.querySelectorAll(".move-be").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const i = +btn.getAttribute("data-idx");
+          pinnedOrders[i].sl = pinnedOrders[i].entry;
+          savePinned();
+          showToast("已设为保本止损", `${pinnedOrders[i].sym.replace("USDT","")} 止损已移至开仓价 ${fmt(pinnedOrders[i].entry, pinnedOrders[i].sym)}`, "good");
+          renderPinnedOrders();
+        });
+      });
 
       list.querySelectorAll(".remove-pin").forEach(btn => {
         btn.addEventListener("click", () => {
           pinnedOrders.splice(+btn.getAttribute("data-idx"), 1);
           savePinned();
           renderStaticIcons();
-    renderPinnedOrders();
+          renderPinnedOrders();
         });
       });
     }
@@ -1577,12 +1735,22 @@
       document.getElementById("iconBotTitle").innerHTML = ic("bot", "var(--copper)");
       document.getElementById("pinOrderBtn").innerHTML = `${ic("pin", "#000")} <span data-i18n="pinOrder">${I18N[lang].pinOrder}</span>`;
       document.getElementById("pinnedTitleBar").innerHTML = `${ic("pin", "var(--copper)")} <span data-i18n="pinnedTitle">${I18N[lang].pinnedTitle}</span>`;
-      document.getElementById("soundToggle").innerHTML = `${ic(soundOn ? "bell" : "bell-off")} <span>${soundOn ? I18N[lang].soundOn : I18N[lang].soundOff}</span>`;
+      const stBtn = document.getElementById("soundToggle");
+      stBtn.className = soundOn ? "pill-btn active" : "pill-btn";
+      stBtn.innerHTML = `${ic(soundOn ? "bell" : "bell-off", soundOn ? "var(--copper)" : "currentColor")} <span>${soundOn ? I18N[lang].soundOn : I18N[lang].soundOff}</span>`;
     }
 
     document.getElementById("soundToggle").addEventListener("click", () => {
       soundOn = !soundOn;
       renderStaticIcons();
+      if (soundOn) {
+        ensureAudio();
+        playAlertTone("good");
+        if ("Notification" in window && Notification.permission === "default") {
+          Notification.requestPermission().catch(() => {});
+        }
+        showToast(lang === "zh" ? "实时提醒已开启" : "Alerts Enabled", lang === "zh" ? "触发开单信号或追踪仓位异动时将响铃并弹窗提醒" : "Sound & popup alerts active for signals and tracked positions", "good");
+      }
     });
     document.getElementById("lbCoinBTC").addEventListener("click", () => { lbCoin="BTCUSDT"; lbCoinBTC.className="seg-pill active"; lbCoinETH.className="seg-pill"; renderLeaderboard(); });
     document.getElementById("lbCoinETH").addEventListener("click", () => { lbCoin="ETHUSDT"; lbCoinETH.className="seg-pill active"; lbCoinBTC.className="seg-pill"; renderLeaderboard(); });
