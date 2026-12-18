@@ -794,18 +794,52 @@
       const entry = parseFloat(document.getElementById("calcEntry").value);
       const bars = state[sym].k1;
       if (!entry || !bars.length) return;
+      const liveP = state[sym].price || bars[bars.length - 1].c;
       const atr = calcATR(bars, 14);
       const structSL = calcDir === "LONG" ? Math.min(...bars.slice(-4,-1).map(b=>b.l))*0.998 : Math.max(...bars.slice(-4,-1).map(b=>b.h))*1.002;
       const atrSL = calcDir === "LONG" ? entry - 1.2 * atr : entry + 1.2 * atr;
       const sl = calcDir === "LONG" ? Math.min(structSL, atrSL) : Math.max(structSL, atrSL);
-      const r = Math.abs(entry - sl);
+      const r = Math.abs(entry - sl) || 1;
       const tp1 = calcDir === "LONG" ? entry + r : entry - r;
       const tp15 = calcDir === "LONG" ? entry + 1.5*r : entry - 1.5*r;
       const tp2 = calcDir === "LONG" ? entry + 2*r : entry - 2*r;
+
+      const pnlPoints = calcDir === "LONG" ? (liveP - entry) : (entry - liveP);
+      const pnlR = pnlPoints / r;
+      const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[0];
+      const ev = evalLive(sym, strat);
+      const trendAligned = ev.trend === calcDir;
+
+      let adviceBadge = "", adviceColor = "var(--amber)";
+      if (pnlR <= -1.0) {
+        adviceBadge = lang === "zh" ? "🔴 建议立刻止损平仓：现价已击穿止损防线，不要硬扛！" : "🔴 Close / Stop Out Now: Price breached SL.";
+        adviceColor = "var(--rose)";
+      } else if (pnlR >= 1.5) {
+        adviceBadge = lang === "zh" ? `🟢 建议止盈落袋：已浮盈 +${pnlR.toFixed(1)}R，达到蚂蚁仓全平目标，可直接平仓或留极小仓位保本博更高！` : `🟢 Take Profit Now: Up +${pnlR.toFixed(1)}R.`;
+        adviceColor = "var(--sage)";
+      } else if (pnlR >= 1.0) {
+        adviceBadge = lang === "zh" ? `🟢 建议平一半 + 止损移到 ${fmt(entry, sym)} 保本：已赚够 1 倍空间，先把本金锁死，剩下博 ${fmt(tp2, sym)}！` : `🟢 Close 50% & Move SL to Breakeven (${fmt(entry, sym)}).`;
+        adviceColor = "var(--sage)";
+      } else if (pnlR >= 0) {
+        adviceBadge = trendAligned
+          ? (lang === "zh" ? `🟡 建议持有观望：当前小幅浮盈（+${pnlR.toFixed(2)}R）且顺着大方向，挂好止损拿住等 TP1！` : `🟡 Hold & Watch: Small profit (+${pnlR.toFixed(2)}R), aligned with trend.`)
+          : (lang === "zh" ? `🟠 建议落袋或保本：虽有浮盈（+${pnlR.toFixed(2)}R），但当前大周期方向与你相反，建议先平一部分或移到保本损！` : `🟠 Caution / Trim: Counter-trend profit, consider taking profit.`);
+        adviceColor = trendAligned ? "var(--amber)" : "var(--copper)";
+      } else {
+        adviceBadge = trendAligned
+          ? (lang === "zh" ? `🟡 建议持有观望：当前浮亏 ${pnlR.toFixed(2)}R，未到止损线且大方向仍顺势，别乱手动提前割。` : `🟡 Hold & Watch: Down ${pnlR.toFixed(2)}R, SL intact & trend aligned.`)
+          : (lang === "zh" ? `🔴 建议趁反抽减仓/平仓：当前浮亏 ${pnlR.toFixed(2)}R 且大方向已转逆势，切勿加仓死扛，到 ${fmt(sl, sym)} 坚决走！` : `🔴 Caution / Close on Bounce: Counter-trend drawdown (${pnlR.toFixed(2)}R).`);
+        adviceColor = trendAligned ? "var(--amber)" : "var(--rose)";
+      }
+
       document.getElementById("calcOutput").innerHTML = `
-        <div class="ledger-row"><span>建议止损</span><strong style="color:var(--rose)">${fmt(sl, sym)} (-${(r/entry*100).toFixed(2)}%)</strong></div>
-        <div class="ledger-row"><span>蚂蚁仓全平止盈 (1.5:1)</span><strong style="color:var(--sage)">${fmt(tp15, sym)}</strong></div>
-        <div class="ledger-row"><span>分批止盈 TP1(保本) / TP2</span><strong style="color:var(--sage)">${fmt(tp1, sym)} / ${fmt(tp2, sym)}</strong></div>
+        <div class="action-box" style="margin-bottom:10px;border-color:${adviceColor};color:${adviceColor};font-size:13.5px;">
+          ${adviceBadge}
+        </div>
+        <div class="ledger-row"><span>${lang==="zh"?"当前现价 / 浮动盈亏":"Live / PnL"}</span><strong>${fmt(liveP, sym)} (${pnlR>=0?"+":""}${pnlR.toFixed(2)}R)</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"建议止损":"Suggested SL"}</span><strong style="color:var(--rose)">${fmt(sl, sym)} (-${(r/entry*100).toFixed(2)}%)</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"蚂蚁仓全平止盈 (1.5:1)":"Fixed TP (1.5:1)"}</span><strong style="color:var(--sage)">${fmt(tp15, sym)}</strong></div>
+        <div class="ledger-row"><span>${lang==="zh"?"分批止盈 TP1(保本) / TP2":"TP1(BE) / TP2"}</span><strong style="color:var(--sage)">${fmt(tp1, sym)} / ${fmt(tp2, sym)}</strong></div>
       `;
     }
 
