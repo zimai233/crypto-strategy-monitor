@@ -690,7 +690,33 @@
       <div class="panel-card">
         <div class="panel-head">
           <h3 class="panel-title"><span id="iconCalcTitle"></span><span data-i18n="tabCalc">持仓盯盘</span></h3>
-          <span class="strip-meta" data-i18n="trackerSub">实时算回报 · 提醒止盈止损与滚仓</span>
+          <button type="button" class="pill-btn" id="prefsToggleBtn" style="padding:3px 10px;font-size:11px;">⚙ <span data-i18n="prefsBtn">动作参数</span></button>
+        </div>
+        <div id="prefsDrawer" style="display:none;margin-bottom:12px;padding:10px 12px;background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;font-size:11.5px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <span style="color:var(--text-2);" data-i18n="prefBE">移保本偏移</span>
+            <div class="seg-bar" style="padding:2px;">
+              <button class="seg-pill" style="padding:2px 8px;font-size:11px;" data-pbe="0">0%</button>
+              <button class="seg-pill active-accent" style="padding:2px 8px;font-size:11px;" data-pbe="0.1">+0.1%</button>
+              <button class="seg-pill" style="padding:2px 8px;font-size:11px;" data-pbe="0.2">+0.2%</button>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <span style="color:var(--text-2);" data-i18n="prefClose">分批平仓</span>
+            <div class="seg-bar" style="padding:2px;">
+              <button class="seg-pill" style="padding:2px 8px;font-size:11px;" data-pclose="25">25%</button>
+              <button class="seg-pill active-accent" style="padding:2px 8px;font-size:11px;" data-pclose="50">50%</button>
+              <button class="seg-pill" style="padding:2px 8px;font-size:11px;" data-pclose="75">75%</button>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="color:var(--text-2);" data-i18n="prefRoll">滚仓加仓</span>
+            <div class="seg-bar" style="padding:2px;">
+              <button class="seg-pill" style="padding:2px 8px;font-size:11px;" data-proll="25">25%</button>
+              <button class="seg-pill active-accent" style="padding:2px 8px;font-size:11px;" data-proll="40">40%</button>
+              <button class="seg-pill" style="padding:2px 8px;font-size:11px;" data-proll="60">60%</button>
+            </div>
+          </div>
         </div>
 
         <input type="hidden" id="calcCoin" value="BTCUSDT" />
@@ -889,7 +915,7 @@
         btcName: "大饼", ethName: "二饼",
         lbEyebrow: "BTC / ETH 独立选策略 · 含双边 0.1% 手续费回测", lbTitle: "策略排行榜（15 个实战策略）",
         thName: "策略", thWin: "胜率", thNet: "净收益", thDD: "回撤",
-        tabCalc: "持仓盯盘", trackerSub: "实时算回报 · 提醒止盈止损与滚仓", tabNews: "重点新闻与事件",
+        tabCalc: "持仓盯盘", prefsBtn: "动作参数", prefBE: "移保本偏移", prefClose: "分批平仓", prefRoll: "滚仓加仓", tabNews: "重点新闻与事件",
         coinLabel: "币种", dirLabel: "方向", longBtn: "做多", shortBtn: "做空",
         entryLabel: "开仓价", sizeLabel: "仓位", fillLive: "现价", levLabel: "杠杆", recLevPrefix: "市价推荐",
         tierAnt: "蚂蚁", tierLight: "轻仓", tierMid: "中仓", tierHeavy: "偏重",
@@ -905,7 +931,7 @@
         btcName: "Bitcoin", ethName: "Ethereum",
         lbEyebrow: "Independent BTC/ETH selection · 0.1% fee adjusted", lbTitle: "Strategy Leaderboard (15)",
         thName: "Strategy", thWin: "Win%", thNet: "Net R", thDD: "Max DD",
-        tabCalc: "Position Watcher", trackerSub: "Live ROI · TP/SL & Pyramiding Alerts", tabNews: "Key Macro & News",
+        tabCalc: "Position Watcher", prefsBtn: "Action Rules", prefBE: "BE Buffer", prefClose: "Partial Close", prefRoll: "Roll Size", tabNews: "Key Macro & News",
         coinLabel: "Asset", dirLabel: "Side", longBtn: "Long", shortBtn: "Short",
         entryLabel: "Entry", sizeLabel: "Size", fillLive: "Live", levLabel: "Leverage", recLevPrefix: "Rec",
         tierAnt: "Tiny", tierLight: "Light", tierMid: "Med", tierHeavy: "Heavy",
@@ -1855,7 +1881,12 @@
       if (soundOn && "Notification" in window && Notification.permission === "granted") { try { new Notification(title, { body }); } catch (e) {} }
     }
 
-    // Tracked Positions
+    // Tracked Positions & User Action Rules
+    let tradePrefs = { beBufferPct: 0.1, closePct: 50, rollPct: 40 };
+    try { const tp = JSON.parse(localStorage.getItem("vp_trade_prefs") || "null"); if (tp) tradePrefs = { ...tradePrefs, ...tp }; } catch (e) {}
+    const savePrefs = () => { try { localStorage.setItem("vp_trade_prefs", JSON.stringify(tradePrefs)); } catch (e) {} };
+    const getBePrice = o => o.dir === "LONG" ? o.entry * (1 + tradePrefs.beBufferPct / 100) : o.entry * (1 - tradePrefs.beBufferPct / 100);
+
     let pinnedOrders = [];
     try { pinnedOrders = JSON.parse(localStorage.getItem("vp_pinned_orders") || "[]"); } catch (e) {}
     const savePinned = () => { try { localStorage.setItem("vp_pinned_orders", JSON.stringify(pinnedOrders)); } catch (e) {} };
@@ -1943,10 +1974,11 @@
       } else {
         warnTxt = `${regimeTag} · ${lang==="zh"?"距止损":"SL"} ${fmt(Math.abs(liveP - o.sl), o.sym)}`;
       }
+      const rollRatio = tradePrefs.rollPct / 100;
       const rollEligible = pnlR >= 0.85 && trendAligned && !nearSR && !isHeavy && (o.rolled || 0) < 2;
       const canRoll = rollEligible && rollZoneOk;
       const rollWait = rollEligible && !rollZoneOk;
-      return { symShort, liveP, pnlPct, pnlR, trendAligned, beThresh, halfThresh, canRoll, rollWait, rollTarget, rollOverheated, rollAvg: (o.entry + liveP * 0.4) / 1.4, badgeTxt, warnTxt, warnColor, warnIc };
+      return { symShort, liveP, pnlPct, pnlR, trendAligned, beThresh, halfThresh, canRoll, rollWait, rollTarget, rollOverheated, rollAvg: (o.entry + liveP * rollRatio) / (1 + rollRatio), badgeTxt, warnTxt, warnColor, warnIc };
     }
 
     let histOpenIdx = -1;
@@ -1957,10 +1989,11 @@
     }
 
     function buildOrderCardHtml(o, idx) {
-      const lev = o.lev || 20, a = evalOrderAdvice(o), roiPct = a.pnlPct * lev;
+      const lev = o.lev || 20, a = evalOrderAdvice(o), roiPct = a.pnlPct * lev, bePrice = getBePrice(o);
       const origR = Math.abs(o.entry - (o.origSl || o.sl)) / o.entry;
       const slRoi = -(Math.abs(o.entry - o.sl) / o.entry) * 100 * lev, tp1Roi = origR * 100 * lev, tp2Roi = tp1Roi * 2;
-      const canBE = a.pnlR >= a.beThresh && Math.abs(o.sl - o.entry) > 1e-6, canHalf = a.pnlR >= a.halfThresh && !o.halfClosed;
+      const canBE = a.pnlR >= a.beThresh && (o.dir === "LONG" ? o.sl < bePrice * 0.9999 : o.sl > bePrice * 1.0001);
+      const canHalf = a.pnlR >= a.halfThresh && !o.halfClosed;
       const isEdit = editingOrderIdx === idx, isHist = histOpenIdx === idx;
       const histArr = o.history || [{ t: "--", action: lang==="zh"?"开仓":"Open", detail: `${lev}x @ ${fmt(o.entry, o.sym)}` }];
       const histHtml = isHist ? `
@@ -1978,11 +2011,23 @@
           </div>
         </div>` : "";
       const rollTip = a.canRoll
-        ? `<div style="font-size:11px;color:var(--accent);margin-top:3px;">💡 ${lang==="zh"?`位置合适(近1H均线)：可滚仓+40%，新均价约 ${fmt(a.rollAvg, o.sym)}，自动保本`:`Good zone (near 1H EMA20): roll +40% -> avg ~${fmt(a.rollAvg, o.sym)}`}</div>`
+        ? `<div style="font-size:11px;color:var(--accent);margin-top:4px;font-weight:500;">🔥 ${lang==="zh"?`滚仓机会：位置合适(近1H均线)，可点「滚仓+${tradePrefs.rollPct}%」→ 新均价 ${fmt(a.rollAvg, o.sym)} 并自动保本`:`Roll opportunity: near 1H EMA20, click Roll +${tradePrefs.rollPct}% -> avg ${fmt(a.rollAvg, o.sym)}`}</div>`
         : a.rollWait
-        ? `<div style="font-size:11px;color:var(--text-2);margin-top:3px;">⏳ ${lang==="zh"?`暂不滚仓(${a.rollOverheated?"RSI过热":"乖离均线过远"})：等${o.dir==="LONG"?"回踩":"反抽"} 1H均线 ${fmt(a.rollTarget, o.sym)} 附近再加`:`Wait to roll: let price pull back to 1H EMA20 ${fmt(a.rollTarget, o.sym)}`}</div>`
-        : (a.pnlR < -0.15 ? `<div style="font-size:11px;color:var(--text-3);margin-top:3px;">⚠ ${lang==="zh"?"浮亏严禁补仓/滚仓":"Never add to losing trades"}</div>` : "");
+        ? `<div style="font-size:11px;color:var(--text-2);margin-top:4px;">⏳ ${lang==="zh"?`暂不滚仓(${a.rollOverheated?"RSI过热":"乖离均线过远"})：等${o.dir==="LONG"?"回踩":"反抽"} 1H均线 ${fmt(a.rollTarget, o.sym)} 附近再加`:`Wait to roll: let price pull back to 1H EMA20 ${fmt(a.rollTarget, o.sym)}`}</div>`
+        : (a.pnlR < -0.15 ? `<div style="font-size:11px;color:var(--text-3);margin-top:4px;">⚠ ${lang==="zh"?"浮亏严禁补仓/滚仓":"Never add to losing trades"}</div>` : "");
+      const quickPrompt = canHalf
+        ? `<div style="font-size:11px;color:var(--green);margin-top:3px;font-weight:500;">✅ ${lang==="zh"?`止盈机会：点「平${tradePrefs.closePct}%+保本」锁利润（保本损 ${fmt(bePrice, o.sym)}）`:`TP ready: click Close ${tradePrefs.closePct}% + BE (${fmt(bePrice, o.sym)})`}</div>`
+        : canBE
+        ? `<div style="font-size:11px;color:var(--accent);margin-top:3px;">🛡 ${lang==="zh"?`可移保本：点「移保本」将止损移至 ${fmt(bePrice, o.sym)}`:`Move SL to BE ${fmt(bePrice, o.sym)}`}</div>`
+        : "";
 
+      const slRoiVal = (o.dir === "LONG" ? (o.sl - o.entry) : (o.entry - o.sl)) / o.entry * 100 * lev;
+      const slLabel = slRoiVal >= 0
+        ? `<span style="color:var(--green);font-weight:600;">${lang==="zh"?"保本损":"BE"} +${slRoiVal.toFixed(1)}%</span>`
+        : `<span style="color:var(--red);font-weight:600;">${lang==="zh"?"损":"SL"} ${slRoiVal.toFixed(0)}%</span>`;
+      const tpLabel = o.halfClosed
+        ? `<span style="color:var(--green);font-weight:600;">${lang==="zh"?"底仓冲":"Run"} +${tp2Roi.toFixed(0)}%</span>`
+        : `<span style="color:var(--green);font-weight:600;">${lang==="zh"?"盈":"TP"} +${tp1Roi.toFixed(0)}%~+${tp2Roi.toFixed(0)}%</span>`;
       return `<div class="decision-box" style="margin-bottom:8px;padding:10px 12px;border-left-color:${a.warnColor};">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
           <strong style="font-size:12.5px;">${a.symShort} ${o.dir==="LONG"?(lang==="zh"?"多":"L"):(lang==="zh"?"空":"S")} ${lev}x${o.halfClosed?"·半":""}${o.rolled?`·滚${o.rolled}`:""} @ ${fmt(o.entry, o.sym)}</strong>
@@ -1990,40 +2035,40 @@
         </div>
         <div style="font-size:12px;color:${a.warnColor};display:flex;align-items:center;gap:5px;margin-bottom:6px;">${ic(a.warnIc, a.warnColor)}<span>${a.warnTxt}</span></div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-          <span class="num" style="font-size:11px;color:var(--text-3);">${lang==="zh"?"损":"SL"} ${slRoi.toFixed(0)}% · ${lang==="zh"?"盈":"TP"} +${tp1Roi.toFixed(0)}%~+${tp2Roi.toFixed(0)}%</span>
+          <span class="num" style="font-size:11px;">${slLabel} · ${tpLabel}</span>
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            ${a.canRoll?`<button class="pill-btn active act-roll" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"滚仓+40%":"Roll"}</button>`:""}
-            ${canHalf?`<button class="pill-btn act-half" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--green);">${lang==="zh"?"平一半":"50%"}</button>`:""}
-            ${canBE?`<button class="pill-btn move-be" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--accent);">${lang==="zh"?"移保本":"BE"}</button>`:""}
+            ${a.canRoll?`<button class="pill-btn active act-roll" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;">${lang==="zh"?`滚仓+${tradePrefs.rollPct}%`:`Roll +${tradePrefs.rollPct}%`}</button>`:""}
+            ${canHalf?`<button class="pill-btn act-half" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border-color:var(--green);">${lang==="zh"?`平${tradePrefs.closePct}%+保本`:`${tradePrefs.closePct}%+BE`}</button>`:""}
+            ${canBE?`<button class="pill-btn move-be" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-color:var(--accent);">${lang==="zh"?`移保本`:`BE`}</button>`:""}
             <button class="pill-btn act-edit" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"编辑":"Edit"}</button>
             <button class="pill-btn act-hist" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?`历史(${histArr.length})`:`Log(${histArr.length})`}</button>
             <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"平仓":"Close"}</button>
           </div>
         </div>
-        ${rollTip}${editHtml}${histHtml}
+        ${quickPrompt}${rollTip}${editHtml}${histHtml}
       </div>`;
     }
 
     function bindOrderActions(container) {
       container.querySelectorAll(".act-roll").forEach(btn => btn.addEventListener("click", () => {
-        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i], liveP = state[o.sym]?.price || o.entry, oldE = o.entry;
-        const newE = (oldE + liveP * 0.4) / 1.4;
+        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i], liveP = state[o.sym]?.price || o.entry, oldE = o.entry, rr = tradePrefs.rollPct / 100;
+        const newE = (oldE + liveP * rr) / (1 + rr);
         o.origSl = o.origSl || o.sl; o.entry = newE; o.sl = o.dir === "LONG" ? Math.max(o.sl, oldE) : Math.min(o.sl, oldE); o.rolled = (o.rolled || 0) + 1;
         const r = Math.abs(newE - o.origSl) || newE * 0.008;
         o.tp1 = o.dir === "LONG" ? newE + r : newE - r; o.tp15 = o.dir === "LONG" ? newE + 1.5 * r : newE - 1.5 * r; o.tp2 = o.dir === "LONG" ? newE + 2 * r : newE - 2 * r;
-        addOrderHist(o, lang==="zh"?"滚仓+40%":"Roll +40%", `@${fmt(liveP, o.sym)} → 均价 ${fmt(newE, o.sym)}`);
+        addOrderHist(o, lang==="zh"?`滚仓+${tradePrefs.rollPct}%`:`Roll +${tradePrefs.rollPct}%`, `@${fmt(liveP, o.sym)} → 均价 ${fmt(newE, o.sym)}`);
         savePinned(); renderPinnedOrders(); renderDesk();
       }));
       container.querySelectorAll(".act-half").forEach(btn => btn.addEventListener("click", () => {
-        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i], liveP = state[o.sym]?.price || o.entry;
-        o.origSl = o.origSl || o.sl; o.halfClosed = true; o.sl = o.entry;
-        addOrderHist(o, lang==="zh"?"平一半+保本":"50% + BE", `@${fmt(liveP, o.sym)} · 损移 ${fmt(o.entry, o.sym)}`);
+        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i], liveP = state[o.sym]?.price || o.entry, beP = getBePrice(o);
+        o.origSl = o.origSl || o.sl; o.halfClosed = true; o.sl = beP;
+        addOrderHist(o, lang==="zh"?`平${tradePrefs.closePct}%+保本`:`${tradePrefs.closePct}%+BE`, `@${fmt(liveP, o.sym)} · 损移 ${fmt(beP, o.sym)}`);
         savePinned(); renderPinnedOrders(); renderDesk();
       }));
       container.querySelectorAll(".move-be").forEach(btn => btn.addEventListener("click", () => {
-        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i];
-        o.origSl = o.origSl || o.sl; o.sl = o.entry;
-        addOrderHist(o, lang==="zh"?"移保本":"Move BE", `止损移至 ${fmt(o.entry, o.sym)}`);
+        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i], beP = getBePrice(o);
+        o.origSl = o.origSl || o.sl; o.sl = beP;
+        addOrderHist(o, lang==="zh"?"移保本":"Move BE", `止损移至 ${fmt(beP, o.sym)}`);
         savePinned(); renderPinnedOrders(); renderDesk();
       }));
       container.querySelectorAll(".act-hist").forEach(btn => btn.addEventListener("click", () => {
@@ -2292,6 +2337,20 @@
       head.addEventListener("pointerup", stop); head.addEventListener("pointercancel", stop);
       minBtn.addEventListener("click", () => { floatMinimized = !floatMinimized; minBtn.textContent = floatMinimized ? (lang==="zh"?"展开":"Open") : (lang==="zh"?"收起":"Min"); renderPinnedOrders(); });
     })();
+
+    function syncPrefsUI() {
+      document.querySelectorAll("[data-pbe]").forEach(b => b.className = +b.getAttribute("data-pbe") === tradePrefs.beBufferPct ? "seg-pill active-accent" : "seg-pill");
+      document.querySelectorAll("[data-pclose]").forEach(b => b.className = +b.getAttribute("data-pclose") === tradePrefs.closePct ? "seg-pill active-accent" : "seg-pill");
+      document.querySelectorAll("[data-proll]").forEach(b => b.className = +b.getAttribute("data-proll") === tradePrefs.rollPct ? "seg-pill active-accent" : "seg-pill");
+    }
+    syncPrefsUI();
+    document.getElementById("prefsToggleBtn").addEventListener("click", () => {
+      const d = document.getElementById("prefsDrawer");
+      d.style.display = d.style.display === "none" ? "block" : "none";
+    });
+    document.querySelectorAll("[data-pbe]").forEach(b => b.addEventListener("click", () => { tradePrefs.beBufferPct = +b.getAttribute("data-pbe"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
+    document.querySelectorAll("[data-pclose]").forEach(b => b.addEventListener("click", () => { tradePrefs.closePct = +b.getAttribute("data-pclose"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
+    document.querySelectorAll("[data-proll]").forEach(b => b.addEventListener("click", () => { tradePrefs.rollPct = +b.getAttribute("data-proll"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
 
     boot();
     setInterval(refreshFull, 25000);
