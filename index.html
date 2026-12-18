@@ -308,6 +308,29 @@
     .inline-pill-btn:hover { border-color: var(--copper); }
 
     .news-scroll { max-height: 360px; overflow-y: auto; padding-right: 6px; }
+    .news-focus-box {
+      background: var(--carbon);
+      border: 1px solid rgba(204, 145, 102, 0.35);
+      border-left: 3px solid var(--copper);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .news-focus-head {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--copper);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .news-focus-item {
+      padding: 6px 0;
+      border-top: 1px solid var(--graphite);
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
     .news-badge {
       font-size: 11px;
       font-weight: 600;
@@ -1776,12 +1799,14 @@
       const t = (title || "").toLowerCase();
       const bullKw = ["launch", "approv", "adopt", "inflow", "surge", "rally", "bull", "partner", "joins", "tokenized", "guard", "invest", "etf", "cut", "decrease"];
       const bearKw = ["fine", "settle", "violation", "hack", "outflow", "ban", "lawsuit", "sec ", "crash", "plunge", "drop", "warn", "fraud", "bankrupt", "hike", "increase"];
-      let b = 0, s = 0;
+      const hotKw = ["fed", "fomc", "cpi", "pce", "etf", "sec", "boj", "rate", "powell", "blackrock", "tariff", "hack", "liquidat", "crash", "surge", "trump"];
+      let b = 0, s = 0, hot = false;
       bullKw.forEach(w => { if (t.includes(w)) b++; });
       bearKw.forEach(w => { if (t.includes(w)) s++; });
-      if (b > s) return { cls: "tag-bull", zh: "偏利好", en: "Bullish" };
-      if (s > b) return { cls: "tag-bear", zh: "偏利空", en: "Bearish" };
-      return { cls: "tag-neu", zh: "中性观察", en: "Neutral" };
+      hotKw.forEach(w => { if (t.includes(w)) hot = true; });
+      if (b > s) return { cls: "tag-bull", zh: "偏利好", en: "Bullish", hot };
+      if (s > b) return { cls: "tag-bear", zh: "偏利空", en: "Bearish", hot };
+      return { cls: "tag-neu", zh: "中性观察", en: "Neutral", hot };
     }
 
     async function loadNews() {
@@ -1791,7 +1816,17 @@
         { src: "美国现货 ETF · 12月", cls: "tag-bear", tag: "短期抛压", title: "12月现货 BTC ETF 累计净流出超 10 亿美元，留意美股开盘波动。" }
       ];
 
-      let futureHtml = "";
+      const watchItems = [
+        {
+          when: lang === "zh" ? "今晚 22:30 (美股开盘)" : "Tonight 22:30 (US Open)",
+          cls: "tag-neu",
+          tag: lang === "zh" ? "⚠️ 重点注意插针" : "⚠️ Volatility Watch",
+          title: lang === "zh"
+            ? "美股开盘 & 现货 ETF 资金流窗口：开盘前后 30 分钟极易上下扫损，未收线不追单。"
+            : "US Equity Open & Spot ETF Flows: high wick risk ±30m around open."
+        }
+      ];
+
       try {
         const events = await fetch("https://gamma-api.polymarket.com/events?active=true&closed=false&limit=10&order=volume24hr&ascending=false").then(r => r.json());
         const fed = events.find(e => /fed decision/i.test(e.title));
@@ -1808,17 +1843,16 @@
           else if (/decrease/i.test(bestOpt)) { tag = "预计利好"; cls = "tag-bull"; optZh = bestOpt.replace("bps decrease", "bp 降息"); }
           else if (/no change/i.test(bestOpt)) { tag = "预计中性"; cls = "tag-neu"; optZh = "维持利率不变"; }
 
-          futureHtml += `
-            <div class="news-item">
-              <div class="news-top"><span>未来事件 · Polymarket 实时押注</span><span class="${cls}">${tag}</span></div>
-              <div class="news-title">${fed.title} — 市场 ${(bestProb * 100).toFixed(1)}% 押注「${optZh}」</div>
-            </div>
-          `;
+          watchItems.push({
+            when: "Polymarket 宏观押注",
+            cls,
+            tag: `重点 · ${tag}`,
+            title: `${fed.title} — 市场 ${(bestProb * 100).toFixed(1)}% 押注「${optZh}」（公布前谨防提前剧烈波动）`
+          });
         }
         const btcEv = events.find(e => /what price will bitcoin/i.test(e.title));
         if (btcEv && btcEv.markets && btcEv.markets.length) {
           const curP = state.BTCUSDT.price || 45000;
-          // Find market nearest to current price or top probability
           let topM = null, topDiff = Infinity;
           btcEv.markets.forEach(m => {
             const match = (m.groupItemTitle || "").match(/([\d,]+)/);
@@ -1831,33 +1865,47 @@
             const p = parseFloat(JSON.parse(topM.outcomePrices)[0]) * 100;
             const cls = p >= 55 ? "tag-bull" : p <= 40 ? "tag-bear" : "tag-neu";
             const tag = p >= 55 ? "预计偏利好" : p <= 40 ? "预计偏利空" : "多空分歧";
-            futureHtml += `
-              <div class="news-item">
-                <div class="news-top"><span>未来目标 · Polymarket 赔率</span><span class="${cls}">${tag}</span></div>
-                <div class="news-title">${btcEv.title}（${topM.groupItemTitle} 概率 ${p.toFixed(1)}%）</div>
-              </div>
-            `;
+            watchItems.push({
+              when: "Polymarket BTC 目标赔率",
+              cls,
+              tag,
+              title: `${btcEv.title}（${topM.groupItemTitle} 概率 ${p.toFixed(1)}%）`
+            });
           }
         }
       } catch (e) {}
 
+      const focusHtml = `
+        <div class="news-focus-box">
+          <div class="news-focus-head">${ic("star", "var(--copper)")}<span>${lang==="zh"?"接下来重点关注 & 注意事项":"Watch Next · Key Market Events"}</span></div>
+          ${watchItems.map(w => `
+            <div class="news-focus-item">
+              <div class="news-top" style="margin-bottom:2px;"><span>${w.when}</span><span class="news-badge ${w.cls}">${w.tag}</span></div>
+              <div style="color:var(--white);font-weight:500;">${w.title}</div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+
       let liveHtml = "";
       try {
         const d = await fetch("https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent("https://www.coindesk.com/arc/outboundfeeds/rss/")).then(r => r.json());
-        liveHtml = (d.items || []).slice(0, 3).map(it => {
-          const sent = classifySentiment(it.title);
+        const items = (d.items || []).slice(0, 6).map(it => ({ it, sent: classifySentiment(it.title) }));
+        items.sort((a, b) => (b.sent.hot ? 1 : 0) - (a.sent.hot ? 1 : 0));
+        liveHtml = items.slice(0, 4).map(({ it, sent }) => {
+          const hotBadge = sent.hot ? `<span class="news-badge" style="color:var(--copper);margin-right:4px;">★ 重点</span>` : "";
           return `
             <div class="news-item">
-              <div class="news-top"><span>CoinDesk · ${(it.pubDate||"").slice(0,16)}</span><span class="${sent.cls}">${lang==="zh"?sent.zh:sent.en}</span></div>
+              <div class="news-top"><span>CoinDesk · ${(it.pubDate||"").slice(0,16)}</span><span>${hotBadge}<span class="news-badge ${sent.cls}">${lang==="zh"?sent.zh:sent.en}</span></span></div>
               <a class="news-title" href="${it.link}" target="_blank" rel="noopener noreferrer">${it.title}</a>
             </div>
           `;
         }).join("");
       } catch (e) {}
 
-      document.getElementById("newsList").innerHTML = futureHtml + macro.map(m => `
+      document.getElementById("newsList").innerHTML = focusHtml + macro.map(m => `
         <div class="news-item">
-          <div class="news-top"><span>${m.src}</span><span class="${m.cls}">${m.tag}</span></div>
+          <div class="news-top"><span>${m.src}</span><span class="news-badge ${m.cls}">${m.tag}</span></div>
           <div class="news-title">${m.title}</div>
         </div>
       `).join("") + liveHtml;
