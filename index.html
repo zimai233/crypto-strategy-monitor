@@ -2236,16 +2236,26 @@
       const pnlPct = ((o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / o.entry) * 100;
       const pnlR = (o.dir === "LONG" ? (liveP - o.entry) : (o.entry - liveP)) / r;
 
-      let trendAligned = true, nearSR = false;
+      let trendAligned = true, nearSR = false, highVol = false, isChop = false;
       if (state[o.sym]?.k1?.length >= 50) {
         const ev = evalLive(o.sym, strat);
         trendAligned = ev.trend === o.dir || ev.trend === "NONE";
+        isChop = ev.trend === "NONE";
+        const atr1h = calcATR(state[o.sym].k1.slice(-30), 14) || liveP * 0.006;
+        const atrPct = atr1h / liveP;
+        const last15 = state[o.sym].k15?.slice(-1)[0];
+        const bigWick = last15 ? ((last15.h - last15.l) > Math.abs(last15.c - last15.o) * 2.4 && (last15.h - last15.l) / liveP > 0.004) : false;
+        highVol = atrPct >= 0.011 || bigWick;
         const sr = getSR(state[o.sym].k1, liveP);
         if (o.dir === "LONG" && sr.res > liveP && (sr.res - liveP) / liveP < 0.004) nearSR = true;
         if (o.dir === "SHORT" && sr.sup < liveP && (liveP - sr.sup) / liveP < 0.004) nearSR = true;
       }
       const isHeavy = o.tier === "mid" || o.tier === "heavy";
       const isAnt = o.tier === "ant";
+      const beThresh = highVol ? 0.90 : isChop ? 0.65 : 0.80;
+      const halfThresh = highVol ? 1.15 : isChop ? 0.85 : 1.00;
+      const nearSlThresh = highVol ? -0.82 : -0.75;
+      const regimeTag = highVol ? "高波动防插针" : isChop ? "震荡快进快出" : "单边顺势拿住";
 
       let badgeTxt = lang === "zh" ? "继续拿着" : "HOLD", warnTxt = "", warnColor = "var(--amber)", warnIc = "clock";
       const slBreached = o.dir === "LONG" ? liveP <= o.sl : liveP >= o.sl;
@@ -2259,7 +2269,7 @@
         triggerAlert(`sl_${o.sym}_${o.entry}`, `${symShort} 触发止损/保本警报`, `现价 ${fmt(liveP, o.sym)} 已触及止损 ${fmt(o.sl, o.sym)}`, "danger");
       } else if (pnlR >= 2.0) {
         badgeTxt = lang === "zh" ? "全平落袋" : "EXIT ALL";
-        warnTxt = lang === "zh" ? `到达终极目标 TP2（+${pnlR.toFixed(2)}R）！建议全部止盈落袋，别贪回吐` : `Hit TP2 (+${pnlR.toFixed(2)}R)! Close all.`;
+        warnTxt = lang === "zh" ? `到达终极目标 TP2！建议全部止盈落袋，别贪回吐` : `Hit TP2! Close all.`;
         warnColor = "var(--sage)"; warnIc = "check-circle";
         triggerAlert(`tp2_${o.sym}_${o.entry}`, `${symShort} 到达 TP2 终极止盈`, `现价 ${fmt(liveP, o.sym)}（+${pnlR.toFixed(2)}R），建议全平落袋`, "good");
       } else if (pnlR >= 1.5) {
@@ -2269,43 +2279,45 @@
           : (lang === "zh" ? `已赚 +1.5R！建议平掉 70% 或全平落袋，别把盈利拿成亏损` : `Up +1.5R! Take 70%-100% profit now.`);
         warnColor = "var(--sage)"; warnIc = "check-circle";
         triggerAlert(`tp15_${o.sym}_${o.entry}`, `${symShort} 到达 1.5R 止盈`, `现价 ${fmt(liveP, o.sym)}（+${pnlR.toFixed(2)}R），建议锁住利润`, "good");
-      } else if (pnlR >= 1.0) {
+      } else if (pnlR >= halfThresh) {
         badgeTxt = o.halfClosed ? (lang==="zh"?"零风险拿":"RISK FREE") : (lang==="zh"?"平一半+保本":"CLOSE 50%+BE");
         warnTxt = o.halfClosed
-          ? (lang === "zh" ? `已平一半且保本！剩仓零风险，放心拿去博 TP2 (${fmt(o.tp2, o.sym)})` : `50% closed & BE set! Ride risk-free to TP2.`)
+          ? (lang === "zh" ? `已平一半且保本！剩仓零风险，拿去博 TP2 (${fmt(o.tp2, o.sym)})` : `50% closed & BE set! Ride risk-free to TP2.`)
           : isAnt
-          ? (lang === "zh" ? `到达 TP1！蚂蚁仓可先平一半，或止损移到 ${fmt(o.entry, o.sym)} 保本博 ${fmt(o.tp15, o.sym)}` : `Hit TP1! Close 50% or move SL to BE.`)
-          : (lang === "zh" ? `到达 TP1！建议立刻平一半（50%）落袋，剩仓止损移到 ${fmt(o.entry, o.sym)} 保本` : `Hit TP1! Close 50% & move SL to ${fmt(o.entry, o.sym)}.`);
+          ? (lang === "zh" ? `到达目标位！蚂蚁仓可先平一半，或止损移到 ${fmt(o.entry, o.sym)} 保本` : `Hit TP1! Close 50% or move SL to BE.`)
+          : (lang === "zh" ? `盈利充足（${regimeTag}）：建议平一半落袋，剩仓止损移到 ${fmt(o.entry, o.sym)} 保本` : `Hit TP1: Close 50% & move SL to BE.`);
         warnColor = "var(--sage)"; warnIc = "check-circle";
-        triggerAlert(`tp1_${o.sym}_${o.entry}`, `${symShort} 到达 TP1！建议平一半`, `平掉 50% 落袋，剩仓止损移至 ${fmt(o.entry, o.sym)} 保本`, "good");
-      } else if (pnlR >= 0.75 && isHeavy && !o.halfClosed) {
-        badgeTxt = lang === "zh" ? "可先平1/3" : "TRIM 1/3";
-        warnTxt = lang === "zh" ? `重/中仓已赚 +${pnlR.toFixed(2)}R，接近 TP1 可先平 1/3 降压，其余等 TP1` : `Heavy size up +${pnlR.toFixed(2)}R: trim 1/3 early.`;
-        warnColor = "var(--sage)"; warnIc = "check-circle";
-      } else if (pnlR >= 0.4) {
-        badgeTxt = lang === "zh" ? "脱离成本" : "IN PROFIT";
+        triggerAlert(`tp1_${o.sym}_${o.entry}`, `${symShort} 到达分批止盈区`, `建议平掉 50% 落袋，剩仓止损移至 ${fmt(o.entry, o.sym)} 保本`, "good");
+      } else if (pnlR >= beThresh) {
+        badgeTxt = lang === "zh" ? "可移保本" : "MOVE BE";
         warnTxt = nearSR
-          ? (lang === "zh" ? "前方撞到强支撑/压力，建议先平一半或设保本保护利润！" : "Near key S/R: consider closing 50% or moving to BE.")
-          : (lang === "zh" ? `浮盈安全区（+${pnlR.toFixed(2)}R），可点「移保本」锁死不亏` : `In profit (+${pnlR.toFixed(2)}R): safe to move SL to BE.`);
+          ? (lang === "zh" ? "前方撞到强支撑/压力，建议先平一半或设保本保护利润！" : "Near key S/R: close 50% or move to BE.")
+          : (lang === "zh" ? `盈利已拉开安全垫（${regimeTag}），可点「移保本」防回吐` : `Safe cushion: safe to move SL to BE.`);
         warnColor = "var(--sage)"; warnIc = "check-circle";
-      } else if (!trendAligned && pnlR < 0.2) {
+      } else if (pnlR >= 0.25) {
+        badgeTxt = lang === "zh" ? "拿住别乱动" : "LET RUN";
+        warnTxt = highVol
+          ? (lang === "zh" ? `高波动防插针：才赚一点别急着移保本（等 +${beThresh.toFixed(2)}R），避免被插针扫下车` : `High vol: wait for +${beThresh.toFixed(2)}R before BE to avoid wicks.`)
+          : (lang === "zh" ? `${regimeTag}：浮盈还小，别过早移保本被洗盘，等 +${beThresh.toFixed(2)}R 再调` : `Small profit: let it breathe until +${beThresh.toFixed(2)}R.`);
+        warnColor = "var(--amber)"; warnIc = "clock";
+      } else if (!trendAligned && pnlR < 0.05) {
         badgeTxt = lang === "zh" ? (isHeavy ? "建议减仓" : "反抽快跑") : "TRIM / EXIT";
         warnTxt = lang === "zh"
           ? (isHeavy ? "行情已转逆势且仓位偏重！趁反抽立刻减仓或平掉" : `大方向已转逆势，趁反抽少亏离场，破 ${fmt(o.sl, o.sym)} 坚决走`)
           : "Trend flipped against you — consider exiting on bounce.";
         warnColor = "var(--rose)"; warnIc = "alert-triangle";
         triggerAlert(`flip_${o.sym}_${o.entry}`, `${symShort} 趋势反转预警`, `你的 ${o.dir==="LONG"?"多":"空"}单已转为逆势，注意控制风险`, "danger", 600000);
-      } else if (pnlR < -0.7) {
+      } else if (pnlR < nearSlThresh) {
         badgeTxt = lang === "zh" ? "高危预警" : "NEAR SL";
         warnTxt = lang === "zh" ? `距止损仅剩 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点，做好离场准备` : `Approaching SL ${fmt(o.sl, o.sym)}!`;
         warnColor = "var(--copper)"; warnIc = "alert-triangle";
         triggerAlert(`nearsl_${o.sym}_${o.entry}`, `${symShort} 接近止损线`, `现价 ${fmt(liveP, o.sym)}，距离止损 ${fmt(o.sl, o.sym)} 很近`, "danger");
       } else {
         warnTxt = trendAligned
-          ? (lang === "zh" ? `顺势持仓中 · 距止损 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点` : `Trend-aligned · ${fmt(Math.abs(liveP - o.sl), o.sym)} to SL`)
+          ? (lang === "zh" ? `${regimeTag} · 距止损 ${fmt(Math.abs(liveP - o.sl), o.sym)} 点` : `Trend-aligned · ${fmt(Math.abs(liveP - o.sl), o.sym)} to SL`)
           : (lang === "zh" ? `逆势观察中 · 破 ${fmt(o.sl, o.sym)} 必须走` : `Counter-trend · Strict SL ${fmt(o.sl, o.sym)}`);
       }
-      return { symShort, liveP, pnlPct, pnlR, trendAligned, badgeTxt, warnTxt, warnColor, warnIc };
+      return { symShort, liveP, pnlPct, pnlR, trendAligned, beThresh, halfThresh, badgeTxt, warnTxt, warnColor, warnIc };
     }
 
     let editingOrderIdx = -1;
@@ -2319,8 +2331,8 @@
       const slRoi = -(Math.abs(o.entry - o.sl) / o.entry) * 100 * lev;
       const tp1Roi = origR * 100 * lev;
       const tp2Roi = tp1Roi * 2;
-      const canBE = a.pnlR >= 0.35 && Math.abs(o.sl - o.entry) > 1e-6;
-      const canHalf = a.pnlR >= 0.7 && !o.halfClosed;
+      const canBE = a.pnlR >= a.beThresh && Math.abs(o.sl - o.entry) > 1e-6;
+      const canHalf = a.pnlR >= a.halfThresh && !o.halfClosed;
       const isEdit = editingOrderIdx === idx;
 
       const editHtml = isEdit ? `
