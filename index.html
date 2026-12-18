@@ -1126,15 +1126,24 @@
       return { dir, line };
     }
 
+    async function fetchJson(url, timeoutMs = 7000) {
+      const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const r = await fetch(url, { signal: ctrl.signal });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return await r.json();
+      } finally { clearTimeout(t); }
+    }
+
     // Two-phase fast loading: Phase 1 paints immediately (<300ms), Phase 2 enriches silently
     async function loadFast(sym) {
       const reqs = [
-        fetch(`${REST_BASE}/ticker/24hr?symbol=${sym}`).then(r => r.json()),
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=1h&limit=220`).then(r => r.json()),
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=4h&limit=120`).then(r => r.json()),
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=15m&limit=120`).then(r => r.json())
+        fetchJson(`${REST_BASE}/ticker/24hr?symbol=${sym}`),
+        fetchJson(`${REST_BASE}/klines?symbol=${sym}&interval=1h&limit=220`),
+        fetchJson(`${REST_BASE}/klines?symbol=${sym}&interval=4h&limit=120`),
+        fetchJson(`${REST_BASE}/klines?symbol=${sym}&interval=15m&limit=120`)
       ];
-      if (sym === "BTCUSDT") reqs.push(fetch(`${REST_BASE}/klines?symbol=BTCUSDT&interval=1d&limit=30`).then(r => r.json()));
+      if (sym === "BTCUSDT") reqs.push(fetchJson(`${REST_BASE}/klines?symbol=BTCUSDT&interval=1d&limit=30`));
       const [t24, k1, k4, k15, k1d] = await Promise.all(reqs);
       state[sym].price = +t24.lastPrice;
       state[sym].chg24 = +t24.priceChangePercent || 0;
@@ -1146,13 +1155,13 @@
 
     async function loadFull(sym) {
       const [k15, k1, k4, k1d, t24, depth, prem] = await Promise.all([
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=15m&limit=1000`).then(r => r.json()),
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=1h&limit=1000`).then(r => r.json()),
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=4h&limit=400`).then(r => r.json()),
-        fetch(`${REST_BASE}/klines?symbol=${sym}&interval=1d&limit=120`).then(r => r.json()),
-        fetch(`${REST_BASE}/ticker/24hr?symbol=${sym}`).then(r => r.json()),
-        fetch(`${REST_BASE}/depth?symbol=${sym}&limit=60`).then(r => r.json()),
-        fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then(r => r.json()).catch(() => null)
+        fetchJson(`${REST_BASE}/klines?symbol=${sym}&interval=15m&limit=1000`),
+        fetchJson(`${REST_BASE}/klines?symbol=${sym}&interval=1h&limit=1000`),
+        fetchJson(`${REST_BASE}/klines?symbol=${sym}&interval=4h&limit=400`),
+        fetchJson(`${REST_BASE}/klines?symbol=${sym}&interval=1d&limit=120`),
+        fetchJson(`${REST_BASE}/ticker/24hr?symbol=${sym}`),
+        fetchJson(`${REST_BASE}/depth?symbol=${sym}&limit=60`),
+        fetchJson(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).catch(() => null)
       ]);
       state[sym] = {
         price: +t24.lastPrice, chg24: +t24.priceChangePercent || 0,
@@ -1174,7 +1183,7 @@
       const pages = Math.ceil(totalBars / 1000), now = Date.now(), reqs = [];
       for (let p = 0; p < pages; p++) {
         const end = now - p * 1000 * intervalMs, lim = Math.min(1000, totalBars - p * 1000);
-        reqs.push(fetch(`${REST_BASE}/klines?symbol=${sym}&interval=${interval}&limit=${lim}&endTime=${end}`).then(r => r.json()));
+        reqs.push(fetchJson(`${REST_BASE}/klines?symbol=${sym}&interval=${interval}&limit=${lim}&endTime=${end}`, 9000));
       }
       const chunks = await Promise.all(reqs), merged = chunks.reverse().flat(), seen = new Set();
       return parseK(merged).filter(b => (seen.has(b.t) ? false : (seen.add(b.t), true))).sort((a, b) => a.t - b.t);
@@ -1321,8 +1330,18 @@
             if (trend === "LONG") { if (bar.l <= curSL) { pnlR = -1; exitPrice = curSL; status = "SL"; break; } if (bar.h >= tpT) { pnlR = targetMult; exitPrice = tpT; status = "TP"; break; } }
             else { if (bar.h >= curSL) { pnlR = -1; exitPrice = curSL; status = "SL"; break; } if (bar.l <= tpT) { pnlR = targetMult; exitPrice = tpT; status = "TP"; break; } }
           } else {
-            if (trend === "LONG") { if (bar.l <= curSL) { pnlR = half ? 0.5 : -1; exitPrice = curSL; status = half ? "BE" : "SL"; break; } if (!half && bar.h >= tp1) { half = true; curSL = entry; } if (half && bar.h >= tp2) { pnlR = 1.5; exitPrice = tp2; status = "TP"; break; } }
-            else { if (bar.h >= curSL) { pnlR = half ? 0.5 : -1; exitPrice = curSL; status = half ? "BE" : "SL"; break; } if (!half && bar.l <= tp1) { half = true; curSL = entry; } if (half && bar.l <= tp2) { pnlR = 1.5; exitPrice = tp2; status = "TP"; break; } }
+            const cFrac = (tradePrefs?.closePct || 50) / 100, beBuf = (tradePrefs?.beBufferPct ?? 0.1) / 100;
+            const beSL = trend === "LONG" ? entry * (1 + beBuf) : entry * (1 - beBuf);
+            const beR = trend === "LONG" ? (beSL - entry) / risk : (entry - beSL) / risk;
+            if (trend === "LONG") {
+              if (bar.l <= curSL) { pnlR = half ? (cFrac * 1 + (1 - cFrac) * beR) : -1; exitPrice = curSL; status = half ? "BE" : "SL"; break; }
+              if (!half && bar.h >= tp1) { half = true; curSL = beSL; }
+              if (half && bar.h >= tp2) { pnlR = cFrac * 1 + (1 - cFrac) * 2; exitPrice = tp2; status = "TP"; break; }
+            } else {
+              if (bar.h >= curSL) { pnlR = half ? (cFrac * 1 + (1 - cFrac) * beR) : -1; exitPrice = curSL; status = half ? "BE" : "SL"; break; }
+              if (!half && bar.l <= tp1) { half = true; curSL = beSL; }
+              if (half && bar.l <= tp2) { pnlR = cFrac * 1 + (1 - cFrac) * 2; exitPrice = tp2; status = "TP"; break; }
+            }
           }
           if (m === bars.length - 1) {
             pnlR = trend === "LONG" ? (bar.c - entry) / risk : (entry - bar.c) / risk;
@@ -2218,7 +2237,7 @@
       let usReason = lang==="zh"?"现货 ETF 资金流观察":"Spot ETF flows";
       const watchItems = [{ when: inUS ? (lang==="zh"?"美股盘中":"US Live") : (lang==="zh"?"今晚 22:30 美股":"22:30 US Open"), cls: liveUSCls, tag: liveUSTag, title: "" }];
       try {
-        const events = await fetch("https://gamma-api.polymarket.com/events?active=true&closed=false&limit=20&order=volume24hr&ascending=false").then(r => r.json());
+        const events = await fetchJson("https://gamma-api.polymarket.com/events?active=true&closed=false&limit=20&order=volume24hr&ascending=false", 6000);
         const usEv = events.find(e => /s&p|sp500|nasdaq|stock|equities/i.test(e.title));
         const fed = events.find(e => /fed decision/i.test(e.title));
         let fedBias = 0;
@@ -2245,11 +2264,22 @@
 
       let liveHtml = "", nSum = -0.25, nCnt = 1;
       try {
-        const d = await fetch("https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent("https://www.coindesk.com/arc/outboundfeeds/rss/")).then(r => r.json());
+        const d = await fetchJson("https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent("https://www.coindesk.com/arc/outboundfeeds/rss/"), 6000);
         const items = (d.items || []).slice(0, 6).map(it => ({ it, sent: classifySentiment(it.title) })).sort((a, b) => (b.sent.hot ? 1 : 0) - (a.sent.hot ? 1 : 0));
         items.slice(0, 4).forEach(({ sent }) => { nSum += sent.cls === "tag-bull" ? 0.5 : sent.cls === "tag-bear" ? -0.5 : 0; nCnt++; });
         liveHtml = items.slice(0, 4).map(({ it, sent }) => `<div class="news-item"><div class="news-top"><span>CoinDesk · ${(it.pubDate||"").slice(5,16)}</span><span>${sent.hot?`<span class="badge tag-hot" style="margin-right:4px;">★ ${lang==="zh"?"重点":"Key"}</span>`:""}<span class="badge ${sent.cls}">${lang==="zh"?sent.zh:sent.en}</span></span></div><a class="news-title" href="${it.link}" target="_blank" rel="noopener noreferrer">${it.title}</a></div>`).join("");
       } catch (e) {}
+      if (!liveHtml) {
+        try {
+          const cc = await fetchJson("https://min-api.cryptocompare.com/data/v2/news/?lang=EN", 6000);
+          const items = (cc.Data || []).slice(0, 6).map(it => ({ it, sent: classifySentiment(it.title) })).sort((a, b) => (b.sent.hot ? 1 : 0) - (a.sent.hot ? 1 : 0));
+          items.slice(0, 4).forEach(({ sent }) => { nSum += sent.cls === "tag-bull" ? 0.5 : sent.cls === "tag-bear" ? -0.5 : 0; nCnt++; });
+          liveHtml = items.slice(0, 4).map(({ it, sent }) => `<div class="news-item"><div class="news-top"><span>${it.source_info?.name || "CryptoCompare"}</span><span>${sent.hot?`<span class="badge tag-hot" style="margin-right:4px;">★ ${lang==="zh"?"重点":"Key"}</span>`:""}<span class="badge ${sent.cls}">${lang==="zh"?sent.zh:sent.en}</span></span></div><a class="news-title" href="${it.url}" target="_blank" rel="noopener noreferrer">${it.title}</a></div>`).join("");
+        } catch (e) {}
+      }
+      if (!liveHtml) {
+        liveHtml = `<div style="padding:12px;text-align:center;color:var(--text-3);font-size:12px;">${lang==="zh"?"新闻源暂时超时，将在下次自动重连刷新":"News feed timed out, retrying automatically"}</div>`;
+      }
 
       document.getElementById("newsList").innerHTML = focusHtml + liveHtml;
       liveNewsBias = nSum / nCnt;
@@ -2263,6 +2293,7 @@
       document.getElementById("t1h").textContent = f(3600000 - (now % 3600000));
     }
 
+    let lastWsDeskRender = 0;
     function connectWS() {
       if (ws) try { ws.close(); } catch (e) {}
       ws = new WebSocket(WS_URL);
@@ -2277,7 +2308,8 @@
         } else if (msg.stream.includes("kline_15m") && data.k) {
           const k = data.k, bar = { t: +k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c }, arr = state[sym].k15;
           if (arr.length && arr[arr.length - 1].t === bar.t) arr[arr.length - 1] = bar;
-          if (k.x) refreshFull(); else renderDesk();
+          if (k.x) refreshFull();
+          else if (Date.now() - lastWsDeskRender > 900) { lastWsDeskRender = Date.now(); renderDesk(); }
         }
       };
       ws.onclose = () => { document.getElementById("wsDot").classList.remove("live"); setTimeout(connectWS, 3000); };
@@ -2438,8 +2470,8 @@
       const d = document.getElementById("prefsDrawer");
       d.style.display = d.style.display === "none" ? "block" : "none";
     });
-    document.querySelectorAll("[data-pbe]").forEach(b => b.addEventListener("click", () => { tradePrefs.beBufferPct = +b.getAttribute("data-pbe"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
-    document.querySelectorAll("[data-pclose]").forEach(b => b.addEventListener("click", () => { tradePrefs.closePct = +b.getAttribute("data-pclose"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
+    document.querySelectorAll("[data-pbe]").forEach(b => b.addEventListener("click", () => { tradePrefs.beBufferPct = +b.getAttribute("data-pbe"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); if (document.getElementById("simModal").style.display === "flex") renderSimModal(); }));
+    document.querySelectorAll("[data-pclose]").forEach(b => b.addEventListener("click", () => { tradePrefs.closePct = +b.getAttribute("data-pclose"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); if (document.getElementById("simModal").style.display === "flex") renderSimModal(); }));
     document.querySelectorAll("[data-proll]").forEach(b => b.addEventListener("click", () => { tradePrefs.rollPct = +b.getAttribute("data-proll"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
 
     let simCoin = "BTCUSDT", simStratId = "mid_rsi", simLev = 20, simDays = 1, simCustomRange = null;
