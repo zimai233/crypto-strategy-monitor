@@ -473,7 +473,7 @@ function progressBar(o, m, i) {
   const p = progressFor(o, fresh(m) ? m.price : o.entry);
   if (!p) return "";
   const tp1 = boundaries(o).find((b) => b[0] === "first");
-  return `<div class="profitTrack"><div class="row"><small>${t("止盈进度", "TP progress")} · ${fresh(m) ? num(Math.max(0, p.progress), 0) + "%" : "—"}</small></div>
+  return `<div class="profitTrack"><div class="row"><small>${t("最终止盈总进度", "Overall TP progress")} · ${fresh(m) ? num(Math.min(100,Math.max(0,Math.floor(p.progress))), 0) + "%" : "—"}</small></div>
  <div class="meter"><div style="width:${Math.max(0, Math.min(100, p.progress))}%"></div></div>
  <div class="pricePairs">${metric(t("止盈预警","Early alert"),num(p.first))}${metric(t("临近止盈","Near target"),num(p.last))}</div>
  ${tp1 ? detail(t("分批止盈参考", "TP1 ref."), num(tp1[1])) : ""}</div>`;

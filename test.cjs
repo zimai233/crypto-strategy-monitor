@@ -236,7 +236,14 @@ test("entry distance and action priorities in both directions",()=>{
     assert.match(view("trail"),/data-do="trail"/);
     assert.match(view("volatile"),/data-do="protect"/);
     assert.match(view(),/分批止盈.*还差 .*1 USDT.*50%/);
+    m.price=100-d*.5;
+    assert.match(view(),/value="0"/);
+    m.price=100+d*.75;
+    assert.match(view(),/value="75"/);
+    m.price=100+d*.99999;
+    assert.match(view(),/value="99.9"/);
     m.price=o.first;
+    assert.match(view(),/已触价.*value="100"/);
     assert.match(view("trail",true),/分批止盈价已触及/);
     assert.doesNotMatch(view("trail",true),/data-do="roll"/);
     m.price=100;
@@ -244,6 +251,9 @@ test("entry distance and action priorities in both directions",()=>{
     assert.match(view(),/避免重复减仓/);
     delete o.hit;
     delete o.first;
+    m.price=100+d;
+    assert.match(view(),/核对目标成交.*value="25"/);
+    assert.match(view("target"),/value="100"/);
     assert.match(view("trail",true),/预览滚仓 20%/);
     assert.doesNotMatch(view("stop"),/预览滚仓|下一步/);
   }

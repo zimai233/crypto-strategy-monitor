@@ -628,6 +628,16 @@ function journalEntry(i) {
   $("#modal").firstElementChild.after(form);
 }
 
+function stepMeter(o, price, level, reached) {
+  const span = direction(o)*(level-o.entry);
+  if (!(span>0) || !Number.isFinite(price)) return "";
+  const distance = direction(o)*(price-o.entry);
+  // Do not round an untriggered level up to 100%.
+  const percent = reached ? 100 : Math.min(99.9, Math.floor(1000*Math.max(0,distance)/span)/10);
+  const label = reached ? t("已触价 · 待核对","Touched · Verify fills") : t("从均价到触发价","Entry to trigger");
+  return '<div class="stepMeter"><div class="row"><small>'+label+'</small><b>'+percent+'%</b></div>'+
+    '<progress max="100" value="'+percent+'" aria-label="'+label+'"></progress></div>';
+}
 function actionGuide(o,m,i,ok,state,plan) {
   if (!ok) return '<div class="strip">'+message(m)+'</div>';
   const hit = mainHit(o);
@@ -677,16 +687,18 @@ function actionGuide(o,m,i,ok,state,plan) {
         "<small class=\"rollRule\">"+t("需盈利 ≥1R 且风险达标","≥1R and risk checks required")+"</small>" :
       t("当前回踩区与盈利、目标空间要求不重合","No qualifying retest zone"));
   }
-  const level = first && !due ? first : o.tp2;
-  const forecast = urgent || risk || !plan ? "" :
+  const targetHit = (state==="target" || hit?.kind==="target") && state!=="stop" && hit?.kind!=="stop";
+  const level = first || o.tp2;
+  const forecast = targetHit ? stepMeter(o,m.price,o.tp2,true) :
+    urgent || risk ? "" : due ? stepMeter(o,m.price,first,true) : !plan ? "" :
     '<div class="nextLevel"><b>'+t("下一步 · ","Next · ")+
-    (first && !due ? t("分批止盈","TP1") : t("核对目标成交","Check target"))+'</b>'+
+    (first ? t("分批止盈","TP1") : t("核对目标成交","Check target"))+'</b>'+
     '<div class="pricePairs"><div><small>'+t("触发价","Level")+'</small><b>'+num(level)+'</b></div>'+
     '<div><small>'+t("还差 ","gap ")+'</small><b>'+num(Math.abs(m.price-level))+' USDT</b></div></div>'+
-    (first && !due ? '<div>'+trim+'</div>' : "")+'</div>';
+    stepMeter(o,m.price,level,false)+
+    (first ? '<div>'+trim+'</div>' : "")+'</div>';
   return '<div class="strip route"><div class="row"><h3>'+title+'</h3></div>'+
-    '<div>'+body+'</div>'+preview+
-    forecast+
+    '<div>'+body+'</div>'+(due || targetHit ? forecast+preview : preview+forecast)+
     (next ? '<div>'+next+'</div>' : "")+'</div>';
 }
 

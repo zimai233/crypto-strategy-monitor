@@ -1747,3 +1747,10 @@ summary {
 #focus .profitTrack {display:grid;gap:10px}
 #focus .pnlLine {display:grid;gap:4px}
 #focus .pnlLine strong:empty {display:none}
+
+.stepMeter {display:grid;gap:5px;font-variant-numeric:tabular-nums}
+.stepMeter b {font-size:14px;color:var(--green)}
+.route .stepMeter progress {display:block;width:100%;height:10px;appearance:none;background:var(--line);border:0;border-radius:8px;overflow:hidden}
+.stepMeter progress::-webkit-progress-bar {background:var(--line)}
+.stepMeter progress::-webkit-progress-value {background:var(--green);border-radius:8px}
+.stepMeter progress::-moz-progress-bar {background:var(--green);border-radius:8px}
