@@ -234,6 +234,19 @@
       color: var(--white);
     }
     .action-sub { font-size: 12.5px; color: var(--mist); margin-top: 4px; }
+    .prereq-list {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--graphite);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+    }
+    .prereq-item { display: flex; align-items: center; gap: 6px; color: var(--mist); }
+    .prereq-item.ok { color: var(--sage); }
+    .prereq-item.no { color: var(--rose); }
+    .prereq-warn { margin-top: 6px; font-size: 11.5px; color: var(--amber); }
 
     /* Segmented Pill Container */
     .seg-bar {
@@ -767,7 +780,7 @@
         entryLabel: "开仓价", sizeLabel: "仓位", fillLive: "填入现价",
         tierAnt: "蚂蚁仓", tierLight: "轻仓", tierMid: "中仓", tierHeavy: "偏重仓",
         pinOrder: "加入追踪", pinnedTitle: "追踪中的仓位（随行情实时判断该不该拿）",
-        legReal: "实际走势", legPred: "预测1H", legSup: "支撑", legRes: "压力", legEntry: "做单位置",
+        legReal: "实际走势", legPred: "预测1H", legSup: "支撑", legRes: "压力", legEntry: "观察/开单位",
         promptHint: "随时复制发给任何 AI（已填好当前策略 + 实时价格）", togglePrompt: "展开查看", copyBtn: "一键复制提示词",
         footer: "Binance 公开实时流（免 Key 零权限） · 仅作客观数据参考，请用逐仓并带好止损。"
       },
@@ -785,7 +798,7 @@
         entryLabel: "Entry Price", sizeLabel: "Position", fillLive: "Use Live",
         tierAnt: "Tiny", tierLight: "Light", tierMid: "Medium", tierHeavy: "Heavy",
         pinOrder: "Track Position", pinnedTitle: "Tracked Positions (Live Hold/Exit Verdict)",
-        legReal: "Actual", legPred: "1H Forecast", legSup: "Support", legRes: "Resistance", legEntry: "Entry Zone",
+        legReal: "Actual", legPred: "1H Forecast", legSup: "Support", legRes: "Resistance", legEntry: "Watch / Entry",
         promptHint: "Copy prompt for any AI (pre-filled with live data)", togglePrompt: "Show", copyBtn: "Copy Prompt",
         footer: "Binance Public Stream (No API Key) · Educational data only, always use Isolated Margin + Stop Loss."
       }
@@ -1194,8 +1207,8 @@
         const orderPrice = ev.sig !== "WAIT" ? ev.entry : ev.target;
         const isLong = (ev.sig !== "WAIT" ? ev.sig : ev.trend) === "LONG";
         const entryTitle = ev.sig !== "WAIT"
-          ? (isLong ? (lang === "zh" ? "开多点" : "Long Now") : (lang === "zh" ? "开空点" : "Short Now"))
-          : (isLong ? (lang === "zh" ? "做多点" : "Buy Zone") : (lang === "zh" ? "做空点" : "Sell Zone"));
+          ? (isLong ? (lang === "zh" ? "可开多" : "Long Ready") : (lang === "zh" ? "可开空" : "Short Ready"))
+          : (lang === "zh" ? "观察位" : "Watch Zone");
         obj.entryLine = obj.realSeries.createPriceLine({
           price: orderPrice, color: "#ffffff", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.LargeDashed,
           axisLabelVisible: true, title: entryTitle
@@ -1282,7 +1295,35 @@
         : Math.max(bars[idx].h, bars[idx-1].h, bars[idx-2].h) * 1.002;
       const r = Math.abs(entry - sl);
       const tp = sig === "LONG" ? entry + (strat.exitMode === "fixed1.5" ? 1.5*r : r) : entry - (strat.exitMode === "fixed1.5" ? 1.5*r : r);
-      return { sym, liveP, trend, sig, target, entry, sl, tp, rsi: r1[i1], tf: strat.tf };
+
+      const nearTarget = target && Math.abs(liveP - target) / liveP <= 0.0035;
+      const gapPts = target ? Math.abs(liveP - target) : 0;
+      const dirWord = trend === "LONG" ? (lang === "zh" ? "偏多" : "Bullish") : trend === "SHORT" ? (lang === "zh" ? "偏空" : "Bearish") : "";
+      const checks = [
+        trend !== "NONE"
+          ? { ok: true, text: lang === "zh" ? `前提1 · 大方向明确（${dirWord}）` : `1. Trend aligned (${dirWord})` }
+          : { ok: false, bad: true, text: lang === "zh" ? `前提1 · 大方向震荡未明，先不急` : `1. No clear trend yet` },
+        trend === "NONE"
+          ? { ok: false, text: lang === "zh" ? `前提2 · 等均线走顺后再看点位` : `2. Wait for trend setup` }
+          : nearTarget
+          ? { ok: true, text: lang === "zh" ? `前提2 · 价格已到观察位 ${fmt(target, sym)} 附近` : `2. Price near watch zone ${fmt(target, sym)}` }
+          : { ok: false, text: lang === "zh" ? `前提2 · 距观察位 ${fmt(target, sym)} 还差 ${fmt(gapPts, sym)} 点` : `2. ${fmt(gapPts, sym)} away from ${fmt(target, sym)}` },
+        sig !== "WAIT"
+          ? { ok: true, text: lang === "zh" ? `前提3 · K线已收线确认，条件齐备` : `3. Candle closed & confirmed` }
+          : { ok: false, text: lang === "zh" ? `前提3 · 到位后需等${strat.tf}收线确认（不盲接）` : `3. Wait for ${strat.tf} candle close confirmation` }
+      ];
+      const curR15 = r15[r15.length - 1] || 50;
+      const fastSpike = Math.abs(liveP - e15_20[e15_20.length - 1]) / liveP > 0.008;
+      let timingWarn = "";
+      if (sig === "WAIT" && trend !== "NONE") {
+        if (fastSpike || (trend === "LONG" && curR15 < 28) || (trend === "SHORT" && curR15 > 72)) {
+          timingWarn = lang === "zh" ? "⚠️ 短线波动剧烈，哪怕到观察位也要等收线稳住，不稳宁可错过！" : "⚠️ High volatility: wait for candle close, never catch a falling knife.";
+        } else {
+          timingWarn = lang === "zh" ? "💡 到观察位≠必开单，3个前提全绿灯再进场" : "💡 Watch zone ≠ auto-entry; wait for all 3 checks.";
+        }
+      }
+
+      return { sym, liveP, trend, sig, target, entry, sl, tp, rsi: r1[i1], tf: strat.tf, checks, timingWarn };
     }
 
     function classifyDayWeather(chg, amp) {
@@ -1442,32 +1483,38 @@
 
         const badge = document.getElementById(`badge-${sym}`);
         const act = document.getElementById(`action-${sym}`);
+        const checksHtml = `<div class="prereq-list">${ev.checks.map(c =>
+          `<div class="prereq-item ${c.ok ? "ok" : c.bad ? "no" : ""}"><span>${c.ok ? "✓" : c.bad ? "✕" : "○"}</span><span>${c.text}</span></div>`
+        ).join("")}${ev.timingWarn ? `<div class="prereq-warn">${ev.timingWarn}</div>` : ""}</div>`;
+
         if (ev.sig === "LONG") {
-          badge.className = "status-pill st-long"; badge.innerHTML = `${ic("trending-up", "var(--sage)")} ${lang === "zh" ? "现在可做多" : "LONG NOW"}`;
-          act.innerHTML = lang === "zh"
-            ? `<strong>现在开多 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
-            : `<strong>LONG @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`;
+          badge.className = "status-pill st-long"; badge.innerHTML = `${ic("trending-up", "var(--sage)")} ${lang === "zh" ? "条件齐 · 可做多" : "LONG READY"}`;
+          act.style.borderLeftColor = "var(--sage)";
+          act.innerHTML = (lang === "zh"
+            ? `<strong>现在可开多 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
+            : `<strong>LONG @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`) + checksHtml;
           triggerAlert(`sig_${sym}_${strat.id}_LONG`, `${sym.replace("USDT","")} 触发做多信号`, `策略【${strat.nameZh}】@ ${fmt(ev.entry, sym)} · 止损 ${fmt(ev.sl, sym)}`, "good", 600000);
         } else if (ev.sig === "SHORT") {
-          badge.className = "status-pill st-short"; badge.innerHTML = `${ic("trending-down", "var(--rose)")} ${lang === "zh" ? "现在可做空" : "SHORT NOW"}`;
-          act.innerHTML = lang === "zh"
-            ? `<strong>现在开空 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
-            : `<strong>SHORT @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`;
+          badge.className = "status-pill st-short"; badge.innerHTML = `${ic("trending-down", "var(--rose)")} ${lang === "zh" ? "条件齐 · 可做空" : "SHORT READY"}`;
+          act.style.borderLeftColor = "var(--rose)";
+          act.innerHTML = (lang === "zh"
+            ? `<strong>现在可开空 @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">止损 ${fmt(ev.sl, sym)} · 止盈 ${fmt(ev.tp, sym)}</div>`
+            : `<strong>SHORT @ ${fmt(ev.entry, sym)}</strong><div class="action-sub">SL ${fmt(ev.sl, sym)} · TP ${fmt(ev.tp, sym)}</div>`) + checksHtml;
           triggerAlert(`sig_${sym}_${strat.id}_SHORT`, `${sym.replace("USDT","")} 触发做空信号`, `策略【${strat.nameZh}】@ ${fmt(ev.entry, sym)} · 止损 ${fmt(ev.sl, sym)}`, "danger", 600000);
         } else if (ev.trend === "NONE") {
           badge.className = "status-pill st-off"; badge.innerHTML = `${ic("pause", "var(--fog)")} ${lang === "zh" ? "先别做" : "Wait"}`;
-          act.innerHTML = lang === "zh"
-            ? `<strong>现在别做 · 空仓休息</strong><div class="action-sub">行情太乱，等下根收线</div>`
-            : `<strong>Stay Flat</strong><div class="action-sub">Choppy market, wait for close.</div>`;
+          act.style.borderLeftColor = "var(--steel)";
+          act.innerHTML = (lang === "zh"
+            ? `<strong>现在别做 · 空仓休息</strong><div class="action-sub">前提未满足，强行开单胜率很低</div>`
+            : `<strong>Stay Flat</strong><div class="action-sub">Prerequisites not met.</div>`) + checksHtml;
         } else {
           badge.className = "status-pill st-wait";
-          badge.innerHTML = `${ic("clock", "var(--amber)")} ${lang === "zh" ? (ev.trend === "LONG" ? "等回踩多" : "等反弹空") : `Wait ${ev.trend}`}`;
-          const gap = Math.abs(ev.liveP - ev.target);
+          badge.innerHTML = `${ic("clock", "var(--amber)")} ${lang === "zh" ? (ev.trend === "LONG" ? "观察等回踩" : "观察等反弹") : `Watch ${ev.trend}`}`;
+          act.style.borderLeftColor = "var(--copper)";
           const dirTxt = ev.trend === "LONG" ? (lang==="zh"?"做多":"LONG") : (lang==="zh"?"做空":"SHORT");
-          const moveTxt = ev.liveP < ev.target ? (lang==="zh"?"涨到":"rise to") : (lang==="zh"?"跌到":"drop to");
-          act.innerHTML = lang === "zh"
-            ? `<strong>只等${dirTxt} · ${moveTxt} ${fmt(ev.target, sym)} 再看</strong><div class="action-sub">还差 ${fmt(gap, sym)} 点（闹钟设 ${fmt(ev.target, sym)}）</div>`
-            : `<strong>Wait ${dirTxt} · ${moveTxt} ${fmt(ev.target, sym)}</strong><div class="action-sub">${fmt(gap, sym)} away (Alert: ${fmt(ev.target, sym)})</div>`;
+          act.innerHTML = (lang === "zh"
+            ? `<strong>潜在${dirTxt}机会 · 先看 ${fmt(ev.target, sym)} 附近表现</strong>`
+            : `<strong>Potential ${dirTxt} · Watch ${fmt(ev.target, sym)}</strong>`) + checksHtml;
         }
         drawChart(sym, strat.tf, ev);
       }
