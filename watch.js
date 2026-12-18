@@ -2,6 +2,7 @@
 const watchKey = (o) => "pulse_watch_" + o.uid;
 const watches = new Map();
 let activeId,
+  allOrdersOpen = false,
   compact = false;
 const prefs = () => ({
   ...{ beBufferPct: 0.1, closePct: 50, rollPct: 20 },
@@ -225,12 +226,14 @@ function chooseOrder(o) {
   sym = o.sym;
   page = "home";
   compact = false;
+  allOrdersOpen = false;
   $("dialog").close();
   render();
   $(".chosen")?.scrollIntoView({ block: "nearest", inline: "center" });
   window.scrollTo(0, 0);
 }
 function positionBoard() {
+  if (!orders.length) allOrdersOpen = false;
   const current = currentOrder(),
     waiting = orders.filter((o) => pending(o).length);
   waiting.sort((a, b) => priority(b) - priority(a));
@@ -241,11 +244,12 @@ function positionBoard() {
   const quick = button("toolbox", 0, t("工具", "Tools") + " ›", "text");
   html(
     "#portfolio",
-    `<div class="row portfolioTitle"><h3>${t("我的持仓", "Positions")} <span class="count">${orders.length}</span></h3><div class="inline">${n ? button("pending", 0, n + t(" 笔提醒", " alerts"), "attention") : ""}${quick}${orders.length ? button("fold", 0, compact ? t("展开", "Show") : t("收起", "Hide"), "text") : ""}</div></div>` +
+    `<div class="row portfolioTitle"><h3>${t("我的持仓", "Positions")} <span class="count">${orders.length}</span></h3><div class="inline">${n ? button("pending", 0, n + t(" 笔提醒", " alerts"), "attention") : ""}${orders.length ? button("allOrders", 0, allOrdersOpen ? t("返回横滑","Carousel") : t("查看全部订单","All orders"),"text") : ""}${quick}${orders.length ? button("fold", 0, compact ? t("展开", "Show") : t("收起", "Hide"), "text") : ""}</div></div>` +
       (!orders.length
         ? `<small>${t("当前空仓 · 已在交易所开单？录入后开始盯盘。", "No positions · Add your exchange fills to start tracking.")}</small>`
         : compact
           ? ""
+          : allOrdersOpen ? orderGrid(current)
           : `<div class="book">${orders
               .map((o, i) => {
                 const m = market[o.sym],
@@ -530,3 +534,26 @@ document.addEventListener("wheel", e => {
     wheelUntil=now+220;
   }
 },{passive:false});
+
+function orderGrid(current) {
+  return '<div class="orderGrid">'+orders.map((o,i)=>{
+    const m = market[o.sym], p = fresh(m) ? position(o,m) : null;
+    const hit = mainHit(o);
+    const status = hit ? hitText(hit)+" · "+num(hit.level)
+      : !p ? t("行情暂停","Feed paused")
+      : !p.plan && p.state==="watch" ? t("等待行情同步","Syncing")
+      : statusNames()[p.state];
+    const selectedOrder = current===o && page==="home";
+    const urgent = hit || ["near","stop","target","over","reverse"].includes(p?.state);
+    const amount = p && o.absolute ? signedProfit(o,p.x.total) : "";
+    return '<article class="orderTile'+(selectedOrder?' selectedOrder':'')+'">'+
+      '<div class="row"><strong>'+identity(o)+' · '+o.lev+'×</strong><small>'+tierLabel(o)+'</small></div>'+
+      '<div class="row orderReturn '+(p?tone(p.roi):"")+'"><b>'+(p?pct(p.roi):"—")+'</b><b>'+amount+'</b></div>'+
+      '<div class="orderPrices">'+metric(t("均价","Average"),num(o.entry))+
+        metric(t("现价","Last"),p?num(m.price):"—")+
+        metric(t("止盈","Target"),num(o.tp2))+metric(t("止损","Stop"),num(o.sl))+'</div>'+
+      '<div class="orderStatus '+(urgent?'urgent':'')+'">'+status+'</div>'+
+      '<div class="two">'+button("orderDetail",i,t("查看详情","Details"))+
+        button("orderManage",i,t("手动操作","Manual actions"))+'</div></article>';
+  }).join("")+'</div>';
+}

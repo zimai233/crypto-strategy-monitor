@@ -1722,3 +1722,16 @@ summary {
 .pnlLine {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;overflow-wrap:anywhere}
 .pnlLine strong {font-size:clamp(17px,2vw,23px);font-variant-numeric:tabular-nums}
 .pnlLine .hero {color:inherit}
+
+.portfolioTitle,.portfolioTitle .inline {flex-wrap:wrap}
+.orderGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:12px}
+.orderTile {display:grid;gap:12px;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;overflow-wrap:anywhere}
+.orderTile.selectedOrder {border-color:var(--green)}
+.orderTile .row {flex-wrap:wrap;gap:6px}
+.orderReturn {font-size:18px;font-variant-numeric:tabular-nums}
+.orderPrices {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;font-size:14px}
+.orderPrices b {display:block;margin-top:3px}
+.orderStatus {border-top:1px solid var(--line);padding-top:9px;font-size:14px}
+.orderTile button {min-height:40px}
+#focus {scroll-margin-top:76px}
+@media(max-width:520px){.orderPrices {grid-template-columns:1fr 1fr}.orderTile {padding:13px;gap:10px}}

@@ -346,3 +346,22 @@ for(const d of [1,-1]) {
     assert.equal(planFor(secured,{...m,price:secured.tp2},{dir:d}).state,"target");
   });
 }
+
+test("all open orders have distinct detail and management controls",()=>{
+const orders=["BTC","ETH","BTC","ETH"].map((sym,i)=>({sym,uid:"ABCD"+i,lev:10,entry:2000,sl:1980,tp2:2100,absolute:true}));
+const ui={orders,market:{BTC:{price:2010},ETH:{price:2020}},page:"home",t:z=>z,fresh:()=>true,position:o=>({roi:10,plan:{},state:"watch",x:{total:10}}),mainHit:o=>o===orders[1]?{level:2020}:null,hitText:()=>"分批止盈价已触及",num:String,pct:v=>"+"+v+"%",tone:()=>"up",signedProfit:()=>"+10 USDT",identity:o=>o.sym+" 多单 #"+o.uid,tierLabel:()=>"轻仓",statusNames:()=>({watch:"持有观察"}),metric:(a,b)=>"<div><small>"+a+"</small><b>"+b+"</b></div>",button:(k,i,label)=>'<button class="outline" data-do="'+k+'" data-id="'+i+'">'+label+'</button>'};
+const src=fs.readFileSync(__dirname+"/watch.js","utf8");
+vm.runInNewContext(src.slice(src.indexOf("function orderGrid")),ui);
+const cards=ui.orderGrid(orders[0]);
+  assert.equal(cards.match(/<article /g).length,orders.length);
+  for(const [i,o] of orders.entries()){
+    const card=cards.split("<article ")[i+1];
+    assert.ok(card.includes(o.uid));
+    for(const action of ["orderManage","orderDetail"])
+      assert.ok(card.includes('data-do="'+action+'" data-id="'+i+'"'));
+  }
+  ui.fresh=()=>false;
+  const paused=ui.orderGrid(orders[0]);
+  assert.ok(paused.includes("行情暂停"));
+  assert.ok(!paused.includes("+10 USDT"));
+});

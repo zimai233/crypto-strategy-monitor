@@ -744,7 +744,28 @@ document.addEventListener("click", (e) => {
   if (k === "selectOrder") return chooseOrder(orders[+id]);
   if (k === "toolbox") return toolbox();
   if (k === "pending") return pendingList();
+  if (k === "allOrders") {
+    compact = false;
+    allOrdersOpen = !allOrdersOpen;
+    positionBoard();
+    if (!allOrdersOpen) $(".book .chosen")?.scrollIntoView({block:"nearest",inline:"center"});
+    return;
+  }
+  if (k === "orderManage" || k === "orderDetail") {
+    const order = orders[+id];
+    if (!order) return;
+    activeId = order.uid;
+    sym = order.sym;
+    page = "home";
+    if (k === "orderDetail") allOrdersOpen = false;
+    render();
+    if (k === "orderManage") return manage(+id);
+    $(".book .chosen")?.scrollIntoView({block:"nearest",inline:"center"});
+    $("#focus")?.scrollIntoView({block:"start"});
+    return;
+  }
   if (k === "fold") {
+    allOrdersOpen = false;
     compact = !compact;
     return render();
   }
