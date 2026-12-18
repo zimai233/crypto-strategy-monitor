@@ -242,3 +242,28 @@ test("entry distance and action priorities in both directions",()=>{
     assert.doesNotMatch(view("stop"),/预览滚仓|下一步/);
   }
 });
+
+test("order swipe follows UID across symbols and ignores vertical scroll",()=>{
+  const handlers = {};
+  const ui = {page:"home",sym:"BTC",activeId:"a",
+    orders:[{uid:"a",sym:"BTC"},{uid:"b",sym:"BTC"},{uid:"c",sym:"ETH"}],
+    document:{addEventListener:(k,f)=>handlers[k]=f},
+    window:{scrollBy(){}},matchMedia:()=>({matches:true}),render(){},
+    $:sel=>sel==="#focus"?{getBoundingClientRect:()=>({top:100})}:null};
+  const src=fs.readFileSync(__dirname+"/watch.js","utf8");
+  vm.runInNewContext(src.slice(src.indexOf("function currentOrder"),src.indexOf("function chooseOrder"))+src.slice(src.indexOf("function orderPager")),ui);
+  const swipe=(x,y)=>{
+    handlers.touchstart({touches:[{clientX:150,clientY:100}],target:{closest:s=>s.includes("#focus")}});
+    handlers.touchend({touches:[],changedTouches:[{clientX:x,clientY:y}]});
+  };
+  swipe(80,260);
+  assert.equal(ui.activeId,"a");
+  swipe(60,105);
+  assert.equal(ui.activeId,"b");
+  swipe(60,105);
+  assert.equal(ui.sym,"ETH");
+  ui.stepOrder(1);
+  assert.equal(ui.activeId,"a");
+  ui.stepOrder(-1);
+  assert.equal(ui.activeId,"c");
+});

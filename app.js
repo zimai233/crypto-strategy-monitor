@@ -222,7 +222,7 @@ function render() {
     } else if ($("#panels").parentElement !== $("#modules"))
       $("#modules").append($("#panels"));
     html("#extra", active ? entry : "");
-    html("#focus", active ? holding(active, m) : entry);
+    html("#focus", active ? orderPager(active) + holding(active, m) : entry);
     drawMarket(m);
   }
   if (!m?.ready || !ok) {
@@ -743,6 +743,7 @@ document.addEventListener("click", (e) => {
   }
   if (k === "exitMode") return setExit(id);
   if (k === "close") return $("dialog").close();
+  if (k === "stepOrder") return stepOrder(+id);
   if (k === "selectOrder") return chooseOrder(orders[+id]);
   if (k === "toolbox") return toolbox();
   if (k === "pending") return pendingList();

@@ -463,3 +463,59 @@ function progressBar(o, m, i) {
  <div class="row"><small>${t("预警", "Early")} ${num(p.first)}</small><small>${t("临近", "Near")} ${num(p.last)}</small></div>
  ${tp1 ? detail(t("分批止盈参考", "TP1 ref."), num(tp1[1])) : ""}</div>`;
 }
+
+function orderPager(o) {
+  if (orders.length < 2) return "";
+  return '<div class="orderPager">'+button("stepOrder",-1,t("‹ 上一单","‹ Prev"),"text")+
+    '<span aria-live="polite">'+t("持仓 ","Position ")+(orders.indexOf(o)+1)+" / "+orders.length+
+    '</span>'+button("stepOrder",1,t("下一单 ›","Next ›"),"text")+'</div>';
+}
+function stepOrder(step) {
+  const current = currentOrder();
+  if (!current || orders.length < 2 || page !== "home") return;
+  const next = orders[(orders.indexOf(current)+step+orders.length)%orders.length];
+  const before = $("#focus").getBoundingClientRect().top;
+  activeId = next.uid;
+  sym = next.sym;
+  render();
+  const book = $(".book"), ticket = $(".book .chosen");
+  if (book && ticket)
+    book.scrollLeft += ticket.getBoundingClientRect().left-book.getBoundingClientRect().left
+      -(book.clientWidth-ticket.offsetWidth)/2;
+  const panel = $("#focus");
+  window.scrollBy(0,panel.getBoundingClientRect().top-before);
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+    panel.animate([{transform:"translateX("+step*12+"px)",opacity:.75},{transform:"none",opacity:1}],{duration:160});
+}
+let orderSwipe, wheelUntil = 0, wheelDistance = 0, wheelLast = 0;
+document.addEventListener("touchstart", e => {
+  orderSwipe = e.touches.length===1 && e.target.closest(".holding #focus") &&
+    !e.target.closest("button,input,a") ? e.touches[0] : null;
+},{passive:true});
+document.addEventListener("touchcancel",()=>{orderSwipe=null});
+document.addEventListener("touchend", e => {
+  const start = orderSwipe;
+  orderSwipe = null;
+  if (!start || e.touches.length || !e.changedTouches.length) return;
+  const end = e.changedTouches[0], dx = end.clientX-start.clientX;
+  if (Math.abs(dx)>48 && Math.abs(dx)>1.6*Math.abs(end.clientY-start.clientY))
+    stepOrder(dx<0 ? 1 : -1);
+},{passive:true});
+document.addEventListener("wheel", e => {
+  if (orders.length<2 || !e.target.closest(".holding #focus") ||
+      Math.abs(e.deltaX)<=Math.abs(e.deltaY) || e.ctrlKey) return;
+  e.preventDefault();
+  const now = performance.now();
+  if (now < wheelUntil) {
+    wheelUntil = now+160;
+    return;
+  }
+  if (now-wheelLast>180) wheelDistance=0;
+  wheelLast=now;
+  wheelDistance+=e.deltaX;
+  if (Math.abs(wheelDistance)>=40) {
+    stepOrder(Math.sign(wheelDistance));
+    wheelDistance=0;
+    wheelUntil=now+220;
+  }
+},{passive:false});

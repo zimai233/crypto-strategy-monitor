@@ -1712,3 +1712,9 @@ summary {
   .factorGrid .factor {padding:6px}
   .factorGrid .factor :is(small,b) {font-size:12px}
 }
+
+.book {display:flex;max-height:none;overflow-x:auto;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+.book .ticket {flex:1 0 calc(50% - 6px);scroll-snap-align:start}
+.orderPager {display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--sub);font-size:13px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.holding #focus:has(.orderPager) {touch-action:pan-y pinch-zoom;overscroll-behavior-x:contain}
+@media(max-width:760px){.book .ticket {flex-basis:94%}}
