@@ -831,14 +831,13 @@
           <button class="seg-pill active" id="simCoinBTC">BTC</button>
           <button class="seg-pill" id="simCoinETH">ETH</button>
         </div>
-        <select id="simStratSelect" style="flex:1;min-width:160px;background:var(--surface-elev);color:var(--text);border:1px solid var(--border);border-radius:9999px;padding:6px 12px;font-size:12px;outline:none;"></select>
         <div class="seg-bar">
           <button class="seg-pill" data-simlev="10">10x</button>
           <button class="seg-pill active-accent" data-simlev="20">20x</button>
           <button class="seg-pill" data-simlev="50">50x</button>
         </div>
       </div>
-      <div class="strip-row modal-controls" style="margin-bottom:12px;gap:8px;flex-wrap:wrap;">
+      <div class="strip-row modal-controls" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;">
         <div class="seg-bar">
           <button class="seg-pill active-accent" data-simdays="1">24H</button>
           <button class="seg-pill" data-simdays="7">7D</button>
@@ -853,8 +852,22 @@
           <input type="date" id="simEndDate" style="background:var(--surface-elev);color:var(--text);border:1px solid var(--border);border-radius:9999px;padding:4px 9px;font-size:11.5px;outline:none;" />
         </div>
       </div>
-      <div id="simSummary" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;"></div>
-      <div id="simTradesList" style="max-height:44dvh;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:var(--surface-elev);"></div>
+      <div class="lb-wrap" style="max-height:155px;margin-bottom:10px;">
+        <table class="lb-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th data-i18n="thName">策略</th>
+              <th data-i18n="thWin">胜率</th>
+              <th data-i18n="thNet">净收益</th>
+              <th data-i18n="thTrades">单数</th>
+            </tr>
+          </thead>
+          <tbody id="simLbBody"></tbody>
+        </table>
+      </div>
+      <div id="simSummary" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;"></div>
+      <div id="simTradesList" style="max-height:26dvh;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:var(--surface-elev);"></div>
       <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" class="primary-btn" id="simApplyBtn" data-i18n="simApply">应用此策略到大盘</button>
       </div>
@@ -981,7 +994,7 @@
         weatherTitle: "七日晴雨表 + 2日预报", pulseLabel: "多维大盘风向", nextClose: "收线",
         btcName: "大饼", ethName: "二饼",
         lbEyebrow: "BTC / ETH 独立选策略 · 含双边 0.1% 手续费回测", lbTitle: "策略排行榜（15 个实战策略）",
-        thName: "策略", thWin: "胜率", thNet: "净收益", thDD: "回撤",
+        thName: "策略", thWin: "胜率", thNet: "净收益", thDD: "回撤", thTrades: "单数",
         tabCalc: "持仓盯盘", prefsBtn: "动作参数", prefBE: "移保本偏移", prefClose: "分批平仓", prefRoll: "滚仓加仓", tabNews: "重点新闻与事件",
         coinLabel: "币种", dirLabel: "方向", longBtn: "做多", shortBtn: "做空",
         entryLabel: "开仓价", sizeLabel: "仓位", fillLive: "现价", levLabel: "杠杆", recLevPrefix: "市价推荐",
@@ -999,7 +1012,7 @@
         weatherTitle: "7D Weather + 2D Forecast", pulseLabel: "Market Pulse", nextClose: "Close",
         btcName: "Bitcoin", ethName: "Ethereum",
         lbEyebrow: "Independent BTC/ETH selection · 0.1% fee adjusted", lbTitle: "Strategy Leaderboard (15)",
-        thName: "Strategy", thWin: "Win%", thNet: "Net R", thDD: "Max DD",
+        thName: "Strategy", thWin: "Win%", thNet: "Net R", thDD: "Max DD", thTrades: "Trades",
         tabCalc: "Position Watcher", prefsBtn: "Action Rules", prefBE: "BE Buffer", prefClose: "Partial Close", prefRoll: "Roll Size", tabNews: "Key Macro & News",
         coinLabel: "Asset", dirLabel: "Side", longBtn: "Long", shortBtn: "Short",
         entryLabel: "Entry", sizeLabel: "Size", fillLive: "Live", levLabel: "Leverage", recLevPrefix: "Rec",
@@ -2487,19 +2500,37 @@
       sEl.value = iso(start); eEl.value = iso(now);
     }
     async function renderSimModal() {
-      const sel = document.getElementById("simStratSelect");
-      if (sel) {
-        sel.innerHTML = STRATEGIES.map(s => `<option value="${s.id}" ${s.id === simStratId ? "selected" : ""}>${lang==="zh"?s.nameZh:s.nameEn}</option>`).join("");
-      }
-      const listEl = document.getElementById("simTradesList");
+      const listEl = document.getElementById("simTradesList"), lbEl = document.getElementById("simLbBody");
       const needDays = simCustomRange ? Math.min(365, Math.max(1, Math.ceil((Date.now() - simCustomRange.startMs) / 86400000))) : simDays;
       const fetchBucket = needDays <= 30 ? 30 : needDays <= 90 ? 90 : 365;
       if (needDays > 30 && !extHist[simCoin][fetchBucket]) {
+        lbEl.innerHTML = `<tr><td colspan="5" style="color:var(--accent);padding:12px 8px;text-align:center;">${lang==="zh"?`正在拉取 ${fetchBucket} 天历史 K 线...`:`Loading ${fetchBucket}d history...`}</td></tr>`;
         listEl.innerHTML = `<div style="text-align:center;padding:24px 0;color:var(--accent);font-size:12.5px;">${lang==="zh"?`正在拉取 ${fetchBucket} 天历史 K 线...`:`Loading ${fetchBucket}d history...`}</div>`;
         await ensureExtendedData(simCoin, fetchBucket, true);
       }
-      const strat = STRATEGIES.find(x => x.id === simStratId) || STRATEGIES[0];
-      const out = runBacktest(strat, simCoin, fetchBucket > 30 ? fetchBucket : simDays, true, simCustomRange);
+      const effDays = fetchBucket > 30 ? fetchBucket : simDays;
+      const ranked = STRATEGIES.map(st => ({ st, r: runBacktest(st, simCoin, effDays, st.id === simStratId, simCustomRange) }))
+        .sort((a, b) => b.r.score - a.r.score);
+
+      lbEl.innerHTML = ranked.map((item, idx) => {
+        const isSel = item.st.id === simStratId;
+        const isRec = idx === 0 && item.r.netR > 0;
+        const name = lang === "zh" ? item.st.nameZh : item.st.nameEn;
+        return `<tr class="lb-row ${isSel ? "selected" : ""}" data-simid="${item.st.id}">
+          <td class="num">${idx + 1}</td>
+          <td><span style="display:inline-flex;align-items:center;gap:5px;">${ic(item.st.icon, "var(--text-3)")}<strong>${name}</strong>${isRec ? `<span class="badge tag-hot">★ ${lang==="zh"?"推荐":"Top"}</span>` : ""}</span></td>
+          <td class="num" style="color:${item.r.winRate>=50?"var(--green)":"var(--text-2)"}">${item.r.trades?item.r.winRate.toFixed(1)+"%":"--"}</td>
+          <td class="num" style="color:${item.r.netR>=0?"var(--green)":"var(--red)"};font-weight:600;">${item.r.netR>=0?"+":""}${item.r.netR.toFixed(1)}R</td>
+          <td class="num" style="color:var(--text-3)">${item.r.trades}</td>
+        </tr>`;
+      }).join("");
+      lbEl.querySelectorAll(".lb-row").forEach(tr => tr.addEventListener("click", () => {
+        simStratId = tr.getAttribute("data-simid");
+        renderSimModal();
+      }));
+
+      const selItem = ranked.find(x => x.st.id === simStratId) || ranked[0];
+      const out = selItem.r;
       const list = out.tradesList || [];
       let totalRoi = 0;
       list.forEach(tr => { totalRoi += tr.pnlR * tr.riskPct * 100 * simLev; });
@@ -2574,7 +2605,6 @@
     document.getElementById("simModal").addEventListener("click", e => { if (e.target.id === "simModal") document.getElementById("simModal").style.display = "none"; });
     document.getElementById("simCoinBTC").addEventListener("click", () => { simCoin = "BTCUSDT"; simCoinBTC.className = "seg-pill active"; simCoinETH.className = "seg-pill"; renderSimModal(); });
     document.getElementById("simCoinETH").addEventListener("click", () => { simCoin = "ETHUSDT"; simCoinETH.className = "seg-pill active"; simCoinBTC.className = "seg-pill"; renderSimModal(); });
-    document.getElementById("simStratSelect").addEventListener("change", e => { simStratId = e.target.value; renderSimModal(); });
     document.querySelectorAll("[data-simlev]").forEach(b => b.addEventListener("click", () => {
       simLev = +b.getAttribute("data-simlev");
       document.querySelectorAll("[data-simlev]").forEach(x => x.className = "seg-pill");
