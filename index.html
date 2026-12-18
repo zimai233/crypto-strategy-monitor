@@ -1740,7 +1740,7 @@
         const qsym = btn.getAttribute("data-qsym"), qev = evals[qsym]; if (!qev || qev.sig === "WAIT") return;
         const r = Math.abs(qev.entry - qev.sl) || qev.entry * 0.008;
         const tp1 = qev.sig === "LONG" ? qev.entry + r : qev.entry - r, tp15 = qev.sig === "LONG" ? qev.entry + 1.5 * r : qev.entry - 1.5 * r, tp2 = qev.sig === "LONG" ? qev.entry + 2 * r : qev.entry - 2 * r;
-        pinnedOrders.unshift({ sym: qsym, dir: qev.sig, entry: qev.entry, tier: "light", lev: getRecommendedLev(qsym), origSl: qev.sl, sl: qev.sl, tp1, tp15, tp2 });
+        pinnedOrders.unshift({ sym: qsym, dir: qev.sig, entry: qev.entry, tier: "light", lev: getRecommendedLev(qsym), origSl: qev.sl, sl: qev.sl, tp1, tp15, tp2, history: [{ t: new Date().toLocaleTimeString(), action: lang==="zh"?"信号开仓":"Signal Open", detail: `${getRecommendedLev(qsym)}x @ ${fmt(qev.entry, qsym)}` }] });
         savePinned(); renderPinnedOrders(); renderDesk();
         showToast(lang==="zh"?"已加入悬浮盯盘":"Position Tracked", `${qsym.replace("USDT","")} ${qev.sig} @ ${fmt(qev.entry, qsym)}`, "good");
       }));
@@ -1882,6 +1882,28 @@
         badgeTxt = lang==="zh"?"立刻平仓":"EXIT"; warnTxt = o.halfClosed ? (lang==="zh"?"触及保本，稳赚平仓":"Hit BE SL") : (lang==="zh"?"已破止损！立刻离场":"SL Hit! Close now");
         warnColor = "var(--red)"; warnIc = "alert-triangle";
         triggerAlert(`sl_${o.sym}_${o.entry}`, `${symShort} 触发止损`, `现价 ${fmt(liveP, o.sym)} 已触及 ${fmt(o.sl, o.sym)}`, "danger");
+      } else if (o.halfClosed && Math.abs(o.sl - o.entry) < 1e-6) {
+        // Post-Action Strategy: 50% closed + Breakeven set -> House-Money Trailing Strategy
+        if (pnlR >= 2.0) {
+          badgeTxt = lang==="zh"?"底仓全平":"EXIT ALL"; warnTxt = lang==="zh"?`底仓吃满 TP2 (+${pnlR.toFixed(2)}R)！全部落袋`:`Runner hit TP2! Close all.`;
+          warnColor = "var(--green)"; warnIc = "check-circle";
+        } else if (pnlR >= 1.5) {
+          badgeTxt = lang==="zh"?"上移锁利":"TRAIL TP1"; warnTxt = lang==="zh"?`底仓零风险策略：把止损上移到 ${fmt(o.tp1, o.sym)} 锁死利润，剩仓博 TP2`:`Move SL to ${fmt(o.tp1, o.sym)} & ride to TP2.`;
+          warnColor = "var(--green)"; warnIc = "check-circle";
+        } else if (!trendAligned) {
+          badgeTxt = lang==="zh"?"底仓止盈":"TAKE REST"; warnTxt = lang==="zh"?"底仓策略：大方向已转弱，可随时把剩下一半全平落袋":"Trend weakened: take remaining profit.";
+          warnColor = "var(--amber)"; warnIc = "clock";
+        } else {
+          badgeTxt = lang==="zh"?"底仓博弈":"RUNNER"; warnTxt = lang==="zh"?`底仓零风险策略：已平半+保本，拿住底仓博 TP2 (${fmt(o.tp2, o.sym)})`:`House-money runner: hold for TP2 (${fmt(o.tp2, o.sym)}).`;
+          warnColor = "var(--green)"; warnIc = "check-circle";
+        }
+      } else if (Math.abs(o.sl - o.entry) < 1e-6 && !o.halfClosed) {
+        // Post-Action Strategy: Breakeven set, full size still open
+        badgeTxt = pnlR >= halfThresh ? (lang==="zh"?"平一半":"CLOSE 50%") : (lang==="zh"?"保本拿着":"BE HOLD");
+        warnTxt = pnlR >= halfThresh
+          ? (lang==="zh"?`保本策略：已到 +${pnlR.toFixed(2)}R，先平一半落袋，底仓继续博 TP2`:`BE strategy: close 50% now & let rest run.`)
+          : (lang==="zh"?`保本防守策略：本金零风险，拿住等 ${fmt(o.tp1, o.sym)} 再平一半`:`BE protected: hold for ${fmt(o.tp1, o.sym)} to trim 50%.`);
+        warnColor = "var(--green)"; warnIc = "check-circle";
       } else if (pnlR >= 2.0) {
         badgeTxt = lang==="zh"?"全平落袋":"EXIT ALL"; warnTxt = lang==="zh"?"到达 TP2，全部止盈落袋":"Hit TP2! Take full profit";
         warnColor = "var(--green)"; warnIc = "check-circle";
@@ -1916,12 +1938,24 @@
       return { symShort, liveP, pnlPct, pnlR, trendAligned, beThresh, halfThresh, canRoll, rollWait, rollTarget, rollOverheated, rollAvg: (o.entry + liveP * 0.4) / 1.4, badgeTxt, warnTxt, warnColor, warnIc };
     }
 
+    let histOpenIdx = -1;
+    function addOrderHist(o, action, detail) {
+      o.history = o.history || [];
+      o.history.unshift({ t: new Date().toLocaleTimeString(), action, detail });
+      if (o.history.length > 15) o.history.pop();
+    }
+
     function buildOrderCardHtml(o, idx) {
       const lev = o.lev || 20, a = evalOrderAdvice(o), roiPct = a.pnlPct * lev;
       const origR = Math.abs(o.entry - (o.origSl || o.sl)) / o.entry;
       const slRoi = -(Math.abs(o.entry - o.sl) / o.entry) * 100 * lev, tp1Roi = origR * 100 * lev, tp2Roi = tp1Roi * 2;
       const canBE = a.pnlR >= a.beThresh && Math.abs(o.sl - o.entry) > 1e-6, canHalf = a.pnlR >= a.halfThresh && !o.halfClosed;
-      const isEdit = editingOrderIdx === idx;
+      const isEdit = editingOrderIdx === idx, isHist = histOpenIdx === idx;
+      const histArr = o.history || [{ t: "--", action: lang==="zh"?"开仓":"Open", detail: `${lev}x @ ${fmt(o.entry, o.sym)}` }];
+      const histHtml = isHist ? `
+        <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border);font-size:11px;color:var(--text-2);max-height:110px;overflow-y:auto;">
+          ${histArr.map(h => `<div style="display:flex;justify-content:space-between;gap:6px;padding:2px 0;"><span><strong style="color:var(--accent);">${h.action}</strong> · ${h.detail}</span><span style="color:var(--text-3);">${h.t}</span></div>`).join("")}
+        </div>` : "";
       const editHtml = isEdit ? `
         <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:11px;">
           <div><div style="color:var(--text-3);margin-bottom:2px;">${lang==="zh"?"均价":"Entry"}</div><input type="number" step="any" class="ed-entry" value="${o.entry}" style="width:100%;padding:4px 7px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);"></div>
@@ -1951,10 +1985,11 @@
             ${canHalf?`<button class="pill-btn act-half" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--green);">${lang==="zh"?"平一半":"50%"}</button>`:""}
             ${canBE?`<button class="pill-btn move-be" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;color:var(--accent);">${lang==="zh"?"移保本":"BE"}</button>`:""}
             <button class="pill-btn act-edit" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"编辑":"Edit"}</button>
+            <button class="pill-btn act-hist" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?`历史(${histArr.length})`:`Log(${histArr.length})`}</button>
             <button class="pill-btn remove-pin" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"平仓":"Close"}</button>
           </div>
         </div>
-        ${rollTip}${editHtml}
+        ${rollTip}${editHtml}${histHtml}
       </div>`;
     }
 
@@ -1965,15 +2000,23 @@
         o.origSl = o.origSl || o.sl; o.entry = newE; o.sl = o.dir === "LONG" ? Math.max(o.sl, oldE) : Math.min(o.sl, oldE); o.rolled = (o.rolled || 0) + 1;
         const r = Math.abs(newE - o.origSl) || newE * 0.008;
         o.tp1 = o.dir === "LONG" ? newE + r : newE - r; o.tp15 = o.dir === "LONG" ? newE + 1.5 * r : newE - 1.5 * r; o.tp2 = o.dir === "LONG" ? newE + 2 * r : newE - 2 * r;
+        addOrderHist(o, lang==="zh"?"滚仓+40%":"Roll +40%", `@${fmt(liveP, o.sym)} → 均价 ${fmt(newE, o.sym)}`);
         savePinned(); renderPinnedOrders(); renderDesk();
       }));
       container.querySelectorAll(".act-half").forEach(btn => btn.addEventListener("click", () => {
-        const i = +btn.getAttribute("data-idx"); pinnedOrders[i].origSl = pinnedOrders[i].origSl || pinnedOrders[i].sl;
-        pinnedOrders[i].halfClosed = true; pinnedOrders[i].sl = pinnedOrders[i].entry; savePinned(); renderPinnedOrders(); renderDesk();
+        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i], liveP = state[o.sym]?.price || o.entry;
+        o.origSl = o.origSl || o.sl; o.halfClosed = true; o.sl = o.entry;
+        addOrderHist(o, lang==="zh"?"平一半+保本":"50% + BE", `@${fmt(liveP, o.sym)} · 损移 ${fmt(o.entry, o.sym)}`);
+        savePinned(); renderPinnedOrders(); renderDesk();
       }));
       container.querySelectorAll(".move-be").forEach(btn => btn.addEventListener("click", () => {
-        const i = +btn.getAttribute("data-idx"); pinnedOrders[i].origSl = pinnedOrders[i].origSl || pinnedOrders[i].sl;
-        pinnedOrders[i].sl = pinnedOrders[i].entry; savePinned(); renderPinnedOrders(); renderDesk();
+        const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i];
+        o.origSl = o.origSl || o.sl; o.sl = o.entry;
+        addOrderHist(o, lang==="zh"?"移保本":"Move BE", `止损移至 ${fmt(o.entry, o.sym)}`);
+        savePinned(); renderPinnedOrders(); renderDesk();
+      }));
+      container.querySelectorAll(".act-hist").forEach(btn => btn.addEventListener("click", () => {
+        const i = +btn.getAttribute("data-idx"); histOpenIdx = histOpenIdx === i ? -1 : i; renderPinnedOrders();
       }));
       container.querySelectorAll(".act-edit").forEach(btn => btn.addEventListener("click", () => {
         const i = +btn.getAttribute("data-idx"); editingOrderIdx = editingOrderIdx === i ? -1 : i; renderPinnedOrders();
@@ -1986,6 +2029,7 @@
           const o = pinnedOrders[i]; o.entry = nE; o.sl = nS; o.origSl = nS; o.lev = nL;
           const r = Math.abs(nE - nS) || nE * 0.008;
           o.tp1 = o.dir === "LONG" ? nE + r : nE - r; o.tp15 = o.dir === "LONG" ? nE + 1.5 * r : nE - 1.5 * r; o.tp2 = o.dir === "LONG" ? nE + 2 * r : nE - 2 * r;
+          addOrderHist(o, lang==="zh"?"编辑调整":"Edited", `均价 ${fmt(nE, o.sym)} · 损 ${fmt(nS, o.sym)} · ${nL}x`);
           editingOrderIdx = -1; savePinned(); renderPinnedOrders(); renderDesk();
         }
       }));
@@ -2208,7 +2252,7 @@
     document.getElementById("useRecLevBtn").addEventListener("click", () => setCalcLeverage(getRecommendedLev(document.getElementById("calcCoin").value)));
     document.getElementById("pinOrderBtn").addEventListener("click", () => {
       const plan = getCalcPlan(); if (!plan) return;
-      pinnedOrders.unshift({ sym: plan.sym, dir: plan.dir, entry: plan.entry, tier: plan.tier, lev: plan.lev, origSl: plan.sl, sl: plan.sl, tp1: plan.tp1, tp15: plan.tp15, tp2: plan.tp2 });
+      pinnedOrders.unshift({ sym: plan.sym, dir: plan.dir, entry: plan.entry, tier: plan.tier, lev: plan.lev, origSl: plan.sl, sl: plan.sl, tp1: plan.tp1, tp15: plan.tp15, tp2: plan.tp2, history: [{ t: new Date().toLocaleTimeString(), action: lang==="zh"?"开仓盯盘":"Open", detail: `${plan.lev}x @ ${fmt(plan.entry, plan.sym)}` }] });
       savePinned(); renderPinnedOrders(); renderDesk();
     });
 
