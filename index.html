@@ -877,6 +877,7 @@
     let weatherExpanded = false, weatherMonthOffset = 0;
     const disabledDims = new Set();
     let liveNewsBias = -0.25; // updated dynamically by loadNews()
+    let liveUSBias = -0.35, liveUSTag = "预计偏利空", liveUSCls = "tag-bear", liveUSNote = "未开盘·预测偏空";
     let ws = null, lastAlertKey = "";
     const state = {
       BTCUSDT: { price: 0, k15: [], k1: [], k4: [], k1d: [], depth: null, funding: 0 },
@@ -1759,11 +1760,11 @@
       const sNews = Math.max(-1, Math.min(1, liveNewsBias));
       const nNews = sNews > 0.15 ? "消息面偏暖" : sNews < -0.15 ? "ETF/宏观承压" : "消息面中性";
 
-      // 5. US Equities & ETF Window
+      // 5. US Equities & ETF Window (uses Polymarket prediction when pre-open)
       const bjHr = new Date(Date.now() + 8 * 3600000).getUTCHours();
       const inUS = bjHr >= 21 || bjHr <= 4;
-      const sUS = inUS ? -0.4 : -0.15;
-      const nUS = inUS ? "美股交易时段波动大" : "非美股盘(等22:30)";
+      const sUS = inUS ? Math.max(-0.8, Math.min(0.8, liveUSBias * 0.9)) : liveUSBias;
+      const nUS = inUS ? "美股盘中·波动放大" : liveUSNote;
 
       // 6. Liquidation Map (magnet pull toward nearest crowded liq cluster + funding rate)
       const liveP = b.price || b.k1[b.k1.length - 1].c;
@@ -2165,20 +2166,26 @@
         { src: "美国现货 ETF · 12月", cls: "tag-bear", tag: "短期抛压", title: "12月现货 BTC ETF 累计净流出超 10 亿美元，留意美股开盘波动。" }
       ];
 
+      const bjHrNow = new Date(Date.now() + 8 * 3600000).getUTCHours();
+      const inUSNow = bjHrNow >= 21 || bjHrNow <= 4;
+      let usReason = lang === "zh" ? "12月现货ETF持续净流出" : "Dec Spot ETF outflows";
+
       const watchItems = [
         {
-          when: lang === "zh" ? "今晚 22:30 (美股开盘)" : "Tonight 22:30 (US Open)",
-          cls: "tag-neu",
-          tag: lang === "zh" ? "⚠️ 重点注意插针" : "⚠️ Volatility Watch",
+          when: lang === "zh" ? (inUSNow ? "美股交易时段 (进行中)" : "今晚 22:30 (美股未开盘)") : (inUSNow ? "US Session (Live)" : "Tonight 22:30 (Pre-Open)"),
+          cls: liveUSCls,
+          tag: lang === "zh" ? (inUSNow ? `盘中 · ${liveUSTag}` : `未开盘 · ${liveUSTag}`) : liveUSTag,
           title: lang === "zh"
-            ? "美股开盘 & 现货 ETF 资金流窗口：开盘前后 30 分钟极易上下扫损，未收线不追单。"
-            : "US Equity Open & Spot ETF Flows: high wick risk ±30m around open."
+            ? `美股开盘前瞻：预测平台综合押注偏【${liveUSTag.replace("预计","")}】（${usReason}），开盘前后 30 分钟谨防上下插针。`
+            : `US Market Outlook: Prediction markets lean ${liveUSTag} (${usReason}).`
         }
       ];
 
       try {
-        const events = await fetch("https://gamma-api.polymarket.com/events?active=true&closed=false&limit=10&order=volume24hr&ascending=false").then(r => r.json());
+        const events = await fetch("https://gamma-api.polymarket.com/events?active=true&closed=false&limit=20&order=volume24hr&ascending=false").then(r => r.json());
+        const usEv = events.find(e => /s&p|sp500|nasdaq|stock|equities|dow jones/i.test(e.title));
         const fed = events.find(e => /fed decision/i.test(e.title));
+        let fedBias = 0;
         if (fed && fed.markets && fed.markets.length) {
           let bestOpt = "", bestProb = 0;
           fed.markets.forEach(m => {
@@ -2188,9 +2195,9 @@
             } catch (e) {}
           });
           let tag = "预计中性", cls = "tag-neu", optZh = bestOpt;
-          if (/increase/i.test(bestOpt)) { tag = "预计利空"; cls = "tag-bear"; optZh = bestOpt.replace("bps increase", "bp 加息"); }
-          else if (/decrease/i.test(bestOpt)) { tag = "预计利好"; cls = "tag-bull"; optZh = bestOpt.replace("bps decrease", "bp 降息"); }
-          else if (/no change/i.test(bestOpt)) { tag = "预计中性"; cls = "tag-neu"; optZh = "维持利率不变"; }
+          if (/increase/i.test(bestOpt)) { tag = "预计利空"; cls = "tag-bear"; optZh = bestOpt.replace("bps increase", "bp 加息"); fedBias = -0.55; }
+          else if (/decrease/i.test(bestOpt)) { tag = "预计利好"; cls = "tag-bull"; optZh = bestOpt.replace("bps decrease", "bp 降息"); fedBias = 0.55; }
+          else if (/no change/i.test(bestOpt)) { tag = "预计中性"; cls = "tag-neu"; optZh = "维持利率不变"; fedBias = 0; }
 
           watchItems.push({
             when: "Polymarket 宏观押注",
@@ -2198,6 +2205,15 @@
             tag: `重点 · ${tag}`,
             title: `${fed.title} — 市场 ${(bestProb * 100).toFixed(1)}% 押注「${optZh}」（公布前谨防提前剧烈波动）`
           });
+        }
+
+        let usEvBias = fedBias;
+        if (usEv && usEv.markets && usEv.markets.length) {
+          try {
+            const p = parseFloat(JSON.parse(usEv.markets[0].outcomePrices)[0]) * 100;
+            usEvBias = p >= 55 ? 0.5 : p <= 45 ? -0.5 : 0;
+            usReason = `${usEv.title.slice(0, 32)} (${p.toFixed(0)}%)`;
+          } catch (e) {}
         }
         const btcEv = events.find(e => /what price will bitcoin/i.test(e.title));
         if (btcEv && btcEv.markets && btcEv.markets.length) {
@@ -2214,6 +2230,7 @@
             const p = parseFloat(JSON.parse(topM.outcomePrices)[0]) * 100;
             const cls = p >= 55 ? "tag-bull" : p <= 40 ? "tag-bear" : "tag-neu";
             const tag = p >= 55 ? "预计偏利好" : p <= 40 ? "预计偏利空" : "多空分歧";
+            if (!usEv) usEvBias = (fedBias * 0.5) + (p >= 55 ? 0.35 : p <= 40 ? -0.35 : -0.15);
             watchItems.push({
               when: "Polymarket BTC 目标赔率",
               cls,
@@ -2222,6 +2239,21 @@
             });
           }
         }
+
+        // Update US Equities pre-open prediction from Polymarket
+        liveUSBias = Math.max(-0.8, Math.min(0.8, usEvBias));
+        if (liveUSBias >= 0.18) {
+          liveUSTag = "预计偏利好"; liveUSCls = "tag-bull"; liveUSNote = "未开盘·预测偏利好";
+        } else if (liveUSBias <= -0.18) {
+          liveUSTag = "预计偏利空"; liveUSCls = "tag-bear"; liveUSNote = "未开盘·预测偏利空";
+        } else {
+          liveUSTag = "预计中性"; liveUSCls = "tag-neu"; liveUSNote = "未开盘·预测中性";
+        }
+        watchItems[0].cls = liveUSCls;
+        watchItems[0].tag = lang === "zh" ? (inUSNow ? `盘中 · ${liveUSTag}` : `未开盘 · ${liveUSTag}`) : liveUSTag;
+        watchItems[0].title = lang === "zh"
+          ? `美股开盘前瞻：预测平台综合押注【${liveUSTag}】（${usReason}），开盘前后 30 分钟谨防上下插针。`
+          : `US Market Outlook: Prediction markets lean ${liveUSTag} (${usReason}).`;
       } catch (e) {}
 
       const focusHtml = `
