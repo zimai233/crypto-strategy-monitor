@@ -751,8 +751,11 @@
           <button class="seg-pill" id="lbCoinETH">ETH</button>
         </div>
         <div class="seg-bar">
+          <button class="seg-pill" data-days="1">24小时</button>
           <button class="seg-pill" data-days="7">7天</button>
           <button class="seg-pill active-copper" data-days="30">30天</button>
+          <button class="seg-pill" data-days="90">90天</button>
+          <button class="seg-pill" data-days="360">360天</button>
         </div>
       </div>
     </div>
@@ -1038,18 +1041,53 @@
       return best;
     }
 
+    const extHist = { BTCUSDT: {}, ETHUSDT: {} };
+
+    async function fetchKlinesSpan(sym, interval, intervalMs, totalBars) {
+      const pages = Math.ceil(totalBars / 1000);
+      const now = Date.now();
+      const reqs = [];
+      for (let p = 0; p < pages; p++) {
+        const end = now - p * 1000 * intervalMs;
+        const lim = Math.min(1000, totalBars - p * 1000);
+        reqs.push(fetch(`${REST_BASE}/klines?symbol=${sym}&interval=${interval}&limit=${lim}&endTime=${end}`).then(r => r.json()));
+      }
+      const chunks = await Promise.all(reqs);
+      const merged = chunks.reverse().flat();
+      const seen = new Set();
+      return parseK(merged).filter(b => (seen.has(b.t) ? false : (seen.add(b.t), true))).sort((a, b) => a.t - b.t);
+    }
+
+    async function ensureExtendedData(sym, days) {
+      if (days <= 30 || extHist[sym][days]) return;
+      document.getElementById("lbBody").innerHTML = `<tr><td colspan="5" style="color:var(--copper);padding:16px 8px;text-align:center;">${lang==="zh"?`正在拉取 ${days} 天历史 K 线回测中...`:`Loading ${days}d history...`}</td></tr>`;
+      const [k1, k4] = await Promise.all([
+        fetchKlinesSpan(sym, "1h", 3600000, days * 24 + 220),
+        fetchKlinesSpan(sym, "4h", 14400000, days * 6 + 220)
+      ]);
+      extHist[sym][days] = { k1, k4 };
+    }
+
     function runBacktest(strat, sym, days) {
       const s = state[sym];
-      if (!s.k1.length || !s.k4.length || !s.k15.length) return { trades: 0, winRate: 0, netR: 0, maxDD: 0, score: -999 };
-      const c1 = s.k1.map(b => b.c), c4 = s.k4.map(b => b.c), c15 = s.k15.map(b => b.c);
+      const useExt = days > 30 && extHist[sym][days];
+      const k1 = useExt ? extHist[sym][days].k1 : s.k1;
+      const k4 = useExt ? extHist[sym][days].k4 : s.k4;
+      const k15 = s.k15;
+      if (!k1.length || !k4.length || !k15.length) return { trades: 0, winRate: 0, netR: 0, maxDD: 0, score: -999 };
+      const c1 = k1.map(b => b.c), c4 = k4.map(b => b.c), c15 = k15.map(b => b.c);
       const e1_20 = calcEMA(c1, 20), e1_50 = calcEMA(c1, 50), e1_200 = calcEMA(c1, 200), r1 = calcRSI(c1, 14), bb1 = calcBoll(c1, 20);
       const e4_20 = calcEMA(c4, 20), e4_50 = calcEMA(c4, 50), e4_200 = calcEMA(c4, 200), e15_20 = calcEMA(c15, 20), r15 = calcRSI(c15, 14);
 
-      const bars = strat.tf === "15m" ? s.k15 : s.k1;
-      const barMs = strat.tf === "15m" ? 900000 : 3600000;
-      const parentBars = strat.tf === "15m" ? s.k1 : s.k4;
-      const parentMs = strat.tf === "15m" ? 3600000 : 14400000;
-      const lookback = Math.min(bars.length - 30, days * (strat.tf === "15m" ? 96 : 24));
+      const use15m = strat.tf === "15m" && days <= 7;
+      const bars = use15m ? k15 : k1;
+      const barMs = use15m ? 900000 : 3600000;
+      const parentBars = use15m ? k1 : k4;
+      const parentMs = use15m ? 3600000 : 14400000;
+      const pE20 = use15m ? e1_20 : e4_20, pE50 = use15m ? e1_50 : e4_50, pE200 = use15m ? e1_200 : e4_200;
+      const bE20 = use15m ? e15_20 : e1_20, bR = use15m ? r15 : r1;
+
+      const lookback = Math.min(bars.length - 30, days * (use15m ? 96 : 24));
       let i = Math.max(25, bars.length - lookback);
       const res = [];
 
@@ -1060,15 +1098,15 @@
         const b = bars[i], bp = bars[i - 1];
 
         if (strat.id === "short_aligned") {
-          if (parentBars[jp].c > e1_20[jp] && e1_20[jp] > e1_50[jp] && e1_50[jp] > e1_200[jp]) {
-            if ((b.l <= e15_20[i]*1.002 || bp.l <= e15_20[i-1]*1.002) && b.c > b.o && b.c > e15_20[i]) trend = "LONG";
-          } else if (parentBars[jp].c < e1_20[jp] && e1_20[jp] < e1_50[jp] && e1_50[jp] < e1_200[jp]) {
-            if ((b.h >= e15_20[i]*0.998 || bp.h >= e15_20[i-1]*0.998) && b.c < b.o && b.c < e15_20[i]) trend = "SHORT";
+          if (parentBars[jp].c > pE20[jp] && pE20[jp] > pE50[jp] && pE50[jp] > pE200[jp]) {
+            if ((b.l <= bE20[i]*1.002 || bp.l <= bE20[i-1]*1.002) && b.c > b.o && b.c > bE20[i]) trend = "LONG";
+          } else if (parentBars[jp].c < pE20[jp] && pE20[jp] < pE50[jp] && pE50[jp] < pE200[jp]) {
+            if ((b.h >= bE20[i]*0.998 || bp.h >= bE20[i-1]*0.998) && b.c < b.o && b.c < bE20[i]) trend = "SHORT";
           }
         } else if (strat.id === "gold_pit") {
-          if (r15[i] && r15[i-1]) {
-            if (parentBars[jp].c > e1_20[jp] && r15[i-1] < 36 && r15[i] > r15[i-1] && b.c > b.o) trend = "LONG";
-            else if (parentBars[jp].c < e1_20[jp] && r15[i-1] > 64 && r15[i] < r15[i-1] && b.c < b.o) trend = "SHORT";
+          if (bR[i] && bR[i-1]) {
+            if (parentBars[jp].c > pE20[jp] && bR[i-1] < 36 && bR[i] > bR[i-1] && b.c > b.o) trend = "LONG";
+            else if (parentBars[jp].c < pE20[jp] && bR[i-1] > 64 && bR[i] < bR[i-1] && b.c < b.o) trend = "SHORT";
           }
         } else if (strat.id === "night_owl") {
           const hr = new Date(b.t + 3600000 + 8 * 3600000).getUTCHours();
@@ -2318,12 +2356,14 @@
         showToast(lang === "zh" ? "实时提醒已开启" : "Alerts Enabled", lang === "zh" ? "触发开单信号或追踪仓位异动时将响铃并弹窗提醒" : "Sound & popup alerts active for signals and tracked positions", "good");
       }
     });
-    document.getElementById("lbCoinBTC").addEventListener("click", () => { lbCoin="BTCUSDT"; lbCoinBTC.className="seg-pill active"; lbCoinETH.className="seg-pill"; renderLeaderboard(); });
-    document.getElementById("lbCoinETH").addEventListener("click", () => { lbCoin="ETHUSDT"; lbCoinETH.className="seg-pill active"; lbCoinBTC.className="seg-pill"; renderLeaderboard(); });
-    document.querySelectorAll("[data-days]").forEach(b => b.addEventListener("click", () => {
+    document.getElementById("lbCoinBTC").addEventListener("click", async () => { lbCoin="BTCUSDT"; lbCoinBTC.className="seg-pill active"; lbCoinETH.className="seg-pill"; await ensureExtendedData(lbCoin, lbDays); renderLeaderboard(); });
+    document.getElementById("lbCoinETH").addEventListener("click", async () => { lbCoin="ETHUSDT"; lbCoinETH.className="seg-pill active"; lbCoinBTC.className="seg-pill"; await ensureExtendedData(lbCoin, lbDays); renderLeaderboard(); });
+    document.querySelectorAll("[data-days]").forEach(b => b.addEventListener("click", async () => {
       lbDays = +b.getAttribute("data-days");
       document.querySelectorAll("[data-days]").forEach(x => x.className = "seg-pill");
-      b.className = "seg-pill active-copper"; renderLeaderboard();
+      b.className = "seg-pill active-copper";
+      await ensureExtendedData(lbCoin, lbDays);
+      renderLeaderboard();
     }));
     document.getElementById("togglePromptBtn").addEventListener("click", () => {
       const ta = document.getElementById("aiPrompt");
