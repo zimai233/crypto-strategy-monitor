@@ -567,6 +567,16 @@ function scan(data, tf, i, options = {}) {
       prev.l > a.bars[i - 2].l &&
       (trend > 0 ? b.c > prev.h : b.c < prev.l),
   );
+  const bias = aligned === st ? aligned : 0;
+  add("swing50", "中线 · 深回踩", "Swing EMA50", bias, a.ema[50][i],
+    ["4h 三线排列与超级趋势一致，1h 回踩 EMA50 同向收盘",
+     "4h EMA stack and ST agree, 1h EMA50 bounce"],
+    bounce(bias, a.ema[50][i]));
+  const boundary = aligned > 0 ? high(20) : low(20);
+  add("swing_channel", "中线 · 通道扩张", "Swing channel", aligned, boundary,
+    ["4h 三线排列，1h 收盘突破前20小时区间，成交量高于均量",
+     "4h EMA stack, 1h close breaks 20h range on above-average volume"],
+    (b.c - boundary) * aligned > 0 && b.v > vol);
   return results;
 }
 // Closed candles only. Stops already active at the open take precedence.
@@ -617,32 +627,44 @@ function backtest(data, days = 7, options = {}) {
           dd: 0,
           trades: [],
         });
-        const pos = s.pos,
-          b = bars[i];
-        if (pos) {
-          const outcome = settle(pos, b, q, options);
-          if (!outcome) continue;
-          const { result } = outcome;
-          s.n++;
-          s.w += Number(result > 0);
-          s.net += result;
-          s.peak = Math.max(s.peak, s.net);
-          s.dd = Math.max(s.dd, s.peak - s.net);
-          s.trades.push({
-            start: pos.end,
-            end: q.end,
-            dir: pos.dir,
-            entry: pos.entry,
-            risk: pos.risk,
-            sl: pos.sl,
-            ...outcome,
-          });
-          s.pos = null;
-          continue;
-        }
-        if (q.signal) s.pos = q;
+        if (q.dir && q.ok && !q.safe) s.filtered = (s.filtered || 0) + 1;
+        const variants = s.variants ??= Object.fromEntries(
+          exitModes(q).map(mode => [mode, { n: 0, w: 0, net: 0, peak: 0, dd: 0 }])
+        );
+        for (const mode in variants)
+          advanceTrade(variants[mode], q, bars[i], options, mode);
+        advanceTrade(s, q, bars[i], options, q.mode);
       }
     }
   }
   return stats;
+}
+function exitModes(q) {
+  return q.mult === 2 ? ["fixed", "split", "supertrend"] : ["fixed", "supertrend"];
+}
+function advanceTrade(s, q, bar, options, mode) {
+  const pos = s.pos,
+    b = bar;
+  if (pos) {
+    const outcome = settle(pos, b, q, options);
+    if (!outcome) return;
+    const { result } = outcome;
+    s.n++;
+    s.w += Number(result > 0);
+    s.net += result;
+    s.peak = Math.max(s.peak, s.net);
+    s.dd = Math.max(s.dd, s.peak - s.net);
+    s.trades?.push({
+      start: pos.end,
+      end: q.end,
+      dir: pos.dir,
+      entry: pos.entry,
+      risk: pos.risk,
+      sl: pos.sl,
+      ...outcome,
+    });
+    s.pos = null;
+    return;
+  }
+  if (q.signal) s.pos = { ...q, mode };
 }

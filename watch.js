@@ -40,11 +40,12 @@ const identity = (o) => short(o.sym) + " " + tradeSide(o) + " " + ticket(o);
 const pending = (o) => watch(o)?.hits.filter((h) => !h.ack) || [];
 const mainHit = (o) =>
   pending(o).find((h) => ["stop", "target"].includes(h.kind)) ||
+  pending(o).find(h => h.kind === "first") ||
   pending(o).find(isLead) ||
   pending(o)[0];
 const targetName = (k) =>
   k === "first"
-    ? t("分批止盈参考", "TP1 ref.")
+    ? t("分批止盈价", "TP1")
     : k === "target"
       ? t("止盈", "Take profit")
       : t("止损", "Stop loss");
@@ -383,7 +384,7 @@ function checkLead(o, m) {
   if (
     !p?.stage ||
     p.stage <= (w.stage || 0) ||
-    pending(o).some((h) => ["stop", "target"].includes(h.kind))
+    pending(o).some((h) => ["stop", "target", "first"].includes(h.kind))
   )
     return;
   w.stage = p.stage;
@@ -405,7 +406,7 @@ function checkLead(o, m) {
 }
 function priority(o) {
   return (
-    { stop: 5, target: 4, urgent: 3, early: 2, first: 1 }[mainHit(o)?.kind] || 0
+    { stop: 5, target: 4, urgent: 2, early: 1, first: 3 }[mainHit(o)?.kind] || 0
   );
 }
 const isLead = (h) => ["early", "urgent"].includes(h.kind);

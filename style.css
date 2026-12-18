@@ -1429,23 +1429,7 @@ summary {
   }
 }
 
-#classicSwitch {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 34px;
-  color: var(--sub);
-  font-size: 13px;
-  padding: 4px 9px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-#classicSwitch:hover {
-  color: var(--ink);
-  border-color: var(--dim);
-}
+
 @media (max-width: 970px) {
   nav {
     gap: 4px;
@@ -1456,10 +1440,6 @@ summary {
   }
 }
 @media (max-width: 430px) {
-  #classicSwitch {
-    font-size: 12px;
-    padding-inline: 6px;
-  }
   .tools .status {
     font-size: 0;
     gap: 0;
@@ -1588,30 +1568,29 @@ summary {
   font-size: 12px;
   padding: 6px;
 }
-[data-layout="classic"] #panels {
+#panels {
   grid-template-columns: 1fr 1fr;
 }
-[data-layout="classic"] .card {
+.card {
   border-radius: 7px;
 }
-[data-layout="classic"] #switcher {
+#switcher {
   margin: 16px 0 10px;
 }
-[data-layout="classic"] #focus {
+#focus {
   gap: 12px;
 }
-[data-layout="classic"] .ranking.line {
+.ranking.line {
   padding: 9px 0;
 }
-[data-layout="classic"] #portfolio {
+#portfolio {
   margin-bottom: 8px;
 }
-[data-layout="classic"] #panel-factors .details {
+#panel-factors .details {
   gap: 8px;
 }
 @media (max-width: 850px) {
-  #panels,
-  [data-layout="classic"] #panels {
+  #panels {
     grid-template-columns: 1fr;
     gap: 12px;
   }
@@ -1686,12 +1665,10 @@ summary {
   font-weight: 600;
   padding-inline: 0;
 }
-#content > #panels #panel-news:not([hidden]) {
+#panels:not(:has(.card:not([hidden]) ~ .card:not([hidden]))) > .card, #panel-factors, #panel-pair {
   grid-column: 1/-1;
 }
-#content > #panels #panel-news .details {
-  grid-template-columns: repeat(2, 1fr);
-}
+
 @media (max-width: 790px) {
   #modules > #panel-pair:not([hidden]) {
     gap: 10px;
@@ -1715,4 +1692,23 @@ summary {
   #content > #panels #panel-news .details {
     grid-template-columns: 1fr;
   }
+}
+
+.route {display:grid; gap:8px; margin-block:12px; font-size:14px; line-height:1.5; overflow-wrap:anywhere}
+.route progress {width:100%;height:9px;accent-color:var(--green)}
+.route > b,.route > button {color:var(--green);text-align:left}
+.route > .row {flex-wrap:wrap}
+
+.factorGrid {display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.88fr);align-items:center;gap:24px}
+.factorGrid .factors {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.factorGrid .factor {min-width:0;padding:10px 12px;overflow-wrap:anywhere}
+.factorPlot {margin:0;text-align:center;border-left:1px solid var(--line);padding-left:16px}
+.factorPlot svg {display:block;width:100%;max-width:340px;margin:auto}
+.factorPlot figcaption {font-size:12px;color:var(--sub)}
+@media(max-width:720px){
+  .factorGrid {grid-template-columns:minmax(0,1fr);gap:12px}
+  .factorPlot {border:0;padding:0}
+  .factorPlot svg {max-width:280px}
+  .factorGrid .factor {padding:6px}
+  .factorGrid .factor :is(small,b) {font-size:12px}
 }

@@ -36,11 +36,7 @@ let orders = read("vp_pinned_orders", []),
     ETHUSDT: "supertrend_4h1h",
   };
 const urlParams = new URLSearchParams(location.search);
-expanded =
-  urlParams.get("view") === "classic" ||
-  (!urlParams.has("view") && read("pulse_expanded", false));
 if (urlParams.has("view")) {
-  save("pulse_expanded", expanded);
   const url = new URL(location.href);
   url.searchParams.delete("view");
   history.replaceState(null, "", url);
@@ -149,12 +145,6 @@ function html(sel, str) {
 }
 function render() {
   initPositions();
-  const switcher = $("#classicSwitch");
-  switcher.textContent = expanded
-    ? t("简约版 ⇄", "Simple ⇄")
-    : t("经典版 ⇄", "Classic ⇄");
-  switcher.setAttribute("aria-pressed", String(expanded));
-  document.documentElement.dataset.layout = expanded ? "classic" : "simple";
   renderModules();
   positionBoard();
   const m = market[sym],
@@ -184,7 +174,7 @@ function render() {
   );
   html(
     "footer",
-    `<span>Binance · ${t("现货参考价，非合约标记价 · 仅本地提醒，不执行交易", "Spot reference, not futures mark · Local alerts only, no execution")}</span><button class="text" data-do="layout">${switcher.textContent}</button>`,
+    `<span>Binance · ${t("现货参考价，非合约标记价 · 仅本地提醒，不执行交易", "Spot reference, not futures mark · Local alerts only, no execution")}</span>`,
   );
   const container = $("#content");
   if (container.dataset.page !== page) {
@@ -226,7 +216,7 @@ function render() {
       "urgentPosition",
       !!active && !!mainHit(active),
     );
-    if (!section && expanded) {
+    if (!section) {
       if ($("#panels").parentElement !== $("#content"))
         $("#content").insertBefore($("#panels"), $("#list"));
     } else if ($("#panels").parentElement !== $("#modules"))
@@ -274,8 +264,8 @@ function decision(m, active) {
  <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.level)}</b></div><div style="text-align:right"><small>${t("方向", "Bias")} · ${q.tf}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${detail(t("退出方式", "Exit method"), exitLabel(q))}
- ${hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 目标", "Stop / target"), num(q.sl) + " / " + num(q.tp)) : detail(t("距观察价", "Distance"), num(gap(q, m) * 100) + "%")}
- ${detail(t("下次收盘", "Next close"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
+ ${hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 目标", "Stop / target"), num(q.sl) + " / " + num(q.tp)) : entryDistance(q,m)}
+ ${detail(t("下次收盘确认", "Next close check"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
  <div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, t("开仓计划", "Entry plan"), "primary")}</div>`;
 }
 function drawMarket(m) {
@@ -733,13 +723,6 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const { do: k, id } = b.dataset,
     m = market[sym];
-  if (k === "layout") {
-    expanded = !expanded;
-    section = "";
-    save("pulse_expanded", expanded);
-    render();
-    return;
-  }
   if (k === "module") return showModule(id);
   if (k === "month") {
     monthOffset = Math.max(-12, Math.min(0, monthOffset + Number(id)));
@@ -958,9 +941,14 @@ function monitor(s) {
   for (const o of orders.filter((o) => o.sym === s)) {
     checkTouches(o, m.price, m.price, Date.now());
     checkLead(o, m);
-    const { state } = position(o, m);
+    const { state: base, plan } = position(o, m);
+    const first = boundaries(o).find(([k])=>k==="first")?.[1];
+    const due = first && direction(o)*(m.price-first)>=0;
+    const state = plan?.roll && !plan.reversed ? "roll" : base;
+    const blocked = mainHit(o) && !(state==="roll" && isLead(mainHit(o))) ||
+      due && ["roll","trail","profit"].includes(state);
     if (
-      !mainHit(o) &&
+      !blocked &&
       !["watch", "target", "stop"].includes(state) &&
       lastState.get(o) !== state
     )
@@ -972,7 +960,7 @@ function monitor(s) {
         entry: o.entry,
         dir: o.dir === "LONG" ? 1 : -1,
       });
-    lastState.set(o, state);
+    lastState.set(o, blocked ? null : state);
   }
   if (!m.ready || !current(m)) return;
   for (const q of m.rows)
@@ -1275,3 +1263,15 @@ document.addEventListener("visibilitychange", () => {
 system.addEventListener("change", locale);
 window.addEventListener("languagechange", locale);
 window.addEventListener("resize", chart);
+
+function entryDistance(q,m) {
+  if (!(q.level > 0)) return "";
+  const delta = q.level - m.price;
+  const pctGap = gap(q,m)*100;
+  const proximity = Math.max(0, 100*(1-pctGap));
+  return '<div class="route">'+detail(t("距观察价","To watch level"),
+    (delta > 0 ? t("需涨 ","Rise ") : delta < 0 ? t("需跌 ","Fall ") : "") +
+    num(Math.abs(delta)) + " USDT · " + num(pctGap,2) + "%")+
+    '<progress max="100" value="'+proximity+'" aria-label="'+t("观察价接近度","Level proximity")+'"></progress>'+
+    '<small>'+t("相差 ≥1% 为空，触价满格。仍需收盘确认，入场时间未定。","Empty at ≥1% away, full at level. Close confirmation required. Entry time unknown.")+'</small></div>';
+}

@@ -116,8 +116,8 @@ test("all strategies use closed child and parent candles only", () => {
     ["1h", "15m"].flatMap((tf) => scan(data, tf, data[tf].bars.length - 2));
   const rows = run(),
     before = backtest(data);
-  assert.equal(new Set(rows.map((q) => q.id)).size, 18);
-  assert.equal(Object.keys(before).length, 18);
+  assert.equal(new Set(rows.map((q) => q.id)).size, 20);
+  assert.equal(Object.keys(before).length, 20);
   for (const [k, a] of Object.entries(data)) {
     a.bars.at(-1).c = 9999;
     data[k] = indicators(a.bars);
@@ -194,4 +194,51 @@ test("15 original strategy identities and exit methods", () => {
   assert.equal(originals.gold_pit.mode, "split");
   assert.equal(originals.ema9_21_cross.mode, "supertrend");
   assert.equal(originals.turtle_donchian.mode, "fixed");
+});
+
+test("exit variants keep independent positions and explain zero closes", () => {
+  const q = { signal:true, dir:1, entry:100, sl:99, risk:1, tp:102,
+    mult:2, stDir:1, stLine:99, end:1 };
+  const variants = {};
+  for (const mode of ctx.exitModes(q)) {
+    const s = variants[mode] = { n:0, net:0, w:0, peak:0, dd:0 };
+    ctx.advanceTrade(s,q,{}, {},mode);
+    ctx.advanceTrade(s,q,{l:99.5,h:102}, {},mode);
+  }
+  assert.equal(variants.fixed.net,1.9);
+  assert.equal(variants.split.net,1.4);
+  assert.equal(variants.supertrend.n,0);
+  assert.ok(variants.supertrend.pos);
+  const ui = {document:{addEventListener(){}},t:zh=>zh,num:x=>x};
+  vm.runInNewContext(fs.readFileSync(__dirname+"/rank.js","utf8"),ui);
+  const summary = ui.exitSummary(q,{...variants.supertrend, variants});
+  assert.match(summary,/持仓中/);
+  assert.match(summary,/固定 2R/);
+  assert.match(ui.exitSummary(q,{filtered:2,variants:{}}),/风险过滤 2/);
+  assert.match(ui.exitSummary(q,{variants:{}}),/未触发/);
+});
+
+test("entry distance and action priorities in both directions",()=>{
+  const ui = {t:z=>z,num:String,detail:(a,b)=>a+b,gap:(q,m)=>Math.abs(q.level-m.price)/m.price,
+    prefs:()=>({closePct:50,rollPct:20}), mainHit:o=>o.hit, isLead:()=>false,
+    boundaries:o=>o.first?[["first",o.first]]:[]};
+  const readFile = file=>fs.readFileSync(__dirname+"/"+file,"utf8");
+  const app = readFile("app.js");
+  vm.runInNewContext([readFile("risk.js"),readFile("trade.js"),app.slice(app.indexOf("function entryDistance"))].join("\n"),ui);
+  assert.match(ui.entryDistance({level:99.5},{price:100}),/需跌 0.5.*value="50"/);
+  for(const d of [1,-1]){
+    const o={dir:d===1?"LONG":"SHORT",entry:100,sl:100-d,first:100+d,tp2:100+4*d};
+    const m={price:100,context:{ema:100+1.5*d,atr:1}};
+    const view=(state="watch",roll=false)=>ui.actionGuide(o,m,0,true,state,{aligned:true,roll},"");
+    assert.match(view(),/分批止盈.*还差 1.*50%/);
+    m.price=o.first;
+    assert.match(view("trail",true),/分批止盈价已触及/);
+    m.price=100;
+    o.hit={kind:"first"};
+    assert.match(view(),/避免重复减仓/);
+    delete o.hit;
+    delete o.first;
+    assert.match(view("trail",true),/预览滚仓 20%/);
+    assert.doesNotMatch(view("stop"),/预览滚仓|下一步/);
+  }
 });

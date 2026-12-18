@@ -198,8 +198,7 @@ function classifySentiment(title) {
   return { cls: "tag-neu", zh: "中性", en: "Neutral", hot: isHot };
 }
 
-let expanded = false,
-  section = "",
+let section = "",
   monthOffset = 0;
 const feeds = new Map(),
   skipFactors = new Set();
@@ -345,7 +344,7 @@ function factors() {
     })
     .join("");
   const bias = weight ? sum / weight : 0;
-  return `<div class="details">${detail(t("综合风向", "Composite"), weight ? labelDir(Math.abs(bias) < 0.18 ? 0 : Math.sign(bias)) : "—")}<div class="factors">${body}</div>${detail(t("支撑 / 压力", "Support / resistance"), num(sup) + " / " + num(res))}${detail(t("1h 价格情景", "1h scenario"), num(path.at(-1)))}<small>${t("点选指标参与综合评分。虚拟情景不参与入场信号。", "Toggle factors for the composite. Scenarios do not drive entries.")}</small></div>`;
+  return `<div class="details">${detail(t("综合风向", "Composite"), weight ? labelDir(Math.abs(bias) < 0.18 ? 0 : Math.sign(bias)) : "—")}<div class="factorGrid"><div class="factors">${body}</div>${factorRadar(rows)}</div>${detail(t("支撑 / 压力", "Support / resistance"), num(sup) + " / " + num(res))}${detail(t("1h 价格情景", "1h scenario"), num(path.at(-1)))}<small>${t("点选指标参与综合评分。虚拟情景不参与入场信号。", "Toggle factors for the composite. Scenarios do not drive entries.")}</small></div>`;
 }
 function calendar() {
   const raw = marketFeed(
@@ -421,15 +420,13 @@ function renderModules() {
       .join(""),
   );
   const duo = $("#panel-pair");
-  if (expanded && !section && duo.parentElement !== area)
+  if (!section && duo.parentElement !== area)
     area.insertBefore(duo, $("#moduleNav").nextSibling);
-  if ((!expanded || section) && duo.parentElement === area)
+  if (section && duo.parentElement === area)
     $("#panels").prepend(duo);
   const show = section
     ? [section]
-    : expanded
-      ? ["pair", "factors", "calendar", "news"]
-      : [];
+    : ["pair", "factors", "calendar", "news"];
   for (const [id, fn] of Object.entries({
     pair: pairDesk,
     factors,
@@ -461,4 +458,44 @@ function showModule(id) {
   section = section === id ? "" : id;
   render();
   if (section) $("#panel-" + id).scrollIntoView({ block: "nearest" });
+}
+
+function factorRadar(rows) {
+  const groups = [
+    [t("趋势","Trend"),0,6], [t("动量","RSI"),1],
+    [t("买盘","Buying"),2,4], [t("区间","Range"),3],
+    [t("情绪","News"),5], [t("共振","Sync"),7]
+  ];
+  const scores = groups.map(([, ...ids]) => {
+    let sum = 0, weight = 0;
+    for (const i of ids) {
+      const [, , value, w] = rows[i];
+      if (skipFactors.has(i) || !Number.isFinite(value)) continue;
+      sum += Math.max(-1, Math.min(1,value))*w;
+      weight += w;
+    }
+    return weight ? sum/weight : null;
+  });
+  const point = (i,r) => [160+Math.sin(i*Math.PI/3)*r,124-Math.cos(i*Math.PI/3)*r];
+  const polygon = radii => radii.map((r,i)=>point(i,r).join(",")).join(" ");
+  const ring = r => polygon(groups.map(()=>r));
+  const radii = scores.map(v=>v===null ? 0 : 8+42*(1+v));
+  const caption = t("内圈偏空 · 虚线中性 · 外圈偏多","Inner bearish · Dashed neutral · Outer bullish");
+  let svg = '<svg viewBox="0 0 320 248" role="img" aria-label="'+caption+'">';
+  for (const r of [8,29,71,92,50])
+    svg += '<polygon points="'+ring(r)+'" fill="none" stroke="'+(r===50?'var(--dim)" stroke-dasharray="3 4':'var(--line)')+'"/>';
+  for (let i=0;i<6;i++)
+    svg += '<path d="M160 124L'+point(i,92)+'" stroke="var(--line)"/>';
+  if (!scores.includes(null))
+    svg += '<polygon points="'+polygon(radii)+'" fill="var(--blue)" fill-opacity=".12" stroke="var(--blue)" stroke-width="2"/>';
+  groups.forEach(([label],i)=>{
+    const [x,y] = point(i,radii[i]), [tx,ty] = point(i,111);
+    const value = scores[i];
+    if (value!==null) {
+      const color = value>0?"var(--green)":value<0?"var(--red)":"var(--dim)";
+      svg += '<path d="M160 124L'+x+' '+y+'" stroke="'+color+'" stroke-width="2"/><circle cx="'+x+'" cy="'+y+'" r="4" fill="'+color+'"/>';
+    }
+    svg += '<text x="'+tx+'" y="'+ty+'" fill="var(--ink)" text-anchor="middle" dominant-baseline="middle" font-size="13">'+label+(value===null?" —":"")+'</text>';
+  });
+  return '<figure class="factorPlot">'+svg+'</svg><figcaption>'+caption+'</figcaption></figure>';
 }
