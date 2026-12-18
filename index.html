@@ -825,7 +825,7 @@
         </div>
         <input type="hidden" id="calcCoin" value="BTCUSDT" />
         <input type="hidden" id="calcTier" value="light" />
-        <input type="hidden" id="calcLev" value="15" />
+        <input type="hidden" id="calcLev" value="20" />
         <div class="form-row">
           <div class="input-group">
             <label data-i18n="coinLabel">币种</label>
@@ -863,15 +863,15 @@
         <div class="form-row" style="grid-template-columns:1fr;">
           <div class="input-group">
             <label style="display:flex;justify-content:space-between;align-items:center;">
-              <span><span data-i18n="levLabel">杠杆倍数</span> <strong id="levDisplay" style="color:var(--copper);margin-left:6px;font-size:13.5px;">15x</strong></span>
+              <span><span data-i18n="levLabel">杠杆倍数</span> <strong id="levDisplay" style="color:var(--copper);margin-left:6px;font-size:13.5px;">20x</strong></span>
               <button type="button" class="inline-pill-btn" id="useRecLevBtn">按市价推荐: <strong id="recLevVal">--x</strong></button>
             </label>
-            <input type="range" id="calcLevSlider" min="1" max="100" step="1" value="15" style="width:100%;accent-color:var(--copper);cursor:pointer;margin:4px 0 8px;" />
+            <input type="range" id="calcLevSlider" min="1" max="100" step="1" value="20" style="width:100%;accent-color:var(--copper);cursor:pointer;margin:4px 0 8px;" />
             <div class="seg-bar" style="width:100%;display:flex;">
               <button class="seg-pill" style="flex:1;padding:4px;" data-lev="5">5x</button>
               <button class="seg-pill" style="flex:1;padding:4px;" data-lev="10">10x</button>
-              <button class="seg-pill active-copper" style="flex:1;padding:4px;" data-lev="15">15x</button>
-              <button class="seg-pill" style="flex:1;padding:4px;" data-lev="20">20x</button>
+              <button class="seg-pill" style="flex:1;padding:4px;" data-lev="15">15x</button>
+              <button class="seg-pill active-copper" style="flex:1;padding:4px;" data-lev="20">20x</button>
               <button class="seg-pill" style="flex:1;padding:4px;" data-lev="50">50x</button>
             </div>
           </div>
@@ -2366,7 +2366,7 @@
 
     function buildOrderCardHtml(o, idx, compact = false) {
       const tierMap = { ant: "蚂蚁仓", light: "轻仓", mid: "中仓", heavy: "偏重仓" };
-      const lev = o.lev || 15;
+      const lev = o.lev || 20;
       const a = evalOrderAdvice(o);
       const roiPct = a.pnlPct * lev;
       const origR = Math.abs(o.entry - (o.origSl || o.sl)) / o.entry;
@@ -2500,7 +2500,7 @@
         flt.style.display = "flex";
         fltTitle.innerHTML = `${ic("pin", "var(--copper)")} <span>${lang==="zh" ? "仓位悬浮追踪 (可拖拽)" : "Floating Tracker"}</span>`;
         const firstA = evalOrderAdvice(pinnedOrders[0]);
-        const firstRoi = firstA.pnlPct * (pinnedOrders[0].lev || 15);
+        const firstRoi = firstA.pnlPct * (pinnedOrders[0].lev || 20);
         fltMini.style.color = floatMinimized ? (firstRoi >= 0 ? "var(--sage)" : "var(--rose)") : "var(--mist)";
         fltMini.textContent = floatMinimized
           ? `${firstA.symShort} ${firstRoi>=0?"+":""}${firstRoi.toFixed(1)}% (${firstA.pnlR>=0?"+":""}${firstA.pnlR.toFixed(2)}R) · ${firstA.badgeTxt}`
@@ -2687,7 +2687,7 @@
         if (msg.stream.includes("miniTicker")) {
           state[sym].price = +data.c;
           document.getElementById(`price-${sym}`).textContent = fmt(+data.c, sym);
-          if (Date.now() - lastPinRender > 900) {
+          if (editingOrderIdx === -1 && Date.now() - lastPinRender > 900) {
             lastPinRender = Date.now();
             renderPinnedOrders();
           }
