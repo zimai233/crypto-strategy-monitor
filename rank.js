@@ -15,7 +15,7 @@ function periodStats(m, days) {
   if (rankCache.has(key)) return rankCache.get(key);
   if (running?.key !== key) {
     running?.worker.terminate();
-    const worker = new Worker("./history-worker.js?v=7");
+    const worker = new Worker("./history-worker.js?v=11");
     const job = (running = { key, worker, progress: 0 });
     function reply(data) {
       if (running !== job) return;
@@ -57,6 +57,7 @@ function bestCompositeStrat(m, s = sym) {
   let bestId = null,
     bestScore = -Infinity;
   for (const q of m.rows) {
+    if (q.experimental || !(stats[q.id]?.net > 0)) continue;
     const sc = compositeScore(stats[q.id]);
     if (sc > bestScore) {
       bestScore = sc;
@@ -99,7 +100,7 @@ function ranking(m) {
     `<button class="${cls}" data-do="sort" data-id="${k}">${label}${sort === k ? (k === "draw" ? " ↑" : " ↓") : ""}</button>`;
   return (
     head +
-    (full ? `<small class="method">${t("窗口内从空仓开始，仅统计已平仓。退出方式按综合分比较，各自独立持仓，不自动切换。", "Starts flat. Closed trades only. Exits scored independently. No auto-switch.")}</small>` : "") +
+    (full ? `<small class="method">${t("试验策略仅供比较或手动选择。窗口内从空仓开始，仅统计已平仓。退出方式按综合分比较，各自独立持仓，不自动切换。", "Trials are manual only. Starts flat. Closed trades only. Exits scored independently. No auto-switch.")}</small>` : "") +
     (full
       ? `<div class="mobileSort">${heading("n", t("笔数", "Trades"))}${heading("draw", t("最大回撤", "Drawdown"))}</div>`
       : "") +
@@ -109,8 +110,8 @@ function ranking(m) {
       .map((q, i) => {
         const s = stats[q.id],
           active = selected[sym] === q.id,
-          isTop = i === 0 && s.n && s.net > 0 && sort === "score";
-        return `<button class="ranking line ${active ? "active" : ""}" data-do="rule" data-id="${q.id}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${active ? `<span class="badge active-strat">✓ ${t("当前使用", "Active")}</span>` : ""}${isTop ? `<span class="badge ok">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${q.tf} · ${exitLabel(q)}${valid(q, m) ? t(" · 信号", " · Signal") : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small>${full ? exitSummary(q,s) : ""}</strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
+          isTop = i === 0 && !q.experimental && s.n >= 5 && s.net > 0 && sort === "score";
+        return `<button class="ranking line ${active ? "active" : ""}" data-do="rule" data-id="${q.id}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${q.experimental ? t(" · 试验"," · Trial") : ""}${active ? `<span class="badge active-strat">✓ ${t("当前使用", "Active")}</span>` : ""}${isTop ? `<span class="badge ok">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${q.tf} · ${exitLabel(q)}${valid(q, m) ? t(" · 信号", " · Signal") : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small>${full ? exitSummary(q,s) : ""}</strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
       })
       .join("") +
     `<small class="method">${t("默认按「综合评分（净收益 × 胜率 − 回撤惩罚，兼顾开单样本数）」排序，也可点击表头按净R/胜率/回撤切换 · 收盘模拟，止损优先，往返成本 0.1%。", "Sorted by composite score (net R, win rate, drawdown & sample size); tap headers to sort by Net R, Win%, or Max DD. Close entry, stop first, 0.1% round trip.")}</small>`
@@ -327,6 +328,7 @@ function exitSummary(q, s) {
     .sort((a,b) => compositeScore(b[1]) - compositeScore(a[1]));
   const [, v] = list[0] || [];
   const parts = [status];
+  if (s.n) parts.push(t("平均每笔净收益 ","Avg ")+num(s.net/s.n,2)+"R"+(s.n<5?t("（样本少）"," (small sample)"):""));
   if (v) {
     const tied = list.filter(([, x]) => compositeScore(x) === compositeScore(v));
     parts.push((list.length === 1 ? t("仅有平仓", "Only closed") :

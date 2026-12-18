@@ -116,8 +116,9 @@ test("all strategies use closed child and parent candles only", () => {
     ["1h", "15m"].flatMap((tf) => scan(data, tf, data[tf].bars.length - 2));
   const rows = run(),
     before = backtest(data);
-  assert.equal(new Set(rows.map((q) => q.id)).size, 20);
-  assert.equal(Object.keys(before).length, 20);
+  assert.equal(new Set(rows.map((q) => q.id)).size, 26);
+  assert.equal(Object.keys(before).length, 26);
+  assert.equal(rows.filter(q=>q.experimental).length,6);
   for (const [k, a] of Object.entries(data)) {
     a.bars.at(-1).c = 9999;
     data[k] = indicators(a.bars);
@@ -266,4 +267,14 @@ test("order swipe follows UID across symbols and ignores vertical scroll",()=>{
   assert.equal(ui.activeId,"a");
   ui.stepOrder(-1);
   assert.equal(ui.activeId,"c");
+});
+
+test("trial and losing signals never replace the automatic default",()=>{
+  const ui={document:{addEventListener(){}}};
+  vm.runInNewContext(fs.readFileSync(__dirname+"/rank.js","utf8"),ui);
+  const m={data:{},rows:[{id:"trial",experimental:true},{id:"base"}],
+    stats:{trial:{net:100,n:10,w:10,dd:0},base:{net:-1,n:10,w:4,dd:2}}};
+  assert.equal(ui.bestCompositeStrat(m,"ETHUSDT"),null);
+  m.stats.base.net=2;
+  assert.equal(ui.bestCompositeStrat(m,"ETHUSDT"),"base");
 });

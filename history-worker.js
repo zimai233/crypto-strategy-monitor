@@ -1,4 +1,4 @@
-importScripts("engine.js?v=7");
+importScripts("engine.js?v=11");
 self.onmessage = async ({ data: { symbol, days, cutoff, options } }) => {
   try {
     const data = {},

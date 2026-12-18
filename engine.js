@@ -284,6 +284,7 @@ function scan(data, tf, i, options = {}) {
       alias: zh,
       mode,
       original,
+      experimental: id.startsWith("lab_"),
       stDir: a.st.dir[i],
       stLine: a.st.line[i],
       dir,
@@ -380,6 +381,19 @@ function scan(data, tf, i, options = {}) {
         (prev.c - v) * trend <= 0 &&
         (b.c - v) * trend > 0,
     );
+    // Intraday reversal after a high-volume excursion, or continuation after consolidation.
+    const range = b.h - b.l;
+    const wick = body > 0 ? b.o - b.l : b.h - b.o;
+    add("lab_wick", "放量长影反转", "Volume rejection", body, body>0?lo:hi,
+      ["15m 刺破20根极值后收回，反向影线过半，量超均量2倍",
+       "15m rejection of 20-bar extreme, wick >50%, volume >2x"],
+      wick > range/2 && b.v>2*vol && (body>0 ? b.l<lo && b.c>lo : b.h>hi && b.c<hi),1.5);
+    const impulse = sign(prev.c-a.bars[i-5].c);
+    add("lab_drive", "日内动量延续", "Intraday drive", impulse, impulse>0?high(4):low(4),
+      ["前1小时涨跌与1h趋势一致，15m 放量突破前4根且实体占六成",
+       "Prior hour agrees with trend, 4-bar break on volume and 60% body"],
+      impulse===trend && body===impulse && b.v>vol && Math.abs(b.c-b.o)>=range*.6 &&
+      (impulse>0?b.c>high(4):b.c<low(4)));
     return results;
   }
   const swing = trend === slope ? trend : 0;
@@ -567,6 +581,32 @@ function scan(data, tf, i, options = {}) {
       prev.l > a.bars[i - 2].l &&
       (trend > 0 ? b.c > prev.h : b.c < prev.l),
   );
+  const bandwidth = k => (a.bb.up[k]-a.bb.dn[k])/a.bars[k].c;
+  const tight = bandwidth(i-1) < recent.reduce((n,_,k)=>n+bandwidth(i-20+k),0)/20;
+  const bandEdge = body>0 ? a.bb.up[i-1] : a.bb.dn[i-1];
+  add("lab_squeeze","布林收缩突破","Band expansion",body,bandEdge,
+    ["前1h带宽低于20小时均值，放量收破前外轨，带宽扩大",
+     "Below-average prior bandwidth, expanding break on volume"],
+    tight && bandwidth(i)>bandwidth(i-1) && b.v>vol && body*(b.c-bandEdge)>0);
+  const zone = sign((hi+lo)/2-b.c);
+  const border = zone>0?lo+.2*(hi-lo):hi-.2*(hi-lo);
+  add("lab_range","箱体边缘回归","Range rotation",zone,border,
+    ["4h EMA20/50 相距小于0.6%，1h 从20小时箱体外侧两成反向收回",
+     "Flat 4h EMA spread <0.6%, 1h return from outer channel fifth"],
+    Math.abs(pe-pf)<.006*pc && body===zone && (b.c-border)*zone>0 &&
+    (zone>0?b.l<=border:b.h>=border),1.5);
+  const old = a.bars.slice(i-21,i-1);
+  const pivot = trend>0?Math.max(...old.map(k=>k.h)):Math.min(...old.map(k=>k.l));
+  add("lab_retest","突破后二次确认","Break and retest",trend,pivot,
+    ["顺4h方向，前1h收破20小时区间，本小时回测边界并守住",
+     "Prior 1h break of 20h range with 4h trend, then retest and hold"],
+    trend*(prev.c-pivot)>0 && bounce(trend,pivot,0));
+  const dayDir = sign(pc-p.bars[j-6].c);
+  const mid = a.ema[50][i];
+  add("lab_day","24h 动量再启动","24h momentum reset",dayDir,mid,
+    ["过去24h方向与4h EMA200一致，1h收盘重新穿越EMA50且RSI同向越过中线或保持同侧",
+     "24h move agrees with 4h EMA200 bias, 1h EMA50 recross and RSI confirmation"],
+    dayDir===d && (prev.c-a.ema[50][i-1])*d<=0 && (b.c-mid)*d>0 && (r-50)*d>0,2.5);
   const bias = aligned === st ? aligned : 0;
   add("swing50", "中线 · 深回踩", "Swing EMA50", bias, a.ema[50][i],
     ["4h 三线排列与超级趋势一致，1h 回踩 EMA50 同向收盘",
