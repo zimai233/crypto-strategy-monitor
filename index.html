@@ -275,6 +275,30 @@
     }
     .alert-hist-item { padding: 7px 0; border-bottom: 1px solid var(--graphite); font-size: 12px; }
     .alert-hist-item:last-child { border-bottom: none; }
+    .strat-pick-btn { padding: 3px 10px; font-size: 11px; border-color: rgba(204, 145, 102, 0.45); color: var(--white); background: rgba(204, 145, 102, 0.08); }
+    .strat-pick-btn:hover { border-color: var(--copper); color: var(--copper); }
+    .strat-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1050;
+      background: rgba(4, 4, 6, 0.78);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .strat-modal {
+      width: 100%;
+      max-width: 780px;
+      max-height: 85vh;
+      overflow-y: auto;
+      background: var(--onyx);
+      border: 1px solid var(--slate);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+    }
     .status-pill {
       font-size: 12.5px;
       font-weight: 600;
@@ -752,7 +776,7 @@
 
         <div class="chart-wrap">
           <div class="chart-top">
-            <span id="stratLabel-BTCUSDT">当前策略走势</span>
+            <button type="button" class="pill-btn strat-pick-btn" data-open-strat="BTCUSDT"><span id="stratLabel-BTCUSDT">当前策略</span> ▾</button>
             <span class="rec-pill" id="levBadge-BTCUSDT" style="margin-left:0;font-size:10.5px;">推荐杠杆 --x</span>
             <div class="seg-bar" style="padding:2px;">
               <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="BTCUSDT:15m">15m</button>
@@ -787,7 +811,7 @@
 
         <div class="chart-wrap">
           <div class="chart-top">
-            <span id="stratLabel-ETHUSDT">当前策略走势</span>
+            <button type="button" class="pill-btn strat-pick-btn" data-open-strat="ETHUSDT"><span id="stratLabel-ETHUSDT">当前策略</span> ▾</button>
             <span class="rec-pill" id="levBadge-ETHUSDT" style="margin-left:0;font-size:10.5px;">推荐杠杆 --x</span>
             <div class="seg-bar" style="padding:2px;">
               <button class="seg-pill" style="padding:2px 7px;font-size:10.5px;" data-ctf="ETHUSDT:15m">15m</button>
@@ -808,43 +832,47 @@
       </article>
     </section>
 
-    <!-- Step 2: Simple Strategy Leaderboard -->
-    <div class="block-head">
-      <div>
-        <span class="eyebrow" data-i18n="lbEyebrow">点哪一行，上面就按哪个策略给你算</span>
-        <h2 class="block-title" data-i18n="lbTitle">策略排行榜（已按综合表现排序）</h2>
-      </div>
-      <div class="nav-actions">
-        <div class="seg-bar">
-          <button class="seg-pill active" id="lbCoinBTC">BTC</button>
-          <button class="seg-pill" id="lbCoinETH">ETH</button>
+    <!-- Step 2: Strategy Leaderboard Modal (opened from BTC/ETH chart corner) -->
+    <div class="strat-modal-backdrop" id="stratModal">
+      <div class="strat-modal">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+          <div>
+            <span class="eyebrow" data-i18n="lbEyebrow">BTC / ETH 可独立选策略 · 点击一行即生效</span>
+            <h2 class="block-title" data-i18n="lbTitle">策略排行榜（综合表现排序）</h2>
+          </div>
+          <button type="button" class="pill-btn" id="closeStratModal">✕</button>
         </div>
-        <div class="seg-bar">
-          <button class="seg-pill" data-days="1">24小时</button>
-          <button class="seg-pill" data-days="7">7天</button>
-          <button class="seg-pill active-copper" data-days="30">30天</button>
-          <button class="seg-pill" data-days="90">90天</button>
-          <button class="seg-pill" data-days="365">365天</button>
+        <div class="nav-actions" style="margin-bottom:12px;justify-content:space-between;">
+          <div class="seg-bar">
+            <button class="seg-pill active" id="lbCoinBTC">BTC 大饼</button>
+            <button class="seg-pill" id="lbCoinETH">ETH 二饼</button>
+          </div>
+          <div class="seg-bar">
+            <button class="seg-pill" data-days="1">24小时</button>
+            <button class="seg-pill" data-days="7">7天</button>
+            <button class="seg-pill active-copper" data-days="30">30天</button>
+            <button class="seg-pill" data-days="90">90天</button>
+            <button class="seg-pill" data-days="365">365天</button>
+          </div>
+        </div>
+        <div class="lb-card" style="max-height:52vh;">
+          <table class="lb-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th data-i18n="thName">策略名称</th>
+                <th class="num" data-i18n="thWin">胜率</th>
+                <th class="num" data-i18n="thNet">净收益</th>
+                <th class="num" data-i18n="thDD">最大回撤</th>
+              </tr>
+            </thead>
+            <tbody id="lbBody">
+              <tr><td colspan="5" style="color:var(--fog);padding:14px 8px;">正在回测排序...</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
-
-    <section class="lb-card">
-      <table class="lb-table">
-        <thead>
-          <tr>
-            <th>#</th>
-            <th data-i18n="thName">策略名称</th>
-            <th class="num" data-i18n="thWin">胜率</th>
-            <th class="num" data-i18n="thNet">净收益</th>
-            <th class="num" data-i18n="thDD">最大回撤</th>
-          </tr>
-        </thead>
-        <tbody id="lbBody">
-          <tr><td colspan="5" style="color:var(--fog);padding:14px 8px;">正在回测排序...</td></tr>
-        </tbody>
-      </table>
-    </section>
 
     <!-- Step 3: Exposed Calculator & Authoritative News -->
     <section class="exposed-grid">
@@ -959,7 +987,8 @@
     const REST_BASE = "https://data-api.binance.vision/api/v3";
     const WS_URL = "wss://data-stream.binance.vision/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker/btcusdt@kline_15m/ethusdt@kline_15m";
 
-    let lang = "zh", soundOn = false, calcDir = "LONG", lbCoin = "BTCUSDT", lbDays = 30, selectedStratId = "mid_rsi";
+    let lang = "zh", soundOn = false, calcDir = "LONG", lbCoin = "BTCUSDT", lbDays = 30;
+    const selectedStrats = { BTCUSDT: "mid_rsi", ETHUSDT: "mid_rsi" };
     let weatherExpanded = false, weatherMonthOffset = 0, lastPinRender = 0;
     const chartTfOverride = { BTCUSDT: null, ETHUSDT: null };
     const alertHistory = [];
@@ -1352,7 +1381,7 @@
         if (lbDays > 30 && extHist[lbCoin][lbDays]) setDailyLbCache(lbCoin, lbDays, rows);
       }
       document.getElementById("lbBody").innerHTML = rows.map((item, idx) => {
-        const isSel = item.st.id === selectedStratId;
+        const isSel = item.st.id === selectedStrats[lbCoin];
         const isRec = idx === 0 && item.r.netR > 0;
         const name = lang === "zh" ? item.st.nameZh : item.st.nameEn;
         return `
@@ -1367,9 +1396,10 @@
       }).join("");
       document.querySelectorAll("#lbBody .lb-row").forEach(tr => {
         tr.addEventListener("click", () => {
-          selectedStratId = tr.getAttribute("data-id");
+          selectedStrats[lbCoin] = tr.getAttribute("data-id");
           renderLeaderboard();
           renderDesk();
+          document.getElementById("stratModal").style.display = "none";
         });
       });
     }
@@ -1882,10 +1912,10 @@
 
     function renderDesk() {
       renderWeather();
-      const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[0];
       const evals = {};
       for (const sym of ["BTCUSDT", "ETHUSDT"]) {
         if (!state[sym].k1.length) continue;
+        const strat = STRATEGIES.find(x => x.id === selectedStrats[sym]) || STRATEGIES[0];
         const ev = evalLive(sym, strat);
         evals[sym] = ev;
         document.getElementById(`price-${sym}`).textContent = fmt(ev.liveP, sym);
@@ -1950,7 +1980,8 @@
           pinnedOrders.unshift({ sym: qsym, dir: qev.sig, entry: qev.entry, tier: "light", lev: getRecommendedLev(qsym), origSl: qev.sl, sl: qev.sl, tp1, tp15, tp2 });
           savePinned();
           renderPinnedOrders();
-          drawChart(qsym, strat.tf, qev);
+          const qstrat = STRATEGIES.find(x => x.id === selectedStrats[qsym]) || STRATEGIES[0];
+          drawChart(qsym, qstrat.tf, qev);
           showToast(lang==="zh"?"已一键加入追踪":"Signal Tracked", `${qsym.replace("USDT","")} ${qev.sig} @ ${fmt(qev.entry, qsym)}`, "good");
         });
       });
@@ -1960,8 +1991,10 @@
         renderDimensions();
         const srB = getSR(state.BTCUSDT.k1, evals.BTCUSDT.liveP);
         const srE = getSR(state.ETHUSDT.k1, evals.ETHUSDT.liveP);
+        const bStrat = STRATEGIES.find(x => x.id === selectedStrats.BTCUSDT) || STRATEGIES[0];
+        const eStrat = STRATEGIES.find(x => x.id === selectedStrats.ETHUSDT) || STRATEGIES[0];
         document.getElementById("aiPrompt").value =
-          `我使用策略【${strat.nameZh}】，请根据最新实时数据告诉我 BTC 和 ETH 现在该怎么做（空仓等还是开单、止损止盈在哪）：\n` +
+          `请根据最新实时数据告诉我 BTC（策略【${bStrat.nameZh}】）和 ETH（策略【${eStrat.nameZh}】）现在该怎么做：\n` +
           `- BTC 现价 ${fmt(evals.BTCUSDT.liveP,"BTCUSDT")} | 触发线 ${fmt(evals.BTCUSDT.target,"BTCUSDT")} | 支撑 ${fmt(srB.sup,"BTCUSDT")} / 压力 ${fmt(srB.res,"BTCUSDT")}\n` +
           `- ETH 现价 ${fmt(evals.ETHUSDT.liveP,"ETHUSDT")} | 触发线 ${fmt(evals.ETHUSDT.target,"ETHUSDT")} | 支撑 ${fmt(srE.sup,"ETHUSDT")} / 压力 ${fmt(srE.res,"ETHUSDT")}`;
       }
@@ -2158,7 +2191,7 @@
       const tpConsRoi = (Math.abs(tpCons - entry) / entry) * 100 * lev;
       const tpAggRoi = (Math.abs(tpAgg - entry) / entry) * 100 * lev;
       const tp2Roi = tp1Roi * 2;
-      const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[0];
+      const strat = STRATEGIES.find(x => x.id === selectedStrats[sym]) || STRATEGIES[0];
       const ev = evalLive(sym, strat);
       const trendAligned = ev.trend === dir;
       const isHeavy = tier === "mid" || tier === "heavy";
@@ -2302,7 +2335,7 @@
     }
 
     function evalOrderAdvice(o) {
-      const strat = STRATEGIES.find(x => x.id === selectedStratId) || STRATEGIES[0];
+      const strat = STRATEGIES.find(x => x.id === selectedStrats[o.sym]) || STRATEGIES[0];
       const symShort = o.sym.replace("USDT", "");
       const liveP = state[o.sym]?.price || o.entry;
       const r = Math.abs(o.entry - (o.origSl || o.sl)) || (o.entry * 0.008);
@@ -2824,6 +2857,21 @@
         showToast(lang === "zh" ? "实时提醒已开启" : "Alerts Enabled", lang === "zh" ? "触发开单信号或追踪仓位异动时将响铃并弹窗提醒" : "Sound & popup alerts active for signals and tracked positions", "good");
       }
     });
+    document.querySelectorAll("[data-open-strat]").forEach(btn => btn.addEventListener("click", async () => {
+      lbCoin = btn.getAttribute("data-open-strat");
+      lbCoinBTC.className = lbCoin === "BTCUSDT" ? "seg-pill active" : "seg-pill";
+      lbCoinETH.className = lbCoin === "ETHUSDT" ? "seg-pill active" : "seg-pill";
+      document.getElementById("stratModal").style.display = "flex";
+      await ensureExtendedData(lbCoin, lbDays);
+      renderLeaderboard();
+    }));
+    document.getElementById("closeStratModal").addEventListener("click", () => {
+      document.getElementById("stratModal").style.display = "none";
+    });
+    document.getElementById("stratModal").addEventListener("click", e => {
+      if (e.target.id === "stratModal") document.getElementById("stratModal").style.display = "none";
+    });
+
     document.getElementById("lbCoinBTC").addEventListener("click", async () => { lbCoin="BTCUSDT"; lbCoinBTC.className="seg-pill active"; lbCoinETH.className="seg-pill"; await ensureExtendedData(lbCoin, lbDays); renderLeaderboard(); });
     document.getElementById("lbCoinETH").addEventListener("click", async () => { lbCoin="ETHUSDT"; lbCoinETH.className="seg-pill active"; lbCoinBTC.className="seg-pill"; await ensureExtendedData(lbCoin, lbDays); renderLeaderboard(); });
     document.querySelectorAll("[data-days]").forEach(b => b.addEventListener("click", async () => {
