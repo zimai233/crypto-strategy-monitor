@@ -235,7 +235,7 @@ test("entry distance and action priorities in both directions",()=>{
     assert.match(view("stop"),/data-do="end"/);
     assert.match(view("trail"),/data-do="trail"/);
     assert.match(view("volatile"),/data-do="protect"/);
-    assert.match(view(),/分批止盈.*还差 1.*50%/);
+    assert.match(view(),/分批止盈.*还差 .*1 USDT.*50%/);
     m.price=o.first;
     assert.match(view("trail",true),/分批止盈价已触及/);
     assert.doesNotMatch(view("trail",true),/data-do="roll"/);

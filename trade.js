@@ -130,13 +130,18 @@ function holding(o, m) {
     ok = fresh(m),
     { roi, state, plan, x, q } = ok ? position(o, m) : {};
   return `<div class="row"><div class="eyebrow">${icon("pulse")}${identity(o)} · ${o.lev}×</div>${button("log", i, t("操作记录", "Activity"), "text")}</div>
- <div><div class="pnlLine ${ok ? tone(roi) : ""}"><div class="hero">${ok ? pct(roi) : "—"}</div><strong>${ok && o.absolute ? signedProfit(o,x.total) : ""}</strong></div><small>${t("累计估算 · 未扣费","Total est. before costs")} · ${tierLabel(o)} · ${o.absolute ? t("累计保证金 ","Margin ")+money(o,exposure(o,o.entry).margin) : button("edit",i,t("补录保证金查看金额","Enter margin for P&L"),"text")}</small></div>
+ <div><div class="pnlLine ${ok ? tone(roi) : ""}"><div class="hero">${ok ? pct(roi) : "—"}</div><strong>${ok && o.absolute ? signedProfit(o,x.total) : ""}</strong></div><small>${t("累计估算 · 未扣费","Total est. before costs")}</small></div>
+ <div class="pricePairs">${metric(t("仓位","Size"),tierLabel(o))}${metric(t("累计保证金","Margin"),o.absolute?money(o,exposure(o,o.entry).margin):button("edit",i,t("补录保证金","Add margin"),"text"))}</div>
  ${hitPanel(o, i)}
  ${actionGuide(o,m,i,ok,state,plan)}
- <div class="details">${detail(t("均价 / 目标", "Average / target"), num(o.entry) + " / " + num(o.tp2))}${detail(t("止损 / 距离", "Stop / distance"), num(o.sl) + " · " + (ok ? num((100 * Math.abs(o.sl - m.price)) / m.price) + "%" : "—"))}
- ${detail(t("止损时总盈亏", "Total at stop"), money(o, exposure(o, o.sl).stop))}
- ${detail(t("当前策略", "Strategy"), button("pick", i, (q ? name(q) : t("切换", "Switch")) + " ›", "text"))}</div>
- ${q ? exitLabel(q) : ""}
+ <div class="pricePairs">
+ ${metric(t("持仓均价","Average"),num(o.entry))}${metric(t("当前价格","Last"),ok?num(m.price):"—")}
+ ${metric(t("目标止盈","Target"),num(o.tp2))}${metric(t("止损价格","Stop"),num(o.sl))}
+ ${metric(t("止损时总盈亏","Total at stop"),money(o,exposure(o,o.sl).stop))}
+ ${metric(t("距止损","Stop gap"),ok?num(100*Math.abs(o.sl-m.price)/m.price)+"%":"—")}</div>
+ <div class="details">
+ ${detail(t("当前策略", "Strategy"), button("pick", i, (q ? name(q) : t("切换", "Switch")) + " ›", "text"))}
+ ${q ? detail(t("止盈方式","Exit method"),exitLabel(q)) : ""}</div>
  ${latestAdjustment(o)}
  ${progressBar(o, m, i)}
  ${button("manage",i,t("手动操作","Manual actions"))}`;
@@ -669,16 +674,19 @@ function actionGuide(o,m,i,ok,state,plan) {
     next = plan.rollSetup && !plan.roll ? t("本轮滚仓提示已收起，等待条件重新触发","Waiting for a new scale-in setup") : t("滚仓 · ","Scale-in · ") + (!plan.aligned ?
       t("等待策略、1h、4h 同向","Wait for aligned strategy, 1h and 4h") :
       lo < hi ? t("观察区 ","Watch ")+num(d>0?lo:-hi)+" – "+num(d>0?hi:-lo)+
-        t("，需盈利 ≥1R 且风险达标"," · ≥1R and risk checks required") :
+        "<small class=\"rollRule\">"+t("需盈利 ≥1R 且风险达标","≥1R and risk checks required")+"</small>" :
       t("当前回踩区与盈利、目标空间要求不重合","No qualifying retest zone"));
   }
   const level = first && !due ? first : o.tp2;
-  const forecast = urgent || risk || !plan ? "" : (first && !due ? t("分批止盈 · ","TP1 · ") : t("核对目标成交 · ","Check target · "))+
-    num(level)+" ("+t("还差 ","gap ")+num(Math.abs(m.price-level))+" USDT)"+
-    (first && !due ? " · "+trim : "");
+  const forecast = urgent || risk || !plan ? "" :
+    '<div class="nextLevel"><b>'+t("下一步 · ","Next · ")+
+    (first && !due ? t("分批止盈","TP1") : t("核对目标成交","Check target"))+'</b>'+
+    '<div class="pricePairs"><div><small>'+t("触发价","Level")+'</small><b>'+num(level)+'</b></div>'+
+    '<div><small>'+t("还差 ","gap ")+'</small><b>'+num(Math.abs(m.price-level))+' USDT</b></div></div>'+
+    (first && !due ? '<div>'+trim+'</div>' : "")+'</div>';
   return '<div class="strip route"><div class="row"><h3>'+title+'</h3></div>'+
     '<div>'+body+'</div>'+preview+
-    (forecast ? '<b>'+t("下一步 · ","Next · ")+forecast+'</b>' : "")+
+    forecast+
     (next ? '<div>'+next+'</div>' : "")+'</div>';
 }
 

@@ -1449,24 +1449,6 @@ summary {
   }
 }
 
-@media (min-width: 960px) {
-  .ticket:only-child {
-    grid-template-columns: 1fr 1.55fr 0.65fr;
-    align-items: center;
-    gap: 30px;
-  }
-  .ticket:only-child .ticketNumbers {
-    border-inline: 1px solid var(--line);
-    padding-inline: 28px;
-  }
-  .ticket:only-child .ticketFoot {
-    border: 0;
-    padding: 0;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 3px;
-  }
-}
 .holding #focus .actions {
   margin-top: 6px;
 }
@@ -1735,3 +1717,33 @@ summary {
 .orderTile button {min-height:40px}
 #focus {scroll-margin-top:76px}
 @media(max-width:520px){.orderPrices {grid-template-columns:1fr 1fr}.orderTile {padding:13px;gap:10px}}
+
+.book .ticket {grid-template-columns:minmax(0,1fr);align-content:start;container-type:inline-size}
+.ticketSize {display:flex;justify-content:space-between;gap:6px;align-items:center}
+.pricePairs,.book .ticketNumbers,.orderPrices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;font-variant-numeric:tabular-nums}
+.book .ticketNumbers > div,.pricePairs > div,.orderPrices > div {display:grid;gap:4px;min-width:0;align-content:start}
+.pricePairs b,.orderPrices b,.book .ticketNumbers b {font-size:14px;font-weight:600;line-height:1.3;margin:0}
+.pricePairs small,.orderPrices small,.ticketNumbers small {font-size:12px;line-height:1.3}
+.book .ticketFoot {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.ticketFoot small:last-child {white-space:nowrap}
+@container (min-width:410px) {
+  .book .ticketNumbers {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(min-width:960px){
+  .book .ticket:only-child {grid-template-columns:minmax(280px,1fr) minmax(0,1.65fr);gap:10px 32px}
+  .ticket:only-child .ticketNumbers {grid-area:1/2/3/3;border-left:1px solid var(--line);padding-left:20px}
+  .ticket:only-child .ticketFoot {grid-column:1/-1}
+}
+@container(max-width:320px){
+  .ticketHead {display:grid;grid-template-columns:auto auto 1fr;gap:5px}
+  .ticketHead .token {display:none}
+  .ticketHead .result {grid-column:3;grid-row:1/3}
+  .ticketHead small {grid-column:1/3}
+}
+#focus .route {margin:0;gap:10px}
+.nextLevel {background:var(--shade);padding:12px;display:grid;gap:10px;border-radius:7px}
+.nextLevel > b {color:var(--green)}
+.rollRule {display:block;margin-top:3px}
+#focus .profitTrack {display:grid;gap:10px}
+#focus .pnlLine {display:grid;gap:4px}
+#focus .pnlLine strong:empty {display:none}
