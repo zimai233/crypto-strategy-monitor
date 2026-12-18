@@ -15,7 +15,7 @@ function periodStats(m, days) {
   if (rankCache.has(key)) return rankCache.get(key);
   if (running?.key !== key) {
     running?.worker.terminate();
-    const worker = new Worker("./history-worker.js?v=4");
+    const worker = new Worker("./history-worker.js?v=5");
     const job = (running = { key, worker, progress: 0 });
     function reply(data) {
       if (running !== job) return;
