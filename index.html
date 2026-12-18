@@ -816,17 +816,17 @@
     </footer>
   </div>
 
-  <!-- 24H Paper Trading Simulator Modal -->
+  <!-- Paper Trading Simulator Modal -->
   <div class="modal-backdrop" id="simModal">
     <div class="modal-card">
       <div class="strip-row" style="margin-bottom:12px;">
         <div>
-          <span class="eyebrow" data-i18n="simEyebrow">按信号自带止盈止损 · 过去 24 小时逐笔模拟复盘</span>
-          <h2 style="font-family:var(--serif);font-size:20px;margin-top:2px;" data-i18n="simTitle">24H 信号模拟盘</h2>
+          <span class="eyebrow" data-i18n="simEyebrow">按信号自带止盈止损 · 任意时段逐笔模拟复盘</span>
+          <h2 style="font-family:var(--serif);font-size:20px;margin-top:2px;" data-i18n="simTitle">信号模拟盘</h2>
         </div>
         <button type="button" class="pill-btn" id="closeSimModal">✕</button>
       </div>
-      <div class="strip-row modal-controls" style="margin-bottom:12px;gap:8px;">
+      <div class="strip-row modal-controls" style="margin-bottom:8px;gap:8px;">
         <div class="seg-bar">
           <button class="seg-pill active" id="simCoinBTC">BTC</button>
           <button class="seg-pill" id="simCoinETH">ETH</button>
@@ -836,6 +836,21 @@
           <button class="seg-pill" data-simlev="10">10x</button>
           <button class="seg-pill active-accent" data-simlev="20">20x</button>
           <button class="seg-pill" data-simlev="50">50x</button>
+        </div>
+      </div>
+      <div class="strip-row modal-controls" style="margin-bottom:12px;gap:8px;flex-wrap:wrap;">
+        <div class="seg-bar">
+          <button class="seg-pill active-accent" data-simdays="1">24H</button>
+          <button class="seg-pill" data-simdays="7">7D</button>
+          <button class="seg-pill" data-simdays="30">30D</button>
+          <button class="seg-pill" data-simdays="90">90D</button>
+          <button class="seg-pill" data-simdays="365">365D</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);">
+          <span data-i18n="simFrom">从</span>
+          <input type="date" id="simStartDate" style="background:var(--surface-elev);color:var(--text);border:1px solid var(--border);border-radius:9999px;padding:4px 9px;font-size:11.5px;outline:none;" />
+          <span data-i18n="simTo">到</span>
+          <input type="date" id="simEndDate" style="background:var(--surface-elev);color:var(--text);border:1px solid var(--border);border-radius:9999px;padding:4px 9px;font-size:11.5px;outline:none;" />
         </div>
       </div>
       <div id="simSummary" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;"></div>
@@ -961,7 +976,7 @@
       zh: {
         brandTitle: "合约小雷达", subtitle: "空仓看时机 · 持仓帮盯盘",
         soundOff: "提醒: 关", soundOn: "提醒: 开", histBtn: "记录", backToday: "回今天",
-        simBtn: "模拟盘", simEyebrow: "按信号自带止盈止损 · 过去 24 小时逐笔模拟复盘", simTitle: "24H 信号模拟盘", simApply: "应用此策略到大盘",
+        simBtn: "模拟盘", simEyebrow: "按信号自带止盈止损 · 任意时段逐笔模拟复盘", simTitle: "信号模拟盘", simApply: "应用此策略到大盘", simFrom: "从", simTo: "到",
         reviewBtn: "复盘", reviewEyebrow: "止损插针诊断 · 浮盈回撤复盘 · 避免重复踩坑", reviewTitle: "交易复盘本", clearReviews: "清空",
         weatherTitle: "七日晴雨表 + 2日预报", pulseLabel: "多维大盘风向", nextClose: "收线",
         btcName: "大饼", ethName: "二饼",
@@ -979,7 +994,7 @@
       en: {
         brandTitle: "Contract Radar", subtitle: "Entry Timing · Live Position Watch",
         soundOff: "Alerts: OFF", soundOn: "Alerts: ON", histBtn: "Log", backToday: "Today",
-        simBtn: "Paper Sim", simEyebrow: "Past 24H signals traded with exact signal TP/SL", simTitle: "24H Signal Paper Trading", simApply: "Apply Strategy",
+        simBtn: "Paper Sim", simEyebrow: "Signals traded with exact signal TP/SL across any period", simTitle: "Signal Paper Trading", simApply: "Apply Strategy", simFrom: "From", simTo: "To",
         reviewBtn: "Review", reviewEyebrow: "SL / Wick-Hunt Diagnosis · Max Profit Drawdown", reviewTitle: "Post-Trade Review", clearReviews: "Clear",
         weatherTitle: "7D Weather + 2D Forecast", pulseLabel: "Market Pulse", nextClose: "Close",
         btcName: "Bitcoin", ethName: "Ethereum",
@@ -1180,9 +1195,11 @@
         localStorage.setItem(`vp_lb_v4_${today}_${sym}_${days}`, JSON.stringify(rows.map(x => ({ id: x.st.id, r: x.r }))));
       } catch (e) {}
     }
-    async function ensureExtendedData(sym, days) {
-      if (days <= 30 || extHist[sym][days] || getDailyLbCache(sym, days)) return;
-      document.getElementById("lbBody").innerHTML = `<tr><td colspan="5" style="color:var(--accent);padding:16px 8px;text-align:center;">${lang==="zh"?`正在拉取 ${days} 天历史回测（今日仅算一次）...`:`Loading ${days}d history (cached daily)...`}</td></tr>`;
+    async function ensureExtendedData(sym, days, forceKlines = false) {
+      if (days <= 30 || extHist[sym][days] || (!forceKlines && getDailyLbCache(sym, days))) return;
+      if (!forceKlines) {
+        document.getElementById("lbBody").innerHTML = `<tr><td colspan="5" style="color:var(--accent);padding:16px 8px;text-align:center;">${lang==="zh"?`正在拉取 ${days} 天历史回测（今日仅算一次）...`:`Loading ${days}d history (cached daily)...`}</td></tr>`;
+      }
       const [k1, k4] = await Promise.all([
         fetchKlinesSpan(sym, "1h", 3600000, days * 24 + 220),
         fetchKlinesSpan(sym, "4h", 14400000, days * 6 + 220)
@@ -1190,27 +1207,31 @@
       extHist[sym][days] = { k1, k4 };
     }
 
-    function runBacktest(strat, sym, days, withTrades = false) {
+    function runBacktest(strat, sym, days, withTrades = false, range = null) {
       const s = state[sym], useExt = days > 30 && extHist[sym][days];
       const k1 = useExt ? extHist[sym][days].k1 : s.k1, k4 = useExt ? extHist[sym][days].k4 : s.k4, k15 = s.k15;
-      if (k1.length < 180 || k4.length < 60 || k15.length < 60) return { trades: 0, winRate: 0, netR: 0, maxDD: 0, score: -999 };
+      if (k1.length < 180 || k4.length < 60 || k15.length < 60) return { trades: 0, winRate: 0, netR: 0, maxDD: 0, score: -999, tradesList: [] };
       const c1 = k1.map(b => b.c), c4 = k4.map(b => b.c), c15 = k15.map(b => b.c);
       const e1_9 = calcEMA(c1, 9), e1_20 = calcEMA(c1, 20), e1_21 = calcEMA(c1, 21), e1_50 = calcEMA(c1, 50), e1_144 = calcEMA(c1, 144), e1_169 = calcEMA(c1, 169), e1_200 = calcEMA(c1, 200);
       const r1 = calcRSI(c1, 14), bb1 = calcBoll(c1, 20), macd1 = calcMACD(c1);
       const e4_20 = calcEMA(c4, 20), e4_50 = calcEMA(c4, 50), e4_200 = calcEMA(c4, 200), e15_20 = calcEMA(c15, 20), r15 = calcRSI(c15, 14);
       const st1 = calcSupertrend(k1, 10, 3), st4 = calcSupertrend(k4, 10, 3);
 
-      const use15m = strat.tf === "15m" && days <= 7;
+      const use15m = strat.tf === "15m" && days <= 7 && !range;
       const bars = use15m ? k15 : k1, barMs = use15m ? 900000 : 3600000;
       const parentBars = use15m ? k1 : k4, parentMs = use15m ? 3600000 : 14400000;
       const pE20 = use15m ? e1_20 : e4_20, pE50 = use15m ? e1_50 : e4_50, pE200 = use15m ? e1_200 : e4_200;
       const bE20 = use15m ? e15_20 : e1_20, bR = use15m ? r15 : r1;
 
       const lookback = Math.min(bars.length - 30, days * (use15m ? 96 : 24));
-      let i = Math.max(25, bars.length - lookback);
+      let i = range ? 25 : Math.max(25, bars.length - lookback);
       const res = [], tradesList = [];
 
       while (i < bars.length - 2) {
+        if (range) {
+          if (bars[i].t < range.startMs) { i++; continue; }
+          if (bars[i].t > range.endMs) break;
+        }
         const jp = latestClosedIdx(parentBars, bars[i].t + barMs, parentMs);
         if (jp < 1) { i++; continue; }
         let trend = null; const b = bars[i], bp = bars[i - 1];
@@ -2421,21 +2442,40 @@
     document.querySelectorAll("[data-pclose]").forEach(b => b.addEventListener("click", () => { tradePrefs.closePct = +b.getAttribute("data-pclose"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
     document.querySelectorAll("[data-proll]").forEach(b => b.addEventListener("click", () => { tradePrefs.rollPct = +b.getAttribute("data-proll"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
 
-    let simCoin = "BTCUSDT", simStratId = "mid_rsi", simLev = 20;
-    function renderSimModal() {
+    let simCoin = "BTCUSDT", simStratId = "mid_rsi", simLev = 20, simDays = 1, simCustomRange = null;
+    function getSimPeriodLabel() {
+      if (simCustomRange) return `${document.getElementById("simStartDate").value} ~ ${document.getElementById("simEndDate").value}`;
+      return simDays === 1 ? "24H" : `${simDays}D`;
+    }
+    function syncSimDateInputs() {
+      const sEl = document.getElementById("simStartDate"), eEl = document.getElementById("simEndDate");
+      if (!sEl || !eEl) return;
+      const now = new Date(), start = new Date(now.getTime() - simDays * 86400000);
+      const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+      sEl.value = iso(start); eEl.value = iso(now);
+    }
+    async function renderSimModal() {
       const sel = document.getElementById("simStratSelect");
       if (sel) {
         sel.innerHTML = STRATEGIES.map(s => `<option value="${s.id}" ${s.id === simStratId ? "selected" : ""}>${lang==="zh"?s.nameZh:s.nameEn}</option>`).join("");
       }
+      const listEl = document.getElementById("simTradesList");
+      const needDays = simCustomRange ? Math.min(365, Math.max(1, Math.ceil((Date.now() - simCustomRange.startMs) / 86400000))) : simDays;
+      const fetchBucket = needDays <= 30 ? 30 : needDays <= 90 ? 90 : 365;
+      if (needDays > 30 && !extHist[simCoin][fetchBucket]) {
+        listEl.innerHTML = `<div style="text-align:center;padding:24px 0;color:var(--accent);font-size:12.5px;">${lang==="zh"?`正在拉取 ${fetchBucket} 天历史 K 线...`:`Loading ${fetchBucket}d history...`}</div>`;
+        await ensureExtendedData(simCoin, fetchBucket, true);
+      }
       const strat = STRATEGIES.find(x => x.id === simStratId) || STRATEGIES[0];
-      const out = runBacktest(strat, simCoin, 1, true);
+      const out = runBacktest(strat, simCoin, fetchBucket > 30 ? fetchBucket : simDays, true, simCustomRange);
       const list = out.tradesList || [];
       let totalRoi = 0;
       list.forEach(tr => { totalRoi += tr.pnlR * tr.riskPct * 100 * simLev; });
+      const periodLbl = getSimPeriodLabel();
 
       document.getElementById("simSummary").innerHTML = `
         <div style="background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
-          <div style="font-size:11px;color:var(--text-3);">${lang==="zh"?"24H信号开单":"24H Trades"}</div>
+          <div style="font-size:11px;color:var(--text-3);">${periodLbl} ${lang==="zh"?"信号开单":"Trades"}</div>
           <div class="num" style="font-size:18px;font-weight:600;margin-top:2px;">${list.length}</div>
         </div>
         <div style="background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
@@ -2448,9 +2488,8 @@
         </div>
       `;
 
-      const listEl = document.getElementById("simTradesList");
       if (!list.length) {
-        listEl.innerHTML = `<div style="text-align:center;padding:24px 0;color:var(--text-3);font-size:12.5px;">${lang==="zh"?"过去 24 小时该策略未触发满足前提的信号（空仓观望）":"No signals triggered in past 24H"}</div>`;
+        listEl.innerHTML = `<div style="text-align:center;padding:24px 0;color:var(--text-3);font-size:12.5px;">${lang==="zh"?`${periodLbl} 内该策略未触发满足前提的信号（空仓观望）`:`No signals triggered in ${periodLbl}`}</div>`;
         return;
       }
       const fmtT = ts => { const d = new Date(ts); return `${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; };
@@ -2476,9 +2515,29 @@
       simStratId = selectedStrats[simCoin] || "mid_rsi";
       simCoinBTC.className = simCoin === "BTCUSDT" ? "seg-pill active" : "seg-pill";
       simCoinETH.className = simCoin === "ETHUSDT" ? "seg-pill active" : "seg-pill";
+      if (!simCustomRange) syncSimDateInputs();
       document.getElementById("simModal").style.display = "flex";
       renderSimModal();
     });
+    document.querySelectorAll("[data-simdays]").forEach(b => b.addEventListener("click", () => {
+      simDays = +b.getAttribute("data-simdays"); simCustomRange = null;
+      document.querySelectorAll("[data-simdays]").forEach(x => x.className = "seg-pill");
+      b.className = "seg-pill active-accent";
+      syncSimDateInputs();
+      renderSimModal();
+    }));
+    const onSimDateChange = () => {
+      const sVal = document.getElementById("simStartDate").value, eVal = document.getElementById("simEndDate").value;
+      if (!sVal || !eVal) return;
+      const startMs = new Date(sVal + "T00:00:00").getTime(), endMs = new Date(eVal + "T23:59:59").getTime();
+      if (endMs >= startMs) {
+        simCustomRange = { startMs, endMs };
+        document.querySelectorAll("[data-simdays]").forEach(x => x.className = "seg-pill");
+        renderSimModal();
+      }
+    };
+    document.getElementById("simStartDate").addEventListener("change", onSimDateChange);
+    document.getElementById("simEndDate").addEventListener("change", onSimDateChange);
     document.getElementById("closeSimModal").addEventListener("click", () => { document.getElementById("simModal").style.display = "none"; });
     document.getElementById("simModal").addEventListener("click", e => { if (e.target.id === "simModal") document.getElementById("simModal").style.display = "none"; });
     document.getElementById("simCoinBTC").addEventListener("click", () => { simCoin = "BTCUSDT"; simCoinBTC.className = "seg-pill active"; simCoinETH.className = "seg-pill"; renderSimModal(); });
