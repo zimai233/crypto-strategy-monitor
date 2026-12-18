@@ -125,7 +125,7 @@ function locale() {
         ? "dark"
         : "light"
       : pref("theme");
-  document.title = "Pulse · " + t("策略雷达", "Strategy radar");
+  document.title = t("合约小雷达 · 策略雷达", "Contract Radar · Strategy Desk");
   render();
 }
 function html(sel, str) {
@@ -925,7 +925,7 @@ function notify(a) {
   }
   if (desktop && document.hidden) {
     try {
-      const n = new Notification("Pulse", {
+      const n = new Notification(t("合约小雷达", "Contract Radar"), {
         body: alertText(a),
         requireInteraction: !!a.touch,
       });

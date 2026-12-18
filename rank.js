@@ -1,5 +1,5 @@
 let rankDays = 7,
-  sortBy = "net",
+  sortBy = "score",
   running = null;
 const rankCache = new Map();
 function rankCutoff(m) {
@@ -48,7 +48,7 @@ function ranking(m) {
   const controls = full
     ? `<div class="seg">${[1, 7, 30, 90, 365].map((n) => button("period", n, n === 1 ? "24h" : n + "D", !chosenRange && days === n ? "active" : "")).join("")}</div>`
     : button("lab", 0, t("全部 18 个策略", "All 18 strategies") + " ›", "text");
-  const head = `<div class="row rankTitle"><h2>${t("策略排行榜", "Strategy rankings")} <small>${short(sym)} · ${days}D</small></h2>${controls}</div>${full ? `<div class="row rankActions">${button("catalog", 0, t("策略目录 · 搜索原名", "Find strategy"), "text")}${button("dateRange", 0, chosenRange?.label || t("自定义日期", "Custom dates"), "text")}</div>` : ""}`;
+  const head = `<div class="row rankTitle"><h2>${t("策略排行榜", "Strategy rankings")} <small>${short(sym)} · ${days}D</small></h2>${controls}</div>${full ? `<div class="row rankActions">${button("sort", "score", t("综合排序", "Composite") + (sortBy === "score" ? " ↓" : ""), sortBy === "score" ? "active" : "text")}${button("catalog", 0, t("策略目录 · 搜索原名", "Find strategy"), "text")}${button("dateRange", 0, chosenRange?.label || t("自定义日期", "Custom dates"), "text")}</div>` : ""}`;
   if (!stats)
     return (
       head +
@@ -56,11 +56,27 @@ function ranking(m) {
         ? `<div class="empty">${t("历史数据不完整，未生成排名", "Incomplete history. Ranking unavailable.")}${button("rankRetry", 0, t("重试", "Retry"))}</div>`
         : `<div class="empty">${t("正在加载历史行情", "Loading history")} · ${Math.floor(100 * running.progress)}%</div>`)
     );
-  const sort = full ? sortBy : "net";
+  const sort = full ? sortBy : "score";
+  const compositeScore = (s) => {
+    if (!s?.n) return -Infinity;
+    const win = s.w / s.n;
+    const sampleFactor = Math.min(1, s.n / 5);
+    const profitScore =
+      s.net >= 0
+        ? s.net * (0.45 + 0.55 * win) * sampleFactor
+        : s.net * (1.2 - 0.3 * win);
+    return profitScore - s.dd * 0.35 + (win - 0.5) * 2.5 * sampleFactor;
+  };
   const score = (q) => {
     const s = stats[q.id];
     if (!s?.n) return -Infinity;
-    return sort === "win" ? s.w / s.n : sort === "draw" ? -s.dd : s[sort];
+    return sort === "score"
+      ? compositeScore(s)
+      : sort === "win"
+        ? s.w / s.n
+        : sort === "draw"
+          ? -s.dd
+          : s[sort];
   };
   const rows = [...m.rows].sort(
     (a, b) => score(b) - score(a) || stats[b.id].n - stats[a.id].n,
@@ -77,11 +93,12 @@ function ranking(m) {
       .slice(0, full ? rows.length : 3)
       .map((q, i) => {
         const s = stats[q.id],
-          active = selected[sym] === q.id;
-        return `<button class="ranking line" data-do="rule" data-id="${q.id}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}<small>${q.tf} · ${exitLabel(q)}${active ? t(" · 使用中", " · Active") : ""}${valid(q, m) ? t(" · 信号", " · Signal") : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small></strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
+          active = selected[sym] === q.id,
+          isTop = i === 0 && s.n && s.net > 0 && sort === "score";
+        return `<button class="ranking line" data-do="rule" data-id="${q.id}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${isTop ? `<span class="badge ok" style="margin-left:6px;">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${q.tf} · ${exitLabel(q)}${active ? t(" · 使用中", " · Active") : ""}${valid(q, m) ? t(" · 信号", " · Signal") : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small></strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
       })
       .join("") +
-    `<small class="method">${t("点击策略查看明细并切换 · 收盘模拟，止损优先，往返成本 0.1%，不含滑点及未平仓。小样本排名仅供参考。", "Tap to inspect or switch. Close entry, stop first, 0.1% round trip. Excludes slippage and open trades. Small samples can mislead.")}</small>`
+    `<small class="method">${t("默认按「综合评分（净收益 × 胜率 − 回撤惩罚，兼顾开单样本数）」排序，也可点击表头按净R/胜率/回撤切换 · 收盘模拟，止损优先，往返成本 0.1%。", "Sorted by composite score (net R, win rate, drawdown & sample size); tap headers to sort by Net R, Win%, or Max DD. Close entry, stop first, 0.1% round trip.")}</small>`
   );
 }
 function tradeBreakdown(s) {
