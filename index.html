@@ -555,6 +555,7 @@
       </div>
       <div class="nav-actions">
         <span class="pill-btn"><span class="dot" id="wsDot"></span><span id="wsText">连接中</span></span>
+        <button class="pill-btn" id="simBtn"><span data-i18n="simBtn">模拟盘</span></button>
         <button class="pill-btn" id="soundToggle"></button>
         <div class="alert-hist-wrap">
           <button class="pill-btn" id="alertHistBtn"><span data-i18n="histBtn">记录</span> <span id="alertHistCnt" style="color:var(--accent);font-weight:600;">0</span></button>
@@ -814,6 +815,36 @@
     </footer>
   </div>
 
+  <!-- 24H Paper Trading Simulator Modal -->
+  <div class="modal-backdrop" id="simModal">
+    <div class="modal-card">
+      <div class="strip-row" style="margin-bottom:12px;">
+        <div>
+          <span class="eyebrow" data-i18n="simEyebrow">按信号自带止盈止损 · 过去 24 小时逐笔模拟复盘</span>
+          <h2 style="font-family:var(--serif);font-size:20px;margin-top:2px;" data-i18n="simTitle">24H 信号模拟盘</h2>
+        </div>
+        <button type="button" class="pill-btn" id="closeSimModal">✕</button>
+      </div>
+      <div class="strip-row modal-controls" style="margin-bottom:12px;gap:8px;">
+        <div class="seg-bar">
+          <button class="seg-pill active" id="simCoinBTC">BTC</button>
+          <button class="seg-pill" id="simCoinETH">ETH</button>
+        </div>
+        <select id="simStratSelect" style="flex:1;min-width:160px;background:var(--surface-elev);color:var(--text);border:1px solid var(--border);border-radius:9999px;padding:6px 12px;font-size:12px;outline:none;"></select>
+        <div class="seg-bar">
+          <button class="seg-pill" data-simlev="10">10x</button>
+          <button class="seg-pill active-accent" data-simlev="20">20x</button>
+          <button class="seg-pill" data-simlev="50">50x</button>
+        </div>
+      </div>
+      <div id="simSummary" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;"></div>
+      <div id="simTradesList" style="max-height:44dvh;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:var(--surface-elev);"></div>
+      <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="primary-btn" id="simApplyBtn" data-i18n="simApply">应用此策略到大盘</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Strategy Leaderboard Modal -->
   <div class="modal-backdrop" id="stratModal">
     <div class="modal-card">
@@ -911,6 +942,7 @@
       zh: {
         brandTitle: "合约小雷达", subtitle: "空仓看时机 · 持仓帮盯盘",
         soundOff: "提醒: 关", soundOn: "提醒: 开", histBtn: "记录", backToday: "回今天",
+        simBtn: "模拟盘", simEyebrow: "按信号自带止盈止损 · 过去 24 小时逐笔模拟复盘", simTitle: "24H 信号模拟盘", simApply: "应用此策略到大盘",
         weatherTitle: "七日晴雨表 + 2日预报", pulseLabel: "多维大盘风向", nextClose: "收线",
         btcName: "大饼", ethName: "二饼",
         lbEyebrow: "BTC / ETH 独立选策略 · 含双边 0.1% 手续费回测", lbTitle: "策略排行榜（15 个实战策略）",
@@ -927,6 +959,7 @@
       en: {
         brandTitle: "Contract Radar", subtitle: "Entry Timing · Live Position Watch",
         soundOff: "Alerts: OFF", soundOn: "Alerts: ON", histBtn: "Log", backToday: "Today",
+        simBtn: "Paper Sim", simEyebrow: "Past 24H signals traded with exact signal TP/SL", simTitle: "24H Signal Paper Trading", simApply: "Apply Strategy",
         weatherTitle: "7D Weather + 2D Forecast", pulseLabel: "Market Pulse", nextClose: "Close",
         btcName: "Bitcoin", ethName: "Ethereum",
         lbEyebrow: "Independent BTC/ETH selection · 0.1% fee adjusted", lbTitle: "Strategy Leaderboard (15)",
@@ -1136,7 +1169,7 @@
       extHist[sym][days] = { k1, k4 };
     }
 
-    function runBacktest(strat, sym, days) {
+    function runBacktest(strat, sym, days, withTrades = false) {
       const s = state[sym], useExt = days > 30 && extHist[sym][days];
       const k1 = useExt ? extHist[sym][days].k1 : s.k1, k4 = useExt ? extHist[sym][days].k4 : s.k4, k15 = s.k15;
       if (k1.length < 180 || k4.length < 60 || k15.length < 60) return { trades: 0, winRate: 0, netR: 0, maxDD: 0, score: -999 };
@@ -1154,7 +1187,7 @@
 
       const lookback = Math.min(bars.length - 30, days * (use15m ? 96 : 24));
       let i = Math.max(25, bars.length - lookback);
-      const res = [];
+      const res = [], tradesList = [];
 
       while (i < bars.length - 2) {
         const jp = latestClosedIdx(parentBars, bars[i].t + barMs, parentMs);
@@ -1229,36 +1262,48 @@
         const tp1 = trend === "LONG" ? entry + risk : entry - risk;
         const tpT = trend === "LONG" ? entry + targetMult * risk : entry - targetMult * risk;
         const tp2 = trend === "LONG" ? entry + 2 * risk : entry - 2 * risk;
-        let half = false, curSL = sl, pnlR = 0, exitIdx = i;
+        let half = false, curSL = sl, pnlR = 0, exitIdx = i, exitPrice = bars[bars.length - 1].c, status = "OPEN";
         for (let m = i + 1; m < bars.length; m++) {
           exitIdx = m; const bar = bars[m];
           if (strat.exitMode === "supertrend") {
             if (trend === "LONG") {
-              if (bar.l <= curSL) { pnlR = (curSL - entry) / risk; break; }
-              if (st1.dir[m] === -1) { pnlR = (bar.c - entry) / risk; break; }
+              if (bar.l <= curSL) { pnlR = (curSL - entry) / risk; exitPrice = curSL; status = pnlR >= 0 ? "TRAIL" : "SL"; break; }
+              if (st1.dir[m] === -1) { pnlR = (bar.c - entry) / risk; exitPrice = bar.c; status = pnlR >= 0 ? "TP" : "SL"; break; }
               if (st1.line[m] > curSL) curSL = st1.line[m];
             } else {
-              if (bar.h >= curSL) { pnlR = (entry - curSL) / risk; break; }
-              if (st1.dir[m] === 1) { pnlR = (entry - bar.c) / risk; break; }
+              if (bar.h >= curSL) { pnlR = (entry - curSL) / risk; exitPrice = curSL; status = pnlR >= 0 ? "TRAIL" : "SL"; break; }
+              if (st1.dir[m] === 1) { pnlR = (entry - bar.c) / risk; exitPrice = bar.c; status = pnlR >= 0 ? "TP" : "SL"; break; }
               if (st1.line[m] < curSL) curSL = st1.line[m];
             }
           } else if (strat.exitMode.startsWith("fixed")) {
-            if (trend === "LONG") { if (bar.l <= curSL) { pnlR = -1; break; } if (bar.h >= tpT) { pnlR = targetMult; break; } }
-            else { if (bar.h >= curSL) { pnlR = -1; break; } if (bar.l <= tpT) { pnlR = targetMult; break; } }
+            if (trend === "LONG") { if (bar.l <= curSL) { pnlR = -1; exitPrice = curSL; status = "SL"; break; } if (bar.h >= tpT) { pnlR = targetMult; exitPrice = tpT; status = "TP"; break; } }
+            else { if (bar.h >= curSL) { pnlR = -1; exitPrice = curSL; status = "SL"; break; } if (bar.l <= tpT) { pnlR = targetMult; exitPrice = tpT; status = "TP"; break; } }
           } else {
-            if (trend === "LONG") { if (bar.l <= curSL) { pnlR = half ? 0.5 : -1; break; } if (!half && bar.h >= tp1) { half = true; curSL = entry; } if (half && bar.h >= tp2) { pnlR = 1.5; break; } }
-            else { if (bar.h >= curSL) { pnlR = half ? 0.5 : -1; break; } if (!half && bar.l <= tp1) { half = true; curSL = entry; } if (half && bar.l <= tp2) { pnlR = 1.5; break; } }
+            if (trend === "LONG") { if (bar.l <= curSL) { pnlR = half ? 0.5 : -1; exitPrice = curSL; status = half ? "BE" : "SL"; break; } if (!half && bar.h >= tp1) { half = true; curSL = entry; } if (half && bar.h >= tp2) { pnlR = 1.5; exitPrice = tp2; status = "TP"; break; } }
+            else { if (bar.h >= curSL) { pnlR = half ? 0.5 : -1; exitPrice = curSL; status = half ? "BE" : "SL"; break; } if (!half && bar.l <= tp1) { half = true; curSL = entry; } if (half && bar.l <= tp2) { pnlR = 1.5; exitPrice = tp2; status = "TP"; break; } }
+          }
+          if (m === bars.length - 1) {
+            pnlR = trend === "LONG" ? (bar.c - entry) / risk : (entry - bar.c) / risk;
+            exitPrice = bar.c; status = "OPEN";
           }
         }
-        res.push(pnlR - (0.001 / riskPct));
+        const netTradeR = pnlR - (0.001 / riskPct);
+        res.push(netTradeR);
+        if (withTrades) {
+          tradesList.push({
+            entryT: bars[i].t, exitT: bars[exitIdx].t, dir: trend, entry, sl,
+            tp: strat.exitMode.startsWith("fixed") ? tpT : tp2,
+            exitPrice, pnlR: netTradeR, riskPct, status
+          });
+        }
         i = exitIdx + 1;
       }
-      if (!res.length) return { trades: 0, winRate: 0, netR: 0, maxDD: 0, score: -999 };
+      if (!res.length) return { trades: 0, winRate: 0, netR: 0, maxDD: 0, score: -999, tradesList };
       const winRate = res.filter(x => x > 0).length / res.length * 100;
       const netR = res.reduce((a, b) => a + b, 0);
       let eq = 0, peak = 0, maxDD = 0;
       for (const r of res) { eq += r; if (eq > peak) peak = eq; if (peak - eq > maxDD) maxDD = peak - eq; }
-      return { trades: res.length, winRate, netR, maxDD, score: netR * (winRate / 100) - maxDD * 0.25 };
+      return { trades: res.length, winRate, netR, maxDD, score: netR * (winRate / 100) - maxDD * 0.25, tradesList };
     }
 
     function renderLeaderboard() {
@@ -2351,6 +2396,82 @@
     document.querySelectorAll("[data-pbe]").forEach(b => b.addEventListener("click", () => { tradePrefs.beBufferPct = +b.getAttribute("data-pbe"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
     document.querySelectorAll("[data-pclose]").forEach(b => b.addEventListener("click", () => { tradePrefs.closePct = +b.getAttribute("data-pclose"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
     document.querySelectorAll("[data-proll]").forEach(b => b.addEventListener("click", () => { tradePrefs.rollPct = +b.getAttribute("data-proll"); savePrefs(); syncPrefsUI(); renderPinnedOrders(); }));
+
+    let simCoin = "BTCUSDT", simStratId = "mid_rsi", simLev = 20;
+    function renderSimModal() {
+      const sel = document.getElementById("simStratSelect");
+      if (sel) {
+        sel.innerHTML = STRATEGIES.map(s => `<option value="${s.id}" ${s.id === simStratId ? "selected" : ""}>${lang==="zh"?s.nameZh:s.nameEn}</option>`).join("");
+      }
+      const strat = STRATEGIES.find(x => x.id === simStratId) || STRATEGIES[0];
+      const out = runBacktest(strat, simCoin, 1, true);
+      const list = out.tradesList || [];
+      let totalRoi = 0;
+      list.forEach(tr => { totalRoi += tr.pnlR * tr.riskPct * 100 * simLev; });
+
+      document.getElementById("simSummary").innerHTML = `
+        <div style="background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
+          <div style="font-size:11px;color:var(--text-3);">${lang==="zh"?"24H信号开单":"24H Trades"}</div>
+          <div class="num" style="font-size:18px;font-weight:600;margin-top:2px;">${list.length}</div>
+        </div>
+        <div style="background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
+          <div style="font-size:11px;color:var(--text-3);">${lang==="zh"?"模拟胜率":"Win Rate"}</div>
+          <div class="num" style="font-size:18px;font-weight:600;margin-top:2px;color:${out.winRate>=50?"var(--green)":"var(--text)"}">${list.length?out.winRate.toFixed(1)+"%":"--"}</div>
+        </div>
+        <div style="background:var(--surface-elev);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center;">
+          <div style="font-size:11px;color:var(--text-3);">${lang==="zh"?`净收益 (${simLev}x)`:`Net (${simLev}x)`}</div>
+          <div class="num" style="font-size:16px;font-weight:600;margin-top:2px;color:${out.netR>=0?"var(--green)":"var(--red)"}">${out.netR>=0?"+":""}${out.netR.toFixed(2)}R (${totalRoi>=0?"+":""}${totalRoi.toFixed(1)}%)</div>
+        </div>
+      `;
+
+      const listEl = document.getElementById("simTradesList");
+      if (!list.length) {
+        listEl.innerHTML = `<div style="text-align:center;padding:24px 0;color:var(--text-3);font-size:12.5px;">${lang==="zh"?"过去 24 小时该策略未触发满足前提的信号（空仓观望）":"No signals triggered in past 24H"}</div>`;
+        return;
+      }
+      const fmtT = ts => { const d = new Date(ts); return `${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; };
+      listEl.innerHTML = list.slice().reverse().map(tr => {
+        const roi = tr.pnlR * tr.riskPct * 100 * simLev;
+        const win = tr.pnlR >= 0;
+        const stTxt = tr.status === "TP" ? (lang==="zh"?"止盈":"TP") : tr.status === "BE" ? (lang==="zh"?"保本":"BE") : tr.status === "TRAIL" ? (lang==="zh"?"移动止盈":"Trail") : tr.status === "OPEN" ? (lang==="zh"?"持仓中":"Open") : (lang==="zh"?"止损":"SL");
+        return `<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>${simCoin.replace("USDT","")} ${tr.dir==="LONG"?(lang==="zh"?"做多":"LONG"):(lang==="zh"?"做空":"SHORT")} @ ${fmt(tr.entry, simCoin)}</strong>
+            <strong class="num" style="color:${win?"var(--green)":"var(--red)"}">${stTxt} ${tr.pnlR>=0?"+":""}${tr.pnlR.toFixed(2)}R (${roi>=0?"+":""}${roi.toFixed(1)}%)</strong>
+          </div>
+          <div style="color:var(--text-3);font-size:11px;margin-top:3px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;">
+            <span>${fmtT(tr.entryT)} → ${fmtT(tr.exitT)} (@ ${fmt(tr.exitPrice, simCoin)})</span>
+            <span>SL ${fmt(tr.sl, simCoin)} · TP ${fmt(tr.tp, simCoin)}</span>
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    document.getElementById("simBtn").addEventListener("click", () => {
+      simCoin = document.getElementById("calcCoin").value || "BTCUSDT";
+      simStratId = selectedStrats[simCoin] || "mid_rsi";
+      simCoinBTC.className = simCoin === "BTCUSDT" ? "seg-pill active" : "seg-pill";
+      simCoinETH.className = simCoin === "ETHUSDT" ? "seg-pill active" : "seg-pill";
+      document.getElementById("simModal").style.display = "flex";
+      renderSimModal();
+    });
+    document.getElementById("closeSimModal").addEventListener("click", () => { document.getElementById("simModal").style.display = "none"; });
+    document.getElementById("simModal").addEventListener("click", e => { if (e.target.id === "simModal") document.getElementById("simModal").style.display = "none"; });
+    document.getElementById("simCoinBTC").addEventListener("click", () => { simCoin = "BTCUSDT"; simCoinBTC.className = "seg-pill active"; simCoinETH.className = "seg-pill"; renderSimModal(); });
+    document.getElementById("simCoinETH").addEventListener("click", () => { simCoin = "ETHUSDT"; simCoinETH.className = "seg-pill active"; simCoinBTC.className = "seg-pill"; renderSimModal(); });
+    document.getElementById("simStratSelect").addEventListener("change", e => { simStratId = e.target.value; renderSimModal(); });
+    document.querySelectorAll("[data-simlev]").forEach(b => b.addEventListener("click", () => {
+      simLev = +b.getAttribute("data-simlev");
+      document.querySelectorAll("[data-simlev]").forEach(x => x.className = "seg-pill");
+      b.className = "seg-pill active-accent";
+      renderSimModal();
+    }));
+    document.getElementById("simApplyBtn").addEventListener("click", () => {
+      selectedStrats[simCoin] = simStratId;
+      renderDesk();
+      document.getElementById("simModal").style.display = "none";
+      showToast(lang==="zh"?"策略已应用":"Strategy Applied", `${simCoin.replace("USDT","")} → ${(STRATEGIES.find(x=>x.id===simStratId)||STRATEGIES[0]).nameZh}`, "good");
+    });
 
     boot();
     setInterval(refreshFull, 25000);
