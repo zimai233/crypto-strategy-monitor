@@ -2123,7 +2123,8 @@
       const lev = o.lev || 20, a = evalOrderAdvice(o), roiPct = a.pnlPct * lev, bePrice = getBePrice(o);
       const origR = Math.abs(o.entry - (o.origSl || o.sl)) / o.entry;
       const slRoi = -(Math.abs(o.entry - o.sl) / o.entry) * 100 * lev, tp1Roi = origR * 100 * lev, tp2Roi = tp1Roi * 2;
-      const canBE = a.pnlR >= a.beThresh && (o.dir === "LONG" ? o.sl < bePrice * 0.9999 : o.sl > bePrice * 1.0001);
+      const isBeSet = o.dir === "LONG" ? o.sl >= o.entry * 0.9999 : o.sl <= o.entry * 1.0001;
+      const canBE = !isBeSet && a.pnlR >= a.beThresh && (o.dir === "LONG" ? o.sl < bePrice * 0.9999 : o.sl > bePrice * 1.0001);
       const canHalf = a.pnlR >= a.halfThresh && !o.halfClosed;
       const canTrailTp1 = o.halfClosed && a.pnlR >= 1.5 && (o.dir === "LONG" ? o.sl < o.tp1 * 0.9999 : o.sl > o.tp1 * 1.0001);
       const isEdit = editingOrderIdx === idx, isHist = histOpenIdx === idx;
@@ -2147,7 +2148,7 @@
         : a.rollWait
         ? `<div style="font-size:11px;color:var(--text-2);margin-top:4px;">⏳ ${lang==="zh"?`暂不滚仓(${a.rollOverheated?"RSI过热":"乖离均线过远"})：等${o.dir==="LONG"?"回踩":"反抽"} 1H均线 ${fmt(a.rollTarget, o.sym)} 附近再加`:`Wait to roll: let price pull back to 1H EMA20 ${fmt(a.rollTarget, o.sym)}`}</div>`
         : (a.pnlR < -0.15 ? `<div style="font-size:11px;color:var(--text-3);margin-top:4px;">⚠ ${lang==="zh"?"浮亏严禁补仓/滚仓":"Never add to losing trades"}</div>` : "");
-      const quickPrompt = canHalf
+      const quickPrompt = !isBeSet && canHalf
         ? `<div style="font-size:11px;color:var(--green);margin-top:3px;font-weight:500;">✅ ${lang==="zh"?`止盈机会：点「平${tradePrefs.closePct}%+保本」锁利润（保本损 ${fmt(bePrice, o.sym)}）`:`TP ready: click Close ${tradePrefs.closePct}% + BE (${fmt(bePrice, o.sym)})`}</div>`
         : canBE
         ? `<div style="font-size:11px;color:var(--accent);margin-top:3px;">🛡 ${lang==="zh"?`可移保本：点「移保本」将止损移至 ${fmt(bePrice, o.sym)}`:`Move SL to BE ${fmt(bePrice, o.sym)}`}</div>`
@@ -2170,7 +2171,7 @@
           <span class="num" style="font-size:11px;">${slLabel} · ${tpLabel}</span>
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             ${a.canRoll?`<button class="pill-btn active act-roll" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;">${lang==="zh"?`滚仓+${tradePrefs.rollPct}%`:`Roll +${tradePrefs.rollPct}%`}</button>`:""}
-            ${canHalf?`<button class="pill-btn act-half" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border-color:var(--green);">${lang==="zh"?`平${tradePrefs.closePct}%+保本`:`${tradePrefs.closePct}%+BE`}</button>`:""}
+            ${canHalf?`<button class="pill-btn act-half" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border-color:var(--green);">${isBeSet?(lang==="zh"?`平${tradePrefs.closePct}%`:`Close ${tradePrefs.closePct}%`):(lang==="zh"?`平${tradePrefs.closePct}%+保本`:`${tradePrefs.closePct}%+BE`)}</button>`:""}
             ${canTrailTp1?`<button class="pill-btn trail-tp1" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border-color:var(--green);">${lang==="zh"?"移损至TP1":"SL→TP1"}</button>`:""}
             ${canBE?`<button class="pill-btn move-be" data-idx="${idx}" style="padding:3px 9px;font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-color:var(--accent);">${lang==="zh"?`移保本`:`BE`}</button>`:""}
             <button class="pill-btn act-edit" data-idx="${idx}" style="padding:2px 7px;font-size:10.5px;">${lang==="zh"?"编辑":"Edit"}</button>
@@ -2194,8 +2195,10 @@
       }));
       container.querySelectorAll(".act-half").forEach(btn => btn.addEventListener("click", () => {
         const i = +btn.getAttribute("data-idx"), o = pinnedOrders[i], liveP = state[o.sym]?.price || o.entry, beP = getBePrice(o);
-        o.origSl = o.origSl || o.sl; o.halfClosed = true; o.sl = beP;
-        addOrderHist(o, lang==="zh"?`平${tradePrefs.closePct}%+保本`:`${tradePrefs.closePct}%+BE`, `@${fmt(liveP, o.sym)} · 损移 ${fmt(beP, o.sym)}`);
+        const alreadyBE = o.dir === "LONG" ? o.sl >= o.entry * 0.9999 : o.sl <= o.entry * 1.0001;
+        o.origSl = o.origSl || o.sl; o.halfClosed = true;
+        o.sl = o.dir === "LONG" ? Math.max(o.sl, beP) : Math.min(o.sl, beP);
+        addOrderHist(o, alreadyBE ? (lang==="zh"?`平${tradePrefs.closePct}%`:`Close ${tradePrefs.closePct}%`) : (lang==="zh"?`平${tradePrefs.closePct}%+保本`:`${tradePrefs.closePct}%+BE`), `@${fmt(liveP, o.sym)}${alreadyBE?"":` · 损移 ${fmt(beP, o.sym)}`}`);
         savePinned(); renderPinnedOrders(); renderDesk();
       }));
       container.querySelectorAll(".move-be").forEach(btn => btn.addEventListener("click", () => {
