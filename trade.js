@@ -1,0 +1,498 @@
+const setup = (m) => m.rows?.find((q) => q.id === selected[sym]);
+const labelDir = (d) =>
+  d === 1
+    ? t("偏多", "Bullish")
+    : d === -1
+      ? t("偏空", "Bearish")
+      : t("盘整", "Range");
+const fmtSize = (o, n = o.qty ?? 1) =>
+  o.absolute
+    ? Number(n.toFixed(8)) + " " + short(o.sym)
+    : num(n * 100, 2) + "%";
+const money = (o, v) =>
+  o.absolute
+    ? num(v, Math.abs(v) < 1 ? 4 : 2) + " USDT"
+    : o.budget
+      ? num(v / o.budget) + "R"
+      : "—";
+const button = (k, i, s, cls = "outline") =>
+  `<button class="${cls}" data-do="${k}" data-id="${i}">${s}</button>`;
+const statusNames = () => ({
+  stop: t("已触及止损", "Stop reached"),
+  target: t("已触及目标", "Target reached"),
+  near: t("接近止损", "Near stop"),
+  profit: t("累计盈利达到 1R", "Total P&L ≥ 1R"),
+  watch: t("继续观察", "Monitoring"),
+  reverse: t("方向冲突", "Bias conflict"),
+  volatile: t("波动放大", "Volatility rising"),
+  over: t("超过初始风险", "Over budget"),
+  trail: t("可模拟移动止损", "Review trailing stop"),
+  roll: t("出现顺势加仓条件", "Scale-in setup"),
+});
+function guidance(state) {
+  return {
+    stop: t(
+      "核对交易所成交，别用放宽止损掩盖已触发的风险。",
+      "Check exchange fills before changing a breached stop.",
+    ),
+    target: t(
+      "核对止盈成交，可记录部分或全部平仓。",
+      "Check fills and record a partial or full exit.",
+    ),
+    near: t(
+      "止损在 0.65 ATR 内。先看减仓方案，再评估是否放宽。",
+      "Stop within 0.65 ATR. Compare a reduction before widening.",
+    ),
+    profit: t(
+      "对比减仓和移至成本价后的剩余风险。",
+      "Compare trimming with moving the stop to entry.",
+    ),
+    watch: t(
+      "未触发调整条件，继续观察止损与目标。",
+      "No adjustment triggered. Watch stop and target.",
+    ),
+    reverse: t(
+      "当前策略或 4h 趋势反向，优先复核减仓和退出。",
+      "Strategy or 4h bias opposes the trade. Review an exit or reduction.",
+    ),
+    volatile: t(
+      "波动放大，原止损可能偏紧。先核算风险，暂停加仓提示。",
+      "Higher volatility. Review stop spacing and risk before scaling in.",
+    ),
+    over: t(
+      "按止损计算的总亏损超过 1R，可预览减仓。",
+      "Loss at stop exceeds 1R. Preview a reduction.",
+    ),
+    trail: t(
+      "按现价回撤 1.5 ATR 试算，可锁定部分浮盈。",
+      "Preview a stop 1.5 ATR behind price to protect part of the gain.",
+    ),
+    roll: t(
+      "趋势同向且回踩均线，先检查加仓后的止损风险。",
+      "Aligned trend on an EMA retest. Check risk after adding.",
+    ),
+  }[state];
+}
+function position(o, m) {
+  const x = exposure(o, m.price),
+    d = direction(o),
+    q = m.rows?.find((q) => q.id === selected[o.sym]);
+  const plan = m.ready && current(m) ? planFor(o, m, q) : null;
+  const state =
+    plan?.state ??
+    (d * (m.price - o.sl) <= 0
+      ? "stop"
+      : d * (m.price - o.tp2) >= 0
+        ? "target"
+        : "watch");
+  return { roi: (x.total / x.margin) * 100, state, plan, x, q };
+}
+function backdrop(m) {
+  const c = m.context;
+  return `<button class="row backdrop wide" data-do="outlook"><span>${icon("pulse")} 4h · ${labelDir(c.h4)}</span><span>1h · ${labelDir(c.h1)}</span><span>${c.hot ? t("高波动", "High vol") : t("行情分析", "Outlook")}${icon("right")}</span></button>`;
+}
+function outlook(m) {
+  const c = m.context,
+    q = setup(m),
+    up = c.h4 === 1 && c.h1 === 1,
+    down = c.h4 === -1 && c.h1 === -1;
+  modal(
+    short(sym) + " · " + t("做单前检查", "Pre-trade check"),
+    `
+ <div class="strip details"><h3>${c.hot ? t("波动扩大，留意止损距离", "Elevated volatility") : up ? t("多周期偏多", "Aligned bullish trend") : down ? t("多周期偏空", "Aligned bearish trend") : t("趋势未共振，留意区间边界", "Mixed trend, watch range edges")}</h3>
+ ${detail("4h / 1h · EMA20/50", labelDir(c.h4) + " / " + labelDir(c.h1))}
+ ${detail(t("20h 低点 / 高点", "20h low / high"), num(c.low) + " / " + num(c.high))}
+ ${detail("1h ATR(14) · " + t("较 24h 前", "vs 24h ago"), num(c.atr) + " · " + pct((c.atrRatio - 1) * 100))}
+ ${detail("1h EMA20 / RSI", num(c.ema) + " / " + num(c.rsi, 1))}</div>
+ <div class="details">${detail(name(q), signalText(q, m))}<p>${q.rule[zh ? 0 : 1]}</p>
+ ${valid(q, m) ? detail(t("入场 / 止损 / 目标", "Entry / stop / target"), [q.entry, q.sl, q.tp].map((n) => num(n)).join(" / ")) : `<small>${t("等待", "Wait for ")} ${q.tf} ${t("收盘确认。观察价不是挂单价。", "close. The watch level is not an order.")}</small>`}</div>
+ <small>${t("单根振幅 ≥ 3% 或止损距离 > 3.5% 时过滤，触发后偏离 0.5R 即失效。趋势用已收盘价格与 EMA20、EMA50 排列判断。", "Range ≥3% or stop distance >3.5% blocks a signal. A 0.5R move expires it. Bias uses closed prices and EMA20/50 alignment.")}</small>
+ ${button("pick", 0, t("查看其他策略", "Compare strategies"))}`,
+  );
+}
+function holding(o, m) {
+  const i = orders.indexOf(o),
+    ok = fresh(m),
+    { roi, state, plan, x, q } = ok ? position(o, m) : {};
+  const manage = button("manage", i, t("调整方案", "Plan"), "text");
+  const planText =
+    plan || state === "stop" || state === "target"
+      ? guidance(state)
+      : t("等待 K 线同步", "Waiting for candles");
+  return `<div class="row"><div class="eyebrow">${icon("pulse")}${short(o.sym)} · ${side(direction(o))} · ${o.lev}×</div>${button("log", i, t("操作记录", "Activity"), "text")}</div>
+ <div><div class="hero ${ok ? tone(roi) : ""}">${ok ? pct(roi) : "—"}</div><small>${t("累计估算 · 未扣费", "Total est. before costs")} ${ok ? money(o, x.total) : ""} · ${fmtSize(o)}</small></div>
+ <div class="strip"><div class="row"><h3 class="${["stop", "near", "reverse", "over"].includes(state) ? "down" : ""}">${ok ? statusNames()[state] : message(m)}</h3>${manage}</div><small>${ok ? planText : t("请核对交易所价格", "Check exchange prices")}</small></div>
+ <div class="details">${detail(t("均价 / 目标", "Average / target"), num(o.entry) + " / " + num(o.tp2))}${detail(t("止损 / 距离", "Stop / distance"), num(o.sl) + " · " + (ok ? num((100 * Math.abs(o.sl - m.price)) / m.price) + "%" : "—"))}
+ ${detail(t("止损时总盈亏", "Total at stop"), money(o, exposure(o, o.sl).stop))}
+ ${detail(t("当前策略", "Strategy"), button("pick", i, (q ? name(q) : t("切换", "Switch")) + " ›", "text"))}</div>
+ <div class="actions">${button("roll", i, t("滚仓", "Add"))}${button("cut", i, t("减仓", "Trim"))}${button("protect", i, t("止损 / 盈", "SL / TP"))}${button("end", i, t("平仓", "Exit"))}</div>`;
+}
+function manage(i) {
+  const o = orders[i],
+    m = market[o.sym],
+    x = exposure(o, o.entry),
+    ok = fresh(m),
+    plan = ok ? position(o, m).plan : null;
+  modal(
+    t("持仓方案", "Position plan"),
+    `
+ <div class="details">${detail(t("初始风险 1R", "Initial risk 1R"), money(o, x.budget))}${detail(t("已实现 / 浮动", "Realized / open"), money(o, x.realized) + " / " + (ok ? money(o, exposure(o, m.price).open) : "—"))}
+ ${detail(t("止损时总盈亏", "Total at stop"), money(o, x.stop))}</div>
+ ${
+   plan
+     ? `<div class="strip details"><h3>${statusNames()[plan.state]}</h3><p>${guidance(plan.state)}</p>
+ ${detail("1h ATR · " + t("止损距离", "Stop gap"), num(m.context.atr) + " · " + num(((m.price - o.sl) * direction(o)) / m.context.atr) + " ATR")}
+ <small>${plan.roll ? t("加仓观察条件满足。", "Scale-in watch active.") : t("加仓观察需 1h、4h 和策略同向，累计盈利 ≥ 1R，回踩 EMA20 附近且目标还有空间。", "Scale-in watch needs aligned 1h, 4h and strategy, ≥1R gain, EMA20 retest and target room.")}</small></div>
+ ${!plan.canTrail && !["stop", "target"].includes(plan.state) ? button("buffer", i, t("模拟波动止损", "Simulate ATR stop") + " · " + num(m.price - direction(o) * plan.buffer)) : ""}
+ ${plan.canTrail && !["stop", "target"].includes(plan.state) ? button("trail", i, t("预览锁盈", "Preview trailing stop") + " · " + num(plan.trail), "primary") : ""}
+ ${plan.roll ? button("roll", i, t("预览滚仓", "Preview scale-in")) : ""}`
+     : empty(message(m))
+ }
+ <div class="two">${button("be", i, t("移至成本价", "Stop at entry"))}${button("cut", i, t("模拟减仓", "Preview trim"))}</div>
+ <small>${t("1R 固定为初次记录的风险。收益率按累计投入保证金估算，不含费用、滑点及强平。", "1R is fixed at initial risk. ROI uses cumulative margin, excluding fees, slippage and liquidation.")}</small>
+ ${button("edit", i, t("更正录入信息", "Correct position details"), "text")}`,
+  );
+}
+const stepNames = () => ({
+  open: t("录入", "Open"),
+  roll: t("滚仓", "Add"),
+  cut: t("减仓", "Trim"),
+  protect: t("止损止盈", "Levels"),
+  be: t("移至成本", "Stop at entry"),
+  trail: t("锁盈", "Trail"),
+  buffer: t("波动止损", "ATR stop"),
+  edit: t("更正", "Correction"),
+  end: t("平仓", "Exit"),
+  strategy: t("切换策略", "Strategy"),
+});
+function record(o, kind, price, prev) {
+  const log = (o.steps ??= []);
+  log.push({
+    at: Date.now(),
+    kind,
+    price,
+    qty: o.qty ?? 1,
+    entry: o.entry,
+    sl: o.sl,
+    tp: o.tp2,
+    realized: o.realized ?? 0,
+    stop: exposure(o, o.sl).stop,
+    strategy: selected[o.sym],
+    prev,
+  });
+}
+function activity(o) {
+  const steps = [...(o.steps || [])].reverse(),
+    m = market[o.sym];
+  modal(
+    short(o.sym) + " · " + t("操作记录", "Activity"),
+    steps
+      .map((s) => {
+        const q = m?.rows?.find((q) => q.id === s.strategy),
+          prev = m?.rows?.find((q) => q.id === s.prev);
+        return `<div class="strip details">${detail(new Date(s.at).toLocaleString(), stepNames()[s.kind])}
+ ${s.price ? detail(t("成交价", "Fill"), num(s.price)) : ""}
+ ${detail(t("仓位 / 均价", "Size / average"), fmtSize(o, s.qty) + " / " + num(s.entry))}
+ ${detail(t("止损 / 目标", "Stop / target"), num(s.sl) + " / " + num(s.tp))}
+ ${detail(t("已实现 / 止损总盈亏", "Realized / at stop"), money(o, s.realized) + " / " + money(o, s.stop))}
+ <small>${s.prev ? esc(prev ? name(prev) : s.prev) + " → " : ""}${esc(q ? name(q) : s.strategy || "")}</small></div>`;
+      })
+      .join("") +
+      (o.history || [])
+        .slice()
+        .reverse()
+        .map(
+          (h) =>
+            "<small>" + esc([h.t, h.action, h.detail].join(" · ")) + "</small>",
+        )
+        .join("") || empty(t("暂无操作", "No changes")),
+  );
+}
+function changeTrade(i, kind) {
+  const o = orders[i],
+    m = market[o.sym],
+    live = fresh(m),
+    p = live ? m.price : null,
+    d = direction(o),
+    x = exposure(o, o.entry),
+    plan = live ? position(o, m).plan : null;
+  const size = ["roll", "cut"].includes(kind),
+    auto = ["buffer", "trail"].includes(kind);
+  if (auto && !plan) return toast(message(m));
+  const stop = auto
+    ? +(p - d * plan.buffer).toFixed(2)
+    : kind === "be"
+      ? o.entry
+      : o.sl;
+  modal(
+    stepNames()[kind] + " · " + short(o.sym),
+    `<form>
+ ${size ? `<div class="two">${field("fill", t("实际成交价", "Actual fill"), p)}${field("fraction", t("占当前仓位 %", "% of current size"), kind === "roll" ? 20 : 50)}</div><div class="seg">${[10, 25, 33, 50, 75].map((v) => `<button type="button" data-pct="${v}">${v}%</button>`).join("")}</div>` : ""}
+ <div class="two">${field("stop", t("新止损", "New stop"), stop)}${field("goal", t("目标", "Target"), o.tp2)}</div>
+ <div id="compare" class="strip details"></div><div id="warning" role="alert"></div>
+ <small>${t("按填写价格试算，未扣费用。请核实实际成交和止损后再记录，不会向交易所下单。", "Preview before costs. Verify fills and stops before saving. No orders are sent.")}</small>
+ ${submit(t("确认本地记录", "Confirm local update"))}</form>`,
+  );
+  const f = $("form").elements;
+  for (const b of document.querySelectorAll("[data-pct]"))
+    b.onclick = () => {
+      f.fraction.value = b.dataset.pct;
+      preview();
+    };
+  function preview() {
+    const price = size ? +f.fill.value : (p ?? o.entry),
+      ratio = size ? +f.fraction.value / 100 : 0,
+      sl = +f.stop.value;
+    let next;
+    try {
+      next = adjustOrder(o, kind, price, ratio, sl, +f.goal.value);
+    } catch {
+      $("#compare").textContent = t(
+        "检查成交价、比例和目标方向。全部退出请用平仓。",
+        "Check price, size and target. Use Exit to close in full.",
+      );
+      $("#warning").innerHTML = "";
+      return;
+    }
+    const a = exposure(next, price);
+    const diff = (label, from, to) =>
+      detail(label, from === to ? from : from + " → " + to);
+    $("#compare").innerHTML =
+      diff(t("仓位", "Size"), fmtSize(o), fmtSize(next)) +
+      diff(t("均价", "Average"), num(o.entry), num(next.entry)) +
+      diff(
+        t("已实现", "Realized"),
+        money(o, x.realized),
+        money(next, a.realized),
+      ) +
+      diff(
+        t("止损总盈亏", "Total at stop"),
+        money(o, x.stop),
+        money(next, a.stop),
+      ) +
+      detail(
+        t("目标总盈亏", "Total at target"),
+        money(next, exposure(next, next.tp2).total),
+      );
+    let warnings = [];
+    if ((sl - o.sl) * d < 0)
+      warnings.push(
+        t(
+          "止损放宽，按调整后仓位少保护 ",
+          "Wider stop reduces protection by ",
+        ) + money(next, Math.abs(sl - o.sl) * a.qty),
+      );
+    if (a.atRisk > x.budget + 1e-8) {
+      warnings.push(
+        t("超出初始风险 ", "Over initial budget by ") +
+          money(o, a.atRisk - x.budget),
+      );
+      if (p) {
+        const frac = trimToBudget(next, p, sl);
+        warnings.push(
+          frac === null || frac >= 1
+            ? t(
+                "按现价减仓已无法留仓并维持原风险。",
+                "No remaining size can preserve initial risk at this price.",
+              )
+            : t("按参考价 ", "At ") +
+                num(p) +
+                t(" 需再减调整后仓位的 ", " trim another ") +
+                num(Math.ceil(frac * 10000) / 100) +
+                "%",
+        );
+      }
+    }
+    if (p && d * (p - sl) <= 0)
+      warnings.push(
+        t("现价已越过新止损。", "Price is already beyond the new stop."),
+      );
+    if (p && d * (p - next.tp2) >= 0)
+      warnings.push(t("现价已触及目标。", "Target already reached."));
+    if (!p)
+      warnings.push(
+        t("无新行情，仅核对手动记录。", "Offline. Verify manually."),
+      );
+    if (kind === "roll" && !plan?.roll)
+      warnings.push(t("未满足顺势滚仓条件。", "Scale-in filters not met."));
+    $("#warning").innerHTML = warnings.length
+      ? `<label class="down"><input type="checkbox" required name="ack"> ${warnings.join(" · ")} ${t("已核对", "Reviewed")}</label>`
+      : "";
+    return next;
+  }
+  $("form").oninput = (e) => {
+    if (e.target.name !== "ack") preview();
+  };
+  preview();
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    const confirmed = f.ack?.checked,
+      next = preview();
+    if (!next || (f.ack && !confirmed)) return;
+    if (
+      auto &&
+      (!fresh(m) ||
+        !m.ready ||
+        !current(m) ||
+        Math.abs(m.price - p) > m.context.atr * 0.25)
+    ) {
+      $("#warning").textContent = t(
+        "行情已变化，请关闭后重新试算。",
+        "Market changed. Reopen to refresh.",
+      );
+      return;
+    }
+    record(next, kind, size ? +f.fill.value : null);
+    orders[i] = next;
+    save("vp_pinned_orders", orders);
+    $("dialog").close();
+    monitor(o.sym);
+    render();
+    toast(t("已更新本地仓位", "Local position updated"));
+  };
+}
+function entryPreview() {
+  const f = $("form").elements;
+  const e = +f.entry.value,
+    s = +f.sl.value,
+    tp = +f.tp.value,
+    l = +f.lev.value,
+    q = +f.units.value,
+    d = f.dir.value === "LONG" ? 1 : -1;
+  const r = (e - s) * d,
+    profit = (tp - e) * d;
+  if (!(s > 0 && e > 0 && tp > 0 && r > 0 && profit > 0 && l > 0)) {
+    $("#initial").innerHTML = "";
+    return;
+  }
+  const m = market[sym],
+    c = m?.ready && fresh(m) ? m.context : null;
+  $("#initial").innerHTML =
+    `<div class="strip details">${detail(t("风险 / 潜在收益", "Risk / reward"), "1 : " + num(profit / r))}
+ ${detail(t("止损估算", "Loss at stop"), (q ? num(q * r, 4) + " USDT · " : "") + pct((-100 * l * r) / e))}
+ ${c ? detail(t("止损宽度", "Stop gap"), num(r / c.atr) + " ATR") : ""}
+ ${c && c.h4 === -d ? '<small class="down">' + t("与 4h 趋势相反", "Against 4h trend") + "</small>" : ""}
+ ${l * r >= e ? '<small class="down">' + t("估算损失达到保证金，止损前可能强平。", "Estimated loss reaches margin. Liquidation may precede the stop.") + "</small>" : ""}
+ </div>`;
+}
+
+function openPlan(id) {
+  const m = market[sym],
+    q = m.rows?.find((a) => a.id === id);
+  if (!q || !fresh(m) || !m.ready || !current(m)) return toast(message(m));
+  const live = valid(q, m),
+    dir = q.dir || 1;
+  const entry = +(live ? q.entry : q.level).toFixed(2);
+  const s = read("pulse_budget", {}),
+    custom = !!s.equity;
+  const base = m.data[q.tf].bars.slice(0, -1);
+  const width = 1.5 * calcATR(base);
+  const stop = live ? +q.sl.toFixed(2) : +(entry - dir * width).toFixed(2);
+  const tp = live
+    ? +q.tp.toFixed(2)
+    : +(entry + dir * q.mult * width).toFixed(2);
+  modal(
+    name(q) + " · " + t("开仓计划", "Entry plan"),
+    `
+ <div class="strip details">
+ ${detail(q.tf + " · " + side(q.dir), live ? t("信号已确认", "Confirmed") : t("仅试算，尚无有效信号", "Illustration only · No valid signal"))}
+ <small>${q.rule[zh ? 0 : 1]}</small>
+ ${detail(live ? t("确认收盘价", "Signal close") : t("参考位", "Reference"), num(entry))}
+ <small>${live ? t("止损在最近 3 根极值外 0.2%，偏离 0.5R 失效。", "Stop 0.2% beyond 3-bar extreme. Expires at 0.5R drift.") : t("等待收盘确认。试算用参考位和 1.5 ATR，实际信号将重新定价。", "Await close. Example uses reference and 1.5 ATR. A real trigger recalculates levels.")}</small></div>
+ <form>
+ <div class="two"><label>${t("模拟方向", "Scenario")}<select name="dir"><option value="1">${side(1)}</option><option value="-1" ${dir < 0 ? "selected" : ""}>${side(-1)}</option></select></label>${field("entry", t("入场价", "Entry"), entry)}
+ ${field("sl", t("止损", "Stop"), stop)}${field("tp", t("目标", "Target"), tp)}</div>
+ <h3>${custom ? t("上次预算 · 本机", "Saved budget · local") : t("示例预算 · 请改为自己的数据", "Sample budget · Replace with yours")}</h3>
+ <div class="two">${field("equity", t("账户余额 USDT", "Balance USDT"), s.equity ?? 1000)}${field("riskPct", t("单笔风险 %", "Risk %"), s.riskPct ?? 0.5)}
+ ${field("margin", t("保证金上限 USDT", "Margin limit USDT"), s.margin ?? 100)}${field("cap", t("杠杆上限 ×", "Leverage cap ×"), s.cap ?? 3)}</div>
+ <div id="sizing" class="strip details"></div>
+ <details><summary>${t("计算方式和成本", "Method and costs")}</summary>
+ <label>${t("双边费用与滑点假设 %", "Round-trip costs & slippage %")}<input type="number" name="cost" min="0" step="any" required value="${s.cost ?? 0.1}"></label>
+ <small>${t("先用可亏金额除以每币止损损失及成本，再选保证金够用的最低整数倍。试算限制止损亏损不超过本笔保证金的 25%，超过杠杆上限就缩小仓位。仅估算 USDT 线性合约，未计资金费、维持保证金和强平规则，请在交易所复核。", "Risk budget divided by per-coin loss plus costs. Uses the lowest whole leverage that fits margin, caps stop loss at 25% of margin and scales down if needed. Linear USDT estimate only. Verify funding, maintenance margin and liquidation on exchange.")}</small>
+ </details>
+ <label><input type="checkbox" name="remember" ${custom ? "checked" : ""}>${t("仅在此浏览器记住预算", "Remember budget in this browser")}</label>
+ <div id="planStatus" class="muted"></div>
+ ${submit(t("带入持仓表单", "Prefill position"))}
+ <small>${t("仅预填，不会执行订单。按实际成交修改后再保存。", "Prefill only. Confirm actual fills before saving.")}</small></form>`,
+  );
+  const f = $("form").elements;
+  function params() {
+    return Object.fromEntries(
+      [
+        "equity",
+        "riskPct",
+        "margin",
+        "cap",
+        "cost",
+        "entry",
+        "sl",
+        "tp",
+        "dir",
+      ].map((k) => [k, +f[k].value]),
+    );
+  }
+  function preview() {
+    const a = params(),
+      v = sizePlan(a);
+    $("#planStatus").textContent =
+      a.dir !== q.dir || a.entry !== entry || a.sl !== stop || a.tp !== tp
+        ? t(
+            "自定义情景，已偏离原策略。",
+            "Custom scenario. Differs from strategy levels.",
+          )
+        : "";
+    if (!v) {
+      $("#sizing").textContent = t(
+        "检查价格方向、风险和预算。含成本的止损幅度不能超过 25%。",
+        "Check levels, risk and budget. Stop plus costs must not exceed 25%.",
+      );
+      return;
+    }
+    $("#sizing").innerHTML =
+      `<div class="row"><h2>${v.lev}× · ${+v.qty.toFixed(8)} ${short(sym)}</h2><small>${t("试算", "Estimate")}</small></div>
+ ${detail(t("名义价值 / 保证金", "Notional / margin"), num(v.notional) + " / " + num(v.margin))}
+ ${detail(t("止损亏损 / 目标盈亏", "Stop loss / target P&L"), num(-v.loss) + " / " + num(v.reward) + " USDT")}
+ ${detail(t("账户风险 / 盈亏比", "Account risk / reward:risk"), num((v.loss / a.equity) * 100) + "% · " + num(v.reward / v.loss) + " : 1")}
+ <small>${v.limited ? t("已按上限缩小仓位。", "Size reduced to fit limits. ") : ""}${t("试算取满足预算的最低整数杠杆。", "Lowest integer leverage within budget.")}</small>`;
+    return v;
+  }
+  f.dir.onchange = () => {
+    const d = +f.dir.value,
+      e = +f.entry.value;
+    f.sl.value = (e - d * width).toFixed(2);
+    f.tp.value = (e + d * width * q.mult).toFixed(2);
+    preview();
+  };
+  $("form").oninput = preview;
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    const v = preview();
+    if (!v) return;
+    const { dir, entry, sl, tp, ...budget } = params();
+    if (f.remember.checked) save("pulse_budget", budget);
+    else
+      try {
+        localStorage.removeItem("pulse_budget");
+      } catch {}
+    if (
+      live &&
+      (!fresh(m) ||
+        !m.ready ||
+        m.rows.find((a) => a.id === id)?.end !== q.end ||
+        !valid(q, m) ||
+        !current(m))
+    ) {
+      $("#planStatus").textContent = t(
+        "原信号已过期，请重新评估。",
+        "Signal expired. Review the current market.",
+      );
+      return;
+    }
+    edit(-1, { entry, sl, tp, dir, id });
+    const fields = $("form").elements;
+    fields.lev.value = v.lev;
+    fields.units.value = v.qty;
+    entryPreview();
+  };
+  preview();
+}

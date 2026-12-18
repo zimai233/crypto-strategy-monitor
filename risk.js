@@ -1,0 +1,180 @@
+// Linear USDT positions. Without an absolute quantity, one unit is the original lot.
+const direction = (o) => (o.dir === "LONG" ? 1 : -1);
+function exposure(o, price) {
+  const d = direction(o),
+    qty = o.qty ?? 1,
+    realized = o.realized ?? 0;
+  const open = d * (price - o.entry) * qty,
+    stop = d * (o.sl - o.entry) * qty;
+  const risk = Math.max(0, -stop),
+    budget = o.budget ?? Math.abs(o.entry - (o.origSl ?? o.sl)) * qty;
+  return {
+    qty,
+    open,
+    realized,
+    total: open + realized,
+    stop: stop + realized,
+    risk,
+    budget,
+    atRisk: Math.max(0, -stop - realized),
+    margin: o.margin ?? (o.entry * qty) / o.lev,
+  };
+}
+function adjustOrder(o, kind, price, fraction, sl = o.sl, tp2 = o.tp2) {
+  const x = exposure(o, price),
+    d = direction(o);
+  if (
+    ![price, sl, tp2].every((v) => v > 0 && Number.isFinite(v)) ||
+    !(fraction >= 0 && Number.isFinite(fraction)) ||
+    (kind === "cut" && fraction >= 1) ||
+    (["cut", "roll"].includes(kind) && fraction === 0)
+  )
+    throw RangeError("quantity");
+  const delta =
+    x.qty * fraction * (kind === "cut" ? -1 : kind === "roll" ? 1 : 0);
+  const qty = x.qty + delta;
+  const entry = delta > 0 ? (x.qty * o.entry + price * delta) / qty : o.entry;
+  if ((tp2 - entry) * d <= 0 || (tp2 - sl) * d <= 0) throw RangeError("levels");
+  const realized =
+    x.realized + (delta < 0 ? -delta * d * (price - o.entry) : 0);
+  const margin = x.margin + (Math.max(0, delta) * price) / o.lev;
+  const step = x.budget / qty;
+  return {
+    ...o,
+    qty,
+    entry,
+    realized,
+    margin,
+    sl,
+    tp2,
+    budget: x.budget,
+    tp1: entry + d * step,
+    tp15: entry + d * step * 1.5,
+  };
+}
+// Fraction to close at the proposed fill to keep total stop loss inside the original budget.
+function trimToBudget(o, price, sl) {
+  const x = exposure(o, price),
+    d = direction(o);
+  const excess = -(x.realized + d * (sl - o.entry) * x.qty) - x.budget;
+  if (excess <= 0) return 0;
+  const savings = d * (price - sl) * x.qty;
+  return savings > 0 && excess <= savings ? excess / savings : null;
+}
+function contextFor(data) {
+  const a = data["1h"],
+    p = data["4h"],
+    i = a.bars.length - 2,
+    j = p.bars.length - 2;
+  const bars = a.bars.slice(0, -1),
+    atr = calcATR(bars),
+    recent = bars.slice(-20),
+    price = bars.at(-1).c;
+  const atrRatio = atr / (calcATR(bars.slice(0, -24)) || atr);
+  const trend = (series, k) => {
+    const fast = series.ema[20][k],
+      slow = series.ema[50][k],
+      c = series.bars[k].c;
+    return c > fast && fast > slow ? 1 : c < fast && fast < slow ? -1 : 0;
+  };
+  const h1 = trend(a, i),
+    h4 = trend(p, j);
+  const high = Math.max(...recent.map((b) => b.h)),
+    low = Math.min(...recent.map((b) => b.l));
+  return {
+    atr,
+    atrRatio,
+    h1,
+    h4,
+    high,
+    low,
+    hot: atrRatio > 1.4 || atr / price > 0.025,
+    ema: a.ema[20][i],
+    rsi: a.r[i],
+    last: price,
+  };
+}
+function planFor(o, m, q) {
+  const c = m.context,
+    x = exposure(o, m.price),
+    d = direction(o);
+  const reversed = q?.dir === -d || c.h4 === -d;
+  const aligned = q?.dir === d && c.h4 === d && c.h1 === d;
+  const r = x.budget ? x.total / x.budget : 0;
+  const buffer = c.atr * (c.hot ? 2 : 1.5);
+  const trail = m.price - d * buffer;
+  const canTrail =
+    r >= 1 && (trail - o.sl) * d > 0 && d * (trail - o.entry) > 0;
+  const near = (m.price - o.sl) * d < 0.65 * c.atr;
+  const roll =
+    aligned &&
+    !c.hot &&
+    r >= 1 &&
+    !near &&
+    d * (o.tp2 - m.price) > c.atr &&
+    Math.abs(m.price - c.ema) < 0.8 * c.atr &&
+    x.atRisk <= x.budget;
+  const state =
+    (m.price - o.sl) * d <= 0
+      ? "stop"
+      : (m.price - o.tp2) * d >= 0
+        ? "target"
+        : reversed
+          ? "reverse"
+          : near
+            ? "near"
+            : x.atRisk > x.budget + 1e-8
+              ? "over"
+              : c.hot
+                ? "volatile"
+                : canTrail
+                  ? "trail"
+                  : roll
+                    ? "roll"
+                    : r >= 1
+                      ? "profit"
+                      : "watch";
+  return { state, near, roll, canTrail, trail, buffer, reversed, aligned, r };
+}
+
+// Linear-contract illustration. Round quantities down so the risk limit isn't exceeded.
+function sizePlan({ equity, riskPct, margin, cap, cost, entry, sl, tp, dir }) {
+  const gap = (entry - sl) * dir,
+    reward = (tp - entry) * dir;
+  if (
+    ![equity, riskPct, margin, cap, entry, sl, tp].every(
+      (v) => Number.isFinite(v) && v > 0,
+    ) ||
+    !Number.isFinite(cost) ||
+    cost < 0 ||
+    cost >= 100 ||
+    riskPct > 100 ||
+    margin > equity ||
+    !Number.isInteger(cap) ||
+    cap > 125 ||
+    gap <= 0 ||
+    reward <= 0 ||
+    ![-1, 1].includes(dir)
+  )
+    return null;
+  const lossPerCoin = gap + (entry * cost) / 100,
+    budget = (equity * riskPct) / 100;
+  const needed = (budget / lossPerCoin) * entry;
+  const max = Math.min(cap, Math.floor((0.25 * entry) / lossPerCoin));
+  if (max < 1) return null;
+  const lev = Math.max(1, Math.min(max, Math.ceil(needed / margin)));
+  const qty = Math.floor((Math.min(needed, margin * lev) / entry) * 1e8) / 1e8;
+  if (!qty || !Number.isFinite(qty)) return null;
+  const notional = qty * entry;
+  return {
+    qty,
+    lev,
+    notional,
+    budget,
+    loss: qty * lossPerCoin,
+    margin: notional / lev,
+    reward: qty * (reward - (entry * cost) / 100),
+    max,
+    limited: needed > margin * lev,
+  };
+}

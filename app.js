@@ -1,0 +1,1050 @@
+const $ = (s) => document.querySelector(s),
+  coins = ["BTCUSDT", "ETHUSDT"],
+  market = {},
+  system = matchMedia("(prefers-color-scheme: dark)");
+const read = (key, fallback) => {
+  try {
+    return JSON.parse(localStorage[key]) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+const pref = (k) => {
+  try {
+    return localStorage["vp_" + k] || "auto";
+  } catch {
+    return "auto";
+  }
+};
+function save(k, v) {
+  try {
+    localStorage[k] = typeof v === "string" ? v : JSON.stringify(v);
+  } catch {
+    toast(t("无法保存到此浏览器", "Storage unavailable"));
+  }
+}
+let orders = read("vp_pinned_orders", []),
+  reviews = read("vp_trade_reviews", []),
+  alerts = read("pulse_alerts", []),
+  selected = read("pulse_selected", {
+    BTCUSDT: "mid_rsi",
+    ETHUSDT: "supertrend_4h1h",
+  });
+let sym = orders[0]?.sym || coins[0],
+  page = "home",
+  tf = "1h",
+  zh,
+  unread = false,
+  toastTimer,
+  sound = read("pulse_sound", false),
+  audio;
+const t = (cn, en) => (zh ? cn : en),
+  name = (q) => (zh ? q.zh : q.en),
+  num = (n, k = 2) =>
+    Number.isFinite(n)
+      ? n.toLocaleString("en-US", {
+          minimumFractionDigits: k,
+          maximumFractionDigits: k,
+        })
+      : "—",
+  pct = (n) => (n > 0 ? "+" : "") + num(n) + "%",
+  tone = (n) => (n >= 0 ? "up" : "down"),
+  side = (d) =>
+    d > 0
+      ? t("看多", "Long")
+      : d < 0
+        ? t("看空", "Short")
+        : t("中性", "Neutral"),
+  short = (s) => s.slice(0, 3),
+  time = (n) =>
+    new Date(n).toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  fresh = (m) => m && Date.now() - m.at < 35000;
+const paths = {
+  home: "M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z",
+  lab: "M12 3 2 8l10 5 10-5z M2 12l10 5 10-5 M2 16l10 5 10-5",
+  history: "M3 11a9 9 0 1 1 2 7 M3 5v6h6 M12 7v5l3 2",
+  bell: "M5 10a7 7 0 1 1 14 0q0 5 2 7H3q2-2 2-7 M10 20q2 3 4 0",
+  settings:
+    "M3 7h4m4 0h10M3 17h10m4 0h4 M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0",
+  plus: "M12 5v14M5 12h14",
+  right: "m9 6 6 6-6 6",
+  close: "M6 6l12 12M18 6 6 18",
+  pulse: "M2 12h5l3-8 4 16 3-8h5",
+  clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2",
+};
+const icon = (k) =>
+  `<svg class="icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`;
+const token = (s) =>
+  s === coins[0]
+    ? '<span class="token">₿</span>'
+    : '<span class="token eth"><svg width="70%" viewBox="0 0 20 26"><path fill="#fff" d="M10 0 2 13l8 5 8-5z M2 15l8 11 8-11-8 5z"/><path fill="#c7d5ff" d="M10 0v18l8-5z M10 20v6l8-11z"/></svg></span>';
+const radar = `<svg class="radar" viewBox="-100 -100 200 200" fill="none"><defs><linearGradient id="s"><stop stop-color="currentColor" stop-opacity="0"/><stop offset="1" stop-color="currentColor" stop-opacity=".38"/></linearGradient></defs><g stroke="currentColor" opacity=".28">${[21, 41, 61, 81, 96].map((r) => `<circle r="${r}"/>`).join("")}<path d="M-96 0H96M0-96V96M-68-68 68 68M68-68-68 68" stroke-dasharray="3 4"/></g><path d="M0 0-79 16A81 81 0 0 0-30 75Z" fill="url(#s)"/><path d="M0 0-30 75" stroke="currentColor"/><g fill="currentColor"><circle r="4"/><circle cx="-23" cy="56" r="4"/><circle cx="-23" cy="56" r="9" opacity=".2"/><circle cx="-49" cy="-19" r="3"/></g></svg>`;
+window.addEventListener("storage", (ev) => {
+  if (
+    ["vp_pinned_orders", "vp_trade_reviews", "pulse_selected"].includes(ev.key)
+  ) {
+    orders = read("vp_pinned_orders", []);
+    reviews = read("vp_trade_reviews", []);
+    selected = read("pulse_selected", selected);
+    if ($("dialog").open) $("dialog").close();
+    render();
+  }
+});
+function locale() {
+  zh =
+    pref("lang") === "auto"
+      ? navigator.language.startsWith("zh")
+      : pref("lang") === "zh";
+  document.documentElement.lang = zh ? "zh-CN" : "en";
+  document.documentElement.dataset.theme =
+    pref("theme") === "auto"
+      ? system.matches
+        ? "dark"
+        : "light"
+      : pref("theme");
+  document.title = "Pulse · " + t("策略雷达", "Strategy radar");
+  render();
+}
+function html(sel, str) {
+  const el = $(sel);
+  if (el && el._prev !== str) {
+    const active = el.contains(document.activeElement)
+      ? document.activeElement.dataset
+      : null;
+    el.innerHTML = str;
+    el._prev = str;
+    if (active?.do)
+      Array.from(el.querySelectorAll("button"))
+        .find((b) => b.dataset.do === active.do && b.dataset.id === active.id)
+        ?.focus({ preventScroll: true });
+  }
+}
+function render() {
+  const m = market[sym],
+    ok = fresh(m);
+  html(
+    "nav",
+    ["home", "lab", "history"]
+      .map(
+        (p, i) =>
+          `<button data-do="${p}" class="${p === page ? "active" : ""}">${icon(p)}${[t("盯盘", "Monitor"), t("策略库", "Strategies"), t("复盘", "Journal")][i]}</button>`,
+      )
+      .join(""),
+  );
+  html(
+    ".tools",
+    `<span class="status ${ok ? "online" : ""}">${ok ? t("行情在线", "Live") : m?.loading ? t("连接中", "Connecting") : t("已暂停", "Paused")}</span><button data-do="alerts" aria-label="${t("提醒", "Alerts")}" class="${unread ? "dot" : ""}">${icon("bell")}</button><button data-do="settings" aria-label="${t("设置", "Settings")}">${icon("settings")}</button>`,
+  );
+  html(
+    "#switcher",
+    coins
+      .map((s) => {
+        const z = market[s];
+        return `<button class="coin ${s === sym ? "active" : ""}" data-do="${s}">${token(s)}${short(s)}${orders.some((o) => o.sym === s) ? " •" : ""}<small>${num(z?.price)}</small><span class="change ${tone(z?.change)}">${z?.change != null ? pct(z.change) : ""}</span></button>`;
+      })
+      .join("") +
+      `<button class="primary" data-do="add">${icon("plus")}${t("录入持仓", "Position")}</button>`,
+  );
+  html(
+    "footer",
+    `<span>Binance · ${t("现货参考价，非合约标记价 · 仅本地提醒，不执行交易", "Spot reference, not futures mark · Local alerts only, no execution")}</span><a href="./classic.html">${t("经典版", "Classic")} ↗</a>`,
+  );
+  const container = $("#content");
+  if (container.dataset.page !== page) {
+    container.dataset.page = page;
+    container.innerHTML =
+      page === "home"
+        ? '<div class="grid"><section class="card" id="market"></section><section class="card" id="focus"></section></div><div id="extra"></div><section class="card list" id="list"></section>'
+        : '<section class="card list" id="list"></section>';
+  }
+  if (page === "history") {
+    const rows = reviews.filter((o) => o.sym === sym);
+    html(
+      "#list",
+      `<h2>${short(sym)} · ${t("复盘记录", "Journal")} (${rows.length})</h2><p class="muted">${t("累计盈亏 / 累计投入保证金，未扣费", "Total P&L / cumulative margin before costs")}</p>` +
+        rows
+          .map(
+            (o) =>
+              `<button class="line" data-do="review" data-id="${reviews.indexOf(o)}"><strong>${side(o.dir === "LONG" ? 1 : -1)} · ${+o.lev}×<small>${esc(o.time)}</small></strong><span class="hide">${t("开仓", "Entry")}<br>${num(o.entry)}</span><span>${t("平仓", "Exit")}<br>${num(o.exitPrice)}</span><span class="${tone(o.roiPct)}">${pct(o.roiPct)}<small>${o.steps ? money(o, o.realized) : ""}</small></span>${icon("right")}</button>`,
+          )
+          .join("") +
+        (rows.length
+          ? ""
+          : empty(
+              t(
+                "结束盯盘后，记录会保存在这里",
+                "Closed positions will appear here",
+              ),
+            )),
+    );
+    return;
+  }
+  if (page === "home") {
+    drawMarket(m);
+    const mine = orders.filter((o) => o.sym === sym);
+    html(
+      "#focus",
+      mine.length
+        ? holding(mine[0], m)
+        : ok && m.ready
+          ? decision(m)
+          : empty(message(m), true),
+    );
+    html(
+      "#extra",
+      mine
+        .slice(1)
+        .map(
+          (o) =>
+            '<section class="card list details">' +
+            holding(o, m) +
+            "</section>",
+        )
+        .join(""),
+    );
+  }
+  if (!m?.ready || !ok) {
+    $("#list").hidden = page === "home";
+    html("#list", empty(message(m), true));
+    return;
+  }
+  $("#list").hidden = false;
+  const full = page === "lab";
+  if (full) m.stats ??= backtest(m.data);
+  const rows = [...m.rows].sort(
+    (a, b) =>
+      Number(valid(b, m)) - Number(valid(a, m)) ||
+      Number(b.id === selected[sym]) - Number(a.id === selected[sym]) ||
+      gap(a, m) - gap(b, m),
+  );
+  html(
+    "#list",
+    `<div class="row"><h2>${full ? t("策略库", "Strategies") : t("信号雷达", "Signal radar")}</h2>${full ? `<small>${t("近 7 天 · 笔数 / 净 R", "7 days · Trades / net R")}</small>` : `<button class="text" data-do="lab">${t("全部策略", "All strategies")} · ${rows.length}${icon("right")}</button>`}</div>` +
+      (full
+        ? '<p class="muted">' +
+          t(
+            "收盘入场，止损优先，双边合计成本 0.1%，不计滑点及未平仓。1R 为初始风险，历史模拟不代表未来。",
+            "Close entry, stop first, 0.1% round trip. Excludes slippage and open trades. 1R = initial risk. Simulations do not predict returns.",
+          ) +
+          "</p>"
+        : "") +
+      rows
+        .slice(0, full ? rows.length : 3)
+        .map((q) => {
+          const s = m.stats?.[q.id];
+          return `<button class="line ${q.id === selected[sym] ? "selected" : ""}" data-do="rule" data-id="${q.id}"><strong>${name(q)}<small>${q.tf}${q.id === selected[sym] ? t(" · 当前", " · Active") : ""}</small></strong><span class="${q.dir ? tone(q.dir) : "muted"}">${side(q.dir)}</span><span class="hide">${t("参考", "Ref")} ${num(q.level)}</span><span class="${valid(q, m) ? "up" : "muted"}">${full ? (s?.n ? s.n + " / " + num(s.net, 1) + "R" : "—") : signalText(q, m)}</span>${icon("right")}</button>`;
+        })
+        .join(""),
+  );
+  tick();
+}
+const esc = (v) =>
+  String(v)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+const gap = (q, m) => Math.abs(m.price - q.level) / m.price;
+const valid = (q, m) =>
+  q.signal && Math.abs(m.price - q.entry) < 0.5 * q.risk && !q.expired;
+const signalText = (q, m) =>
+  valid(q, m)
+    ? t("已触发", "Triggered")
+    : q.signal
+      ? t("已失效", "Expired")
+      : t("等待确认", "Waiting");
+const message = (m) =>
+  m?.loading
+    ? t("正在同步行情…", "Syncing market…")
+    : t("行情延迟，信号已暂停", "Data delayed · Signals paused");
+const empty = (msg, retry) =>
+  `<div class="empty">${msg}${retry && !market[sym]?.loading ? `<button class="outline" data-do="reload">${t("重新连接", "Reconnect")}</button>` : ""}</div>`;
+const metric = (a, b) => `<div><small>${a}</small><b>${b}</b></div>`;
+const detail = (a, b) =>
+  `<div class="row"><small>${a}</small><b>${b}</b></div>`;
+function decision(m) {
+  const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
+    hit = valid(q, m);
+  return (
+    radar +
+    `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}</div><div class="lead"><div class="hero">${hit ? side(q.dir) + t("信号", " signal") : q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal")}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
+ <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.level)}</b></div><div style="text-align:right"><small>${t("方向", "Bias")} · ${q.tf}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
+ <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
+ ${hit ? detail(t("止损 / 目标", "Stop / target"), num(q.sl) + " / " + num(q.tp)) : detail(t("距观察价", "Distance"), num(gap(q, m) * 100) + "%")}
+ ${detail(t("下次收盘", "Next close"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
+ <div class="bottom two">${button("outlook", 0, t("行情分析", "Outlook"))}${button("plan", q.id, t("开仓计划", "Entry plan"), "primary")}</div>`
+  );
+}
+function drawMarket(m) {
+  if (!m?.data) {
+    html("#market", empty(short(sym) + " · " + message(m), false));
+    return;
+  }
+  const bars = m.data["15m"].bars.slice(-96);
+  html(
+    "#market",
+    `<div class="row"><div class="pair">${token(sym)}${short(sym)}<small>/ USDT</small></div><div class="seg">${Object.keys(
+      intervals,
+    )
+      .map(
+        (k) =>
+          `<button data-do="${k}" class="${tf === k ? "active" : ""}">${k}</button>`,
+      )
+      .join(
+        "",
+      )}</div></div><div class="inline priceRow"><span class="price"></span><span id="delta"></span><small>24h</small></div><div id="plot"></div><div class="metrics">${metric(t("近 24h 高", "24h high"), num(m.day?.[0] ?? Math.max(...bars.map((k) => k.h))))}${metric(t("近 24h 低", "24h low"), num(m.day?.[1] ?? Math.min(...bars.map((k) => k.l))))}${metric(t("成交量", "Volume") + " · " + short(sym), num(m.day?.[2] ?? bars.reduce((s, k) => s + k.v, 0), 0))}</div>${m.ready && fresh(m) ? backdrop(m) : ""}`,
+  );
+  html(".price", num(m.price));
+  html(
+    "#delta",
+    `<span class="badge ${tone(m.change)}">${m.change == null ? "—" : pct(m.change)}</span>`,
+  );
+  chart();
+}
+function chart() {
+  const el = $("#plot"),
+    m = market[sym];
+  if (!el || !m?.data) return;
+  if (
+    el.querySelector("#tip:not([hidden])") &&
+    fresh(m) &&
+    el._tf === tf &&
+    el._sym === sym
+  )
+    return;
+  el._tf = tf;
+  el._sym = sym;
+  const W = el.clientWidth,
+    H = el.clientHeight,
+    w = W - 73,
+    h = H - 66;
+  const stamp = [W, H, m.price, fresh(m), zh].join("/");
+  if (el._stamp === stamp && el._data === m.data) return;
+  el._stamp = stamp;
+  el._data = m.data;
+  const bars = m.data[tf].bars.slice(W < 450 ? -64 : -105),
+    values = bars.map((b) => b.c);
+  values[values.length - 1] = m.price;
+  const lo = Math.min(...values),
+    hi = Math.max(...values),
+    range = hi - lo || 1,
+    maxV = Math.max(...bars.map((b) => b.v)) || 1;
+  const x = (i) => (i * w) / (bars.length - 1),
+    y = (v) => 10 + ((hi - v) * h) / range,
+    pts = values
+      .map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1))
+      .join(" "),
+    col = "var(--green)",
+    py = y(m.price);
+  const ticks = W < 420 ? 3 : 5;
+  el.innerHTML = `<svg width="${W}" height="${H}" fill="none" font-size="11"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#18c89e" stop-opacity=".31"/><stop offset="1" stop-color="#18c89e" stop-opacity="0"/></linearGradient></defs>
+ ${Array.from({ length: 5 }, (_, i) => `<path d="M0 ${10 + (i * h) / 4}h${w}" stroke="var(--grid)" stroke-dasharray="4 4"/><text x="${W - 2}" y="${14 + (i * h) / 4}" text-anchor="end" fill="var(--dim)">${Math.abs(10 + (i * h) / 4 - py) < 19 ? "" : num(hi - (range * i) / 4, 1)}</text>`).join("")}
+ <polygon points="0,${H - 24} ${pts} ${w},${H - 24}" fill="url(#fill)"/><polyline points="${pts}" stroke="${col}" stroke-width="2.3" stroke-linejoin="round"/>
+ ${bars.map((b, i) => `<path stroke="${b.c >= b.o ? "#18bb98" : "#ec6884"}" stroke-opacity=".4" stroke-width="${(w / bars.length) * 0.64}" d="M${x(i)} ${H - 25}v-${(b.v / maxV) * 33}"/>`).join("")}
+ ${Array.from({ length: ticks }, (_, k) => {
+   const i = Math.round(((bars.length - 1) * k) / (ticks - 1)),
+     d = new Date(bars[i].t);
+   return `<text x="${x(i)}" y="${H - 3}" text-anchor="${k ? "middle" : "start"}" fill="var(--dim)">${tf === "15m" ? time(d) : d.getMonth() + 1 + "/" + d.getDate() + (tf === "1h" ? " " + time(d) : "")}</text>`;
+ }).join("")}
+ <path d="M0 ${py}h${w}" stroke="${col}" stroke-dasharray="3 5" opacity=".55"/><circle cx="${w}" cy="${py}" r="8" fill="${col}" opacity=".16"/><circle cx="${w}" cy="${py}" r="4" fill="${col}"/><path id="cross" stroke="var(--dim)" stroke-dasharray="3 3"/></svg><div id="tip" hidden></div>${fresh(m) && !m.preview ? "" : '<div class="stale">' + (m.preview ? t("缓存 · 等待更新", "Cached · Updating") : message(m)) + "</div>"}`;
+  el.onpointermove = (e) => {
+    const i = Math.min(
+      values.length - 1,
+      Math.max(
+        0,
+        Math.round(
+          ((e.clientX - el.getBoundingClientRect().left) / w) *
+            (values.length - 1),
+        ),
+      ),
+    );
+    $("#cross").setAttribute("d", "M" + x(i) + " 0V" + (H - 24));
+    const tip = $("#tip");
+    tip.hidden = false;
+    tip.textContent =
+      new Date(bars[i].t).toLocaleString(zh ? "zh-CN" : "en-GB", {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }) +
+      " · " +
+      num(values[i]);
+    tip.style.left =
+      Math.max(0, Math.min(W - tip.offsetWidth, x(i) - 75)) + "px";
+  };
+  el.onpointerleave = () => {
+    if ($("#tip")) {
+      $("#tip").hidden = true;
+      el._stamp = null;
+      chart();
+    }
+  };
+}
+const labels = statusNames;
+function modal(title, body) {
+  $("#modal")._prev = null;
+  html(
+    "#modal",
+    `<div class="row"><h2>${title}</h2><button data-do="close" aria-label="${t("关闭", "Close")}">${icon("close")}</button></div>` +
+      body,
+  );
+  $("dialog").showModal();
+  $("dialog").scrollTop = 0;
+}
+function toast(msg) {
+  clearTimeout(toastTimer);
+  $("#toast").textContent = msg;
+  toastTimer = setTimeout(() => ($("#toast").textContent = ""), 5500);
+}
+function field(id, label, value) {
+  return `<label>${label}<input required type="number" min="0.00000001" step="any" name="${id}" value="${value ?? ""}"></label>`;
+}
+const submit = (label) => `<button class="primary">${label}</button>`;
+function edit(i = -1, q) {
+  const m = market[sym],
+    o = orders[i],
+    entry = o?.entry ?? q?.entry ?? (fresh(m) ? m.price : ""),
+    dir = o?.dir ?? (q?.dir < 0 ? "SHORT" : "LONG");
+  modal(
+    short(sym) +
+      " · " +
+      (o ? t("调整持仓", "Edit position") : t("录入持仓", "Track position")),
+    `<form><div class="two"><label>${t("方向", "Direction")}<select name="dir"><option value="LONG">${side(1)}</option><option value="SHORT" ${dir === "SHORT" ? "selected" : ""}>${side(-1)}</option></select></label>${field("lev", t("杠杆倍数", "Leverage"), o?.lev || 1)}</div>
+ ${field("entry", t("实际入场价", "Entry price"), entry)}
+ <label>${short(sym)} · ${t("数量（可选，留空按初始仓位 100%）", "Size (optional, defaults to 100%)")}<input type="number" name="units" min="0.00000001" step="any" value="${o?.absolute ? o.qty : ""}"></label><div class="two">${field("sl", t("止损", "Stop"), o?.sl ?? q?.sl.toFixed(2))}${field("tp", t("目标价", "Target"), o?.tp2 ?? q?.tp.toFixed(2))}</div>
+ <button type="button" id="calc" class="outline">${t("用 1h ATR 估算止损和 2R 目标", "Estimate stop and 2R target with 1h ATR")}</button>
+ ${q?.id && q.id !== selected[sym] ? "<small>" + t("保存将同步切换该币种的监测策略，保留已有止损和目标。", "Saving also switches the pair strategy. Existing levels stay unchanged.") + "</small>" : ""}<div id="initial"></div><small>${t("仅在本页面运行且行情可用时提醒。请自行在交易所设置止损。", "Alerts require a running page and live data. Set stops on the exchange.")}</small><div id="err" class="down" role="alert"></div>${submit(t("保存并盯盘", "Save and monitor"))}</form>`,
+  );
+  const f = $("form").elements;
+  if (o) {
+    for (const k of ["dir", "entry", "units", "sl", "tp"]) f[k].disabled = true;
+    $("#calc").hidden = true;
+    $("#initial").textContent = t(
+      "此处仅更正杠杆。请用仓位操作调整数量、止损和目标。",
+      "Leverage correction only. Use position actions to update size or levels.",
+    );
+  } else {
+    $("form").oninput = entryPreview;
+    entryPreview();
+  }
+  $("#calc").onclick = () => {
+    if (!market[sym]?.ready || !fresh(market[sym]))
+      return ($("#err").textContent = message(market[sym]));
+    const e = +f.entry.value,
+      d = f.dir.value === "LONG" ? 1 : -1,
+      r = calcATR(market[sym].data["1h"].bars.slice(0, -1)) * 1.5;
+    if (e > 0) {
+      f.sl.value = (e - d * r).toFixed(2);
+      f.tp.value = (e + 2 * d * r).toFixed(2);
+      $("#err").textContent = "";
+      entryPreview();
+    }
+  };
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    const entry = +f.entry.value,
+      sl = +f.sl.value,
+      tp2 = +f.tp.value,
+      lev = +f.lev.value,
+      dir = f.dir.value,
+      d = dir === "LONG" ? 1 : -1;
+    if (
+      lev < 1 ||
+      lev > 125 ||
+      !Number.isInteger(lev) ||
+      (tp2 - entry) * d <= 0 ||
+      (tp2 - sl) * d <= 0 ||
+      (!o && (entry - sl) * d <= 0)
+    )
+      return ($("#err").textContent = t(
+        "请检查止损和目标方向，杠杆为 1–125 的整数",
+        "Check stop and target direction. Leverage must be 1–125.",
+      ));
+    const origSl = o && o.entry === entry && o.dir === dir ? o.origSl : sl,
+      r = Math.abs(entry - origSl);
+    const item = {
+      ...o,
+      sym,
+      dir,
+      entry,
+      sl,
+      tp2,
+      lev,
+      origSl,
+      tp1: entry + d * r,
+      tp15: entry + d * 1.5 * r,
+      tier: o?.tier || "light",
+      history: o?.history || [],
+    };
+    const qty = +f.units.value || 1;
+    if (!o)
+      Object.assign(item, {
+        qty,
+        absolute: !!+f.units.value,
+        budget: r * qty,
+        margin: (entry * qty) / lev,
+        realized: 0,
+        steps: [],
+      });
+    else item.margin = (exposure(o, entry).margin * o.lev) / lev;
+    if (q?.id && selected[sym] !== q.id) {
+      const old = selected[sym];
+      selected[sym] = q.id;
+      save("pulse_selected", selected);
+      for (const held of orders.filter((a) => a.sym === sym))
+        record(held, "strategy", null, old);
+    }
+    record(item, o ? "edit" : "open", o ? null : entry);
+    if (o) orders[i] = item;
+    else orders.unshift(item);
+    save("vp_pinned_orders", orders);
+    page = "home";
+    $("dialog").close();
+    monitor(sym);
+    render();
+  };
+}
+function finish(i) {
+  const o = orders[i],
+    m = market[o.sym];
+  modal(
+    t("结束本地盯盘", "Finish tracking"),
+    `<form>${field("exitPrice", t("实际平仓价", "Actual exit price"), fresh(m) ? m.price : "")}<small>${t("将移入复盘记录，不会在交易所平仓。", "Moves to journal without placing a trade.")}</small>${submit(t("确认并记录", "Save to journal"))}</form>`,
+  );
+  const exitField = $("form").elements.exitPrice;
+  const result = document.createElement("div");
+  result.className = "strip details";
+  exitField.parentElement.after(result);
+  exitField.oninput = () => {
+    const x = exposure(o, +exitField.value);
+    result.innerHTML =
+      +exitField.value > 0
+        ? detail(t("已实现", "Realized"), money(o, x.realized)) +
+          detail(t("本次平仓", "Final leg"), money(o, x.open)) +
+          detail(
+            t("合计 · 未扣费", "Total before costs"),
+            money(o, x.total) + " · " + pct((x.total / x.margin) * 100),
+          )
+        : "—";
+  };
+  exitField.oninput();
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    const exitPrice = +$("form").elements.exitPrice.value;
+    const x = exposure(o, exitPrice),
+      closed = {
+        ...o,
+        qty: 0,
+        realized: x.total,
+        budget: x.budget,
+        margin: x.margin,
+      };
+    record(closed, "end", exitPrice);
+    reviews.unshift({
+      ...closed,
+      time: new Date().toLocaleString(),
+      exitPrice,
+      roiPct: (x.total / x.margin) * 100,
+      tags: [],
+      note: "",
+      advice: "",
+      userTag: "",
+      maxPnlR: 0,
+      id: Date.now(),
+    });
+    orders.splice(i, 1);
+    save("vp_trade_reviews", reviews);
+    save("vp_pinned_orders", orders);
+    $("dialog").close();
+    render();
+  };
+}
+const canNotify = () =>
+  "Notification" in window && Notification.permission !== "denied";
+let desktop =
+  read("pulse_desktop", false) &&
+  canNotify() &&
+  Notification.permission === "granted";
+function settings() {
+  const select = (key, title, opts, value = pref(key)) =>
+    `<label>${title}<select id="${key}">${Object.entries(opts)
+      .map(
+        ([k, v]) =>
+          `<option value="${k}" ${value === k ? "selected" : ""}>${v}</option>`,
+      )
+      .join("")}</select></label>`;
+  const auto = t("跟随系统", "System");
+  modal(
+    t("设置", "Settings"),
+    select("theme", t("外观", "Theme"), {
+      auto,
+      dark: t("深色", "Dark"),
+      light: t("浅色", "Light"),
+    }) +
+      select("lang", t("语言", "Language"), {
+        auto,
+        zh: "简体中文",
+        en: "English",
+      }) +
+      select(
+        "sound",
+        t("提示音", "Sound"),
+        { off: t("关闭", "Off"), on: t("开启", "On") },
+        sound ? "on" : "off",
+      ) +
+      (canNotify()
+        ? select(
+            "desktop",
+            t("浏览器通知", "Browser notifications"),
+            { off: t("关闭", "Off"), on: t("开启", "On") },
+            desktop ? "on" : "off",
+          )
+        : "") +
+      `<small>${t("提醒依赖页面持续运行和网络连接，后台休眠可能导致漏报。数据仅保存在当前浏览器。", "Alerts require a running page and network connection. Sleeping tabs can miss events. Data stays in this browser.")}</small><button class="primary" data-do="close">${t("完成", "Done")}</button>`,
+  );
+  for (const k of ["theme", "lang"])
+    $("#" + k).onchange = (e) => {
+      if (k === "lang" && e.target.value === "auto") {
+        try {
+          localStorage.removeItem("vp_lang");
+        } catch {}
+      } else save("vp_" + k, e.target.value);
+      locale();
+      if (k === "lang") settings();
+    };
+  if ($("#desktop"))
+    $("#desktop").onchange = async (e) => {
+      const el = e.target;
+      desktop = false;
+      if (el.value === "on") {
+        try {
+          desktop = (await Notification.requestPermission()) === "granted";
+        } catch {}
+        if (!desktop) el.value = "off";
+      }
+      save("pulse_desktop", desktop);
+    };
+  $("#sound").onchange = (e) => {
+    sound = e.target.value === "on";
+    save("pulse_sound", sound);
+    beep();
+  };
+}
+document.addEventListener(
+  "pointerdown",
+  () => {
+    if (sound && !audio) {
+      try {
+        audio = new AudioContext();
+        audio.resume();
+      } catch {}
+    }
+  },
+  { once: true },
+);
+function beep() {
+  if (!sound) return;
+  try {
+    audio ??= new AudioContext();
+    audio.resume();
+    const osc = audio.createOscillator(),
+      g = audio.createGain();
+    osc.frequency.value = 720;
+    g.gain.value = 0.08;
+    osc.connect(g).connect(audio.destination);
+    osc.start();
+    osc.stop(audio.currentTime + 0.22);
+  } catch {}
+}
+function rule(q) {
+  const m = market[sym],
+    s = (m.stats ??= backtest(m.data))[q.id];
+  modal(
+    name(q),
+    `<div class="strip details">${detail(q.tf + " · " + side(q.dir), signalText(q, m))}<p>${q.rule[zh ? 0 : 1]}</p>${detail(t("参考位", "Reference"), num(q.level))}${detail(t("止盈倍数", "Target"), q.mult + "R")}</div>
+ <small>${t("观察价仅作参考。收盘确认，止损设在最近 3 根极值外 0.2%。风险距离超过 3.5% 或单根振幅达到 3% 时过滤，价格偏离入场 0.5R 后停止提示。", "Reference only. Confirm on close, stop 0.2% beyond three-bar extreme. Filter risk above 3.5% or range ≥3%. Signal expires at 0.5R drift.")}</small>
+ <h3>${t("近 7 天模拟", "7-day simulation")}</h3><div class="metrics">${metric(t("已结束", "Closed"), s?.n || 0)}${metric(t("胜率", "Win rate"), s?.n ? pct((100 * s.w) / s.n).replace("+", "") : "—")}${metric(t("净 R", "Net R"), s?.n ? num(s.net) : "—")}</div>
+ <small>${t("双边合计成本 0.1%，不含滑点。历史模拟不代表未来表现。", "0.1% round trip, no slippage. Past simulations do not predict returns.")}</small>
+ ${button("plan", q.id, t("试算入场、杠杆与仓位", "Plan entry, leverage and size"))}
+ <button class="primary" data-do="choose" data-id="${q.id}">${orders.some((o) => o.sym === sym) ? t("切换该币种策略，保留止损和目标", "Switch for pair, keep stops and targets") : t("用此策略盯盘", "Monitor this strategy")}</button>`,
+  );
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-do]");
+  if (!b) return;
+  const { do: k, id } = b.dataset,
+    m = market[sym];
+  if (k === "close") return $("dialog").close();
+  if (k === "settings") return settings();
+  if (k === "alerts") {
+    unread = false;
+    render();
+    return modal(
+      t("提醒记录", "Alerts"),
+      "<small>" +
+        t(
+          "当前策略和所有本地持仓 · 最近 30 条",
+          "Selected strategies and local positions · Last 30",
+        ) +
+        "</small>" +
+        (alerts
+          .map(
+            (a) =>
+              `<div class="strip">${esc(alertText(a))}<small>${new Date(a.at).toLocaleString()}</small></div>`,
+          )
+          .join("") || empty(t("暂无提醒", "No alerts yet"))),
+    );
+  }
+  if (k === "outlook")
+    return m.ready && fresh(m) ? outlook(m) : toast(message(m));
+  if (k === "pick") {
+    $("dialog").close();
+    page = "lab";
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (k === "log") return activity(orders[+id]);
+  if (k === "review") return activity(reviews[+id]);
+  if (k === "manage") return manage(+id);
+  if (["roll", "cut", "be", "trail", "buffer", "protect"].includes(k))
+    return changeTrade(+id, k);
+  if (k === "plan") return openPlan(id);
+  if (k === "add") return edit();
+  if (k === "edit") return edit(+id);
+  if (k === "end") return finish(+id);
+  if (k === "reload") {
+    quote(sym);
+    return sync(sym);
+  }
+  if (k === "rule") return rule(m.rows.find((q) => q.id === id));
+  if (k === "choose") {
+    const previous = selected[sym];
+    selected[sym] = id;
+    if (previous !== id && orders.some((o) => o.sym === sym)) {
+      for (const o of orders.filter((o) => o.sym === sym))
+        record(o, "strategy", null, previous);
+      save("vp_pinned_orders", orders);
+      toast(
+        t(
+          "已更新该币种的监测策略，止损和目标保持不变",
+          "Strategy updated for this pair. Stops and targets unchanged.",
+        ),
+      );
+    }
+    save("pulse_selected", selected);
+    $("dialog").close();
+    page = "home";
+    monitor(sym);
+  }
+  if (coins.includes(k)) sym = k;
+  if (k in intervals) tf = k;
+  if (["home", "lab", "history"].includes(k)) page = k;
+  render();
+  if (["choose", "home", "lab", "history"].includes(k)) window.scrollTo(0, 0);
+});
+function alertText(a) {
+  return (
+    short(a.sym) +
+    " · " +
+    (a.state
+      ? labels()[a.state] +
+        (a.entry ? " · " + side(a.dir) + " @ " + num(a.entry) : "")
+      : a[zh ? "zh" : "en"] + " · " + side(a.dir)) +
+    " · " +
+    num(a.price)
+  );
+}
+function notify(a) {
+  if (
+    a.state &&
+    alerts.some(
+      (prev) =>
+        prev.state === a.state &&
+        prev.sym === a.sym &&
+        prev.entry === a.entry &&
+        prev.dir === a.dir &&
+        Date.now() - prev.at < 60000,
+    )
+  )
+    return;
+  alerts.unshift({ ...a, at: Date.now() });
+  alerts.length = Math.min(alerts.length, 30);
+  save("pulse_alerts", alerts);
+  unread = true;
+  toast(alertText(a));
+  if (desktop && document.hidden) {
+    try {
+      const n = new Notification("Pulse", { body: alertText(a) });
+      n.onclick = () => {
+        window.focus();
+        page = "home";
+        sym = a.sym;
+        render();
+        n.close();
+      };
+    } catch {
+      desktop = false;
+    }
+  }
+  beep();
+}
+const lastState = new WeakMap();
+function monitor(s) {
+  const m = market[s];
+  if (!fresh(m)) return;
+  for (const o of orders.filter((o) => o.sym === s)) {
+    const { state } = position(o, m);
+    if (state !== "watch" && lastState.get(o) !== state)
+      notify({
+        sym: s,
+        state,
+        price: m.price,
+        entry: o.entry,
+        dir: o.dir === "LONG" ? 1 : -1,
+      });
+    lastState.set(o, state);
+  }
+  if (!m.ready || !current(m)) return;
+  for (const q of m.rows)
+    if (q.signal && Math.abs(m.price - q.entry) >= 0.5 * q.risk)
+      q.expired = true;
+  const q = m.rows.find((q) => q.id === selected[s]);
+  if (
+    q &&
+    valid(q, m) &&
+    !orders.some((o) => o.sym === s) &&
+    !alerts.some((a) => a.sym === s && a.id === q.id && a.end === q.end)
+  )
+    notify({
+      sym: s,
+      price: m.price,
+      id: q.id,
+      end: q.end,
+      zh: q.zh,
+      en: q.en,
+      dir: q.dir,
+    });
+}
+const api = "https://data-api.binance.vision/api/v3/";
+async function get(path) {
+  const response = await fetch(api + path, {
+    signal: AbortSignal.timeout(8500),
+    cache: "no-store",
+  });
+  if (!response.ok) throw Error(response.status);
+  return response.json();
+}
+function current(m) {
+  return (
+    m.data &&
+    Object.entries(intervals).every(
+      ([k, ms]) => m.data[k].bars.at(-1).t === Math.floor(Date.now() / ms) * ms,
+    )
+  );
+}
+async function sync(s) {
+  const m = (market[s] ??= {});
+  if (m.loading) return;
+  m.loading = true;
+  m.try = Date.now();
+  render();
+  try {
+    const data = {};
+    await Promise.all(
+      Object.entries(intervals).map(async ([k, ms]) => {
+        const old = m.preview ? null : m.data?.[k].bars,
+          limit =
+            old && Date.now() - old.at(-1).t < ms * 4
+              ? 6
+              : k === "4h"
+                ? 300
+                : k === "1h"
+                  ? 450
+                  : 900;
+        let bars = parseK(
+          await get(
+            "klines?symbol=" + s + "&interval=" + k + "&limit=" + limit,
+          ),
+        );
+        if (limit === 6)
+          bars = old
+            .filter((b) => b.t < bars[0].t)
+            .concat(bars)
+            .slice(-old.length);
+        if (
+          bars.length < Math.max(250, limit) ||
+          bars.some((b, i) => !(b.c > 0) || (i && b.t - bars[i - 1].t !== ms))
+        )
+          throw Error("Incomplete " + k);
+        data[k] = indicators(bars);
+      }),
+    );
+    if (!current({ data })) throw Error("Kline clock mismatch");
+    m.data = data;
+    m.context = contextFor(data);
+    m.preview = false;
+    try {
+      localStorage["pulse_cache_" + s] = JSON.stringify(
+        Object.fromEntries(
+          Object.entries(data).map(([tf, a]) => [
+            tf,
+            a.bars.slice(-110).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]),
+          ]),
+        ),
+      );
+    } catch {}
+    m.rows = ["1h", "15m"].flatMap((k) =>
+      scan(data, k, data[k].bars.length - 2),
+    );
+    m.ready = true;
+    m.stats = null;
+    for (const q of m.rows) {
+      const live = data[q.tf].bars.at(-1);
+      if (
+        q.signal &&
+        (live.h - q.entry >= q.risk * 0.5 || q.entry - live.l >= q.risk * 0.5)
+      )
+        q.expired = true;
+    }
+    if (!m.at || m.at < m.try) {
+      m.price = data["15m"].bars.at(-1).c;
+      m.at = m.try;
+    }
+    update(s);
+  } catch (e) {
+    console.warn(s, e.message);
+    m.ready = false;
+  } finally {
+    m.loading = false;
+    render();
+  }
+}
+function update(s) {
+  const m = market[s];
+  m.stale = false;
+  if (m.data && !m.preview && current(m)) {
+    for (const a of Object.values(m.data)) {
+      const b = a.bars.at(-1);
+      b.c = m.price;
+      b.h = Math.max(b.h, m.price);
+      b.l = Math.min(b.l, m.price);
+    }
+    m.change = m.rollingOpen
+      ? (m.price / m.rollingOpen - 1) * 100
+      : (m.price / m.data["15m"].bars.at(-97).c - 1) * 100;
+  }
+  monitor(s);
+  render();
+}
+async function quote(s) {
+  const m = market[s];
+  if (m.poll) return;
+  m.poll = Date.now();
+  try {
+    const q = await get("ticker/24hr?symbol=" + s);
+    if (
+      +q.lastPrice > 0 &&
+      Math.abs(Date.now() - q.closeTime) < 35000 &&
+      (!m.at || m.poll > m.at)
+    ) {
+      m.price = +q.lastPrice;
+      m.day = [+q.highPrice, +q.lowPrice, +q.volume];
+      m.rollingOpen = +q.openPrice;
+      m.at = m.poll;
+      update(s);
+    }
+  } catch {
+  } finally {
+    m.poll = 0;
+  }
+}
+function stream() {
+  const ws = new WebSocket(
+    "wss://data-stream.binance.vision/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker",
+  );
+  ws.onmessage = (e) => {
+    const q = JSON.parse(e.data).data,
+      m = market[q.s];
+    if (!m || Math.abs(Date.now() - q.E) > 20000 || q.E < m.at || !(+q.c > 0))
+      return;
+    m.price = +q.c;
+    m.at = q.E;
+    m.rollingOpen = +q.o;
+    m.day = [+q.h, +q.l, +q.v];
+    update(q.s);
+  };
+  ws.onclose = () => setTimeout(stream, 15000);
+}
+function countdown(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  return (
+    String(Math.floor(sec / 60)).padStart(2, "0") +
+    ":" +
+    String(sec % 60).padStart(2, "0")
+  );
+}
+function tick() {
+  const q = market[sym]?.rows?.find((q) => q.id === selected[sym]);
+  if (q && $("#timer"))
+    $("#timer").textContent = countdown(q.end + intervals[q.tf] - Date.now());
+}
+function check() {
+  for (const s of coins) {
+    const m = market[s];
+    if (!current(m) || !m.ready) {
+      if (m.ready) {
+        m.ready = false;
+        render();
+      }
+      if (!m.loading && Date.now() - m.try > 12000) sync(s);
+    }
+    if (!fresh(m) && !m.stale) {
+      m.stale = true;
+      render();
+    }
+    if (
+      Date.now() - (m.at || m.try) > 10000 &&
+      Date.now() - (m.lastPoll || 0) > 9000
+    ) {
+      m.lastPoll = Date.now();
+      quote(s);
+    }
+  }
+  tick();
+}
+// Cached bars are for painting only. A new network snapshot is required for signals.
+for (const s of coins) {
+  try {
+    const cached = read("pulse_cache_" + s, null);
+    if (!cached || Date.now() - cached["15m"].at(-1)[0] > 86400000) continue;
+    const data = Object.fromEntries(
+      Object.keys(intervals).map((k) => [k, { bars: parseK(cached[k]) }]),
+    );
+    if (
+      Object.values(data).some(
+        (a) => a.bars.length !== 110 || a.bars.some((b) => !(b.c > 0)),
+      )
+    )
+      continue;
+    market[s] = {
+      data,
+      preview: true,
+      price: data["15m"].bars.at(-1).c,
+      loading: false,
+    };
+  } catch {}
+}
+locale();
+coins.forEach(sync);
+stream();
+setInterval(check, 1000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) check();
+});
+system.addEventListener("change", locale);
+window.addEventListener("languagechange", locale);
+window.addEventListener("resize", chart);
