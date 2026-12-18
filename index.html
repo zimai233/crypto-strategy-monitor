@@ -755,7 +755,7 @@
           <button class="seg-pill" data-days="7">7天</button>
           <button class="seg-pill active-copper" data-days="30">30天</button>
           <button class="seg-pill" data-days="90">90天</button>
-          <button class="seg-pill" data-days="360">360天</button>
+          <button class="seg-pill" data-days="365">365天</button>
         </div>
       </div>
     </div>
@@ -1060,13 +1060,30 @@
     }
 
     async function ensureExtendedData(sym, days) {
-      if (days <= 30 || extHist[sym][days]) return;
-      document.getElementById("lbBody").innerHTML = `<tr><td colspan="5" style="color:var(--copper);padding:16px 8px;text-align:center;">${lang==="zh"?`正在拉取 ${days} 天历史 K 线回测中...`:`Loading ${days}d history...`}</td></tr>`;
+      if (days <= 30 || extHist[sym][days] || getDailyLbCache(sym, days)) return;
+      document.getElementById("lbBody").innerHTML = `<tr><td colspan="5" style="color:var(--copper);padding:16px 8px;text-align:center;">${lang==="zh"?`正在拉取 ${days} 天历史 K 线回测中（今日仅算一次）...`:`Loading ${days}d history (cached daily)...`}</td></tr>`;
       const [k1, k4] = await Promise.all([
         fetchKlinesSpan(sym, "1h", 3600000, days * 24 + 220),
         fetchKlinesSpan(sym, "4h", 14400000, days * 6 + 220)
       ]);
       extHist[sym][days] = { k1, k4 };
+    }
+
+    function getDailyLbCache(sym, days) {
+      if (days <= 30) return null;
+      const today = new Date().toISOString().slice(0, 10);
+      try {
+        const raw = JSON.parse(localStorage.getItem(`vp_lb_${today}_${sym}_${days}`) || "null");
+        return Array.isArray(raw) ? raw : null;
+      } catch (e) { return null; }
+    }
+
+    function setDailyLbCache(sym, days, rows) {
+      if (days <= 30) return;
+      const today = new Date().toISOString().slice(0, 10);
+      try {
+        localStorage.setItem(`vp_lb_${today}_${sym}_${days}`, JSON.stringify(rows.map(x => ({ id: x.st.id, r: x.r }))));
+      } catch (e) {}
     }
 
     function runBacktest(strat, sym, days) {
@@ -1179,7 +1196,14 @@
     }
 
     function renderLeaderboard() {
-      const rows = STRATEGIES.map(st => ({ st, r: runBacktest(st, lbCoin, lbDays) })).sort((a, b) => b.r.score - a.r.score);
+      const cached = getDailyLbCache(lbCoin, lbDays);
+      let rows;
+      if (cached) {
+        rows = cached.map(c => ({ st: STRATEGIES.find(s => s.id === c.id) || STRATEGIES[0], r: c.r }));
+      } else {
+        rows = STRATEGIES.map(st => ({ st, r: runBacktest(st, lbCoin, lbDays) })).sort((a, b) => b.r.score - a.r.score);
+        if (lbDays > 30 && extHist[lbCoin][lbDays]) setDailyLbCache(lbCoin, lbDays, rows);
+      }
       document.getElementById("lbBody").innerHTML = rows.map((item, idx) => {
         const isSel = item.st.id === selectedStratId;
         const isRec = idx === 0 && item.r.netR > 0;
