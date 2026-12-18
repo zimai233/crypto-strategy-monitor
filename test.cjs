@@ -125,3 +125,27 @@ test("all strategies use closed child and parent candles only", () => {
   assert.deepEqual(run(), rows);
   assert.deepEqual(backtest(data), before);
 });
+
+for (const d of [1, -1]) {
+  test("Prior alerts before final touch " + d, () => {
+    const o = {
+      dir: d === 1 ? "LONG" : "SHORT",
+      entry: 100,
+      sl: 100 - d * 6,
+      tp2: 100 + d * 10,
+    };
+    for (const [distance, stage] of [
+      [0, 0],
+      [5.99, 0],
+      [6, 1],
+      [8.5, 2],
+      [10, 0],
+      [11, 0],
+    ]) {
+      const v = ctx.profitProgress(o, 100 + d * distance);
+      assert.equal(v.stage, stage);
+      near(v.remaining, 10 - distance);
+    }
+    assert.equal(ctx.profitProgress(o, 100 + d * 5, 40, 50).stage, 2);
+  });
+}

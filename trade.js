@@ -119,13 +119,16 @@ function holding(o, m) {
     plan || state === "stop" || state === "target"
       ? guidance(state)
       : t("等待 K 线同步", "Waiting for candles");
-  return `<div class="row"><div class="eyebrow">${icon("pulse")}${short(o.sym)} · ${side(direction(o))} · ${o.lev}×</div>${button("log", i, t("操作记录", "Activity"), "text")}</div>
+  return `<div class="row"><div class="eyebrow">${icon("pulse")}${identity(o)} · ${o.lev}×</div>${button("log", i, t("操作记录", "Activity"), "text")}</div>
  <div><div class="hero ${ok ? tone(roi) : ""}">${ok ? pct(roi) : "—"}</div><small>${t("累计估算 · 未扣费", "Total est. before costs")} ${ok ? money(o, x.total) : ""} · ${fmtSize(o)}</small></div>
+ ${hitPanel(o, i)}
  <div class="strip"><div class="row"><h3 class="${["stop", "near", "reverse", "over"].includes(state) ? "down" : ""}">${ok ? statusNames()[state] : message(m)}</h3>${manage}</div><small>${ok ? planText : t("请核对交易所价格", "Check exchange prices")}</small></div>
  <div class="details">${detail(t("均价 / 目标", "Average / target"), num(o.entry) + " / " + num(o.tp2))}${detail(t("止损 / 距离", "Stop / distance"), num(o.sl) + " · " + (ok ? num((100 * Math.abs(o.sl - m.price)) / m.price) + "%" : "—"))}
  ${detail(t("止损时总盈亏", "Total at stop"), money(o, exposure(o, o.sl).stop))}
  ${detail(t("当前策略", "Strategy"), button("pick", i, (q ? name(q) : t("切换", "Switch")) + " ›", "text"))}</div>
- <div class="actions">${button("roll", i, t("滚仓", "Add"))}${button("cut", i, t("减仓", "Trim"))}${button("protect", i, t("止损 / 盈", "SL / TP"))}${button("end", i, t("平仓", "Exit"))}</div>`;
+ ${progressBar(o, m, i)}
+ <div class="row">${button("halfBE", i, t("减仓", "Trim ") + prefs().closePct + "% + " + t("移保本", "BE"), "text")}${button("be", i, t("移动保本", "Breakeven"), "text")}</div>
+ <div class="actions">${button("roll", i, t("滚仓", "Add"))}${button("cut", i, t("减仓", "Trim"))}${button("protect", i, t("止盈止损", "SL / TP"))}${button("end", i, t("平仓", "Exit"))}</div>`;
 }
 function manage(i) {
   const o = orders[i],
@@ -150,7 +153,7 @@ function manage(i) {
  }
  <div class="two">${button("be", i, t("移至成本价", "Stop at entry"))}${button("cut", i, t("模拟减仓", "Preview trim"))}</div>
  <small>${t("1R 固定为初次记录的风险。收益率按累计投入保证金估算，不含费用、滑点及强平。", "1R is fixed at initial risk. ROI uses cumulative margin, excluding fees, slippage and liquidation.")}</small>
- ${button("edit", i, t("更正录入信息", "Correct position details"), "text")}`,
+ ${button("edit", i, t("调整分批止盈及杠杆", "Edit TP1 and leverage"), "text")}`,
   );
 }
 const stepNames = () => ({
@@ -186,18 +189,30 @@ function activity(o) {
     m = market[o.sym];
   modal(
     short(o.sym) + " · " + t("操作记录", "Activity"),
-    steps
-      .map((s) => {
-        const q = m?.rows?.find((q) => q.id === s.strategy),
-          prev = m?.rows?.find((q) => q.id === s.prev);
-        return `<div class="strip details">${detail(new Date(s.at).toLocaleString(), stepNames()[s.kind])}
+    (o.touches || watch(o)?.hits || [])
+      .map(
+        (h) =>
+          "<small>" +
+          new Date(h.at).toLocaleString() +
+          " · " +
+          hitText(h) +
+          " · " +
+          num(h.level) +
+          "</small>",
+      )
+      .join("") +
+      steps
+        .map((s) => {
+          const q = m?.rows?.find((q) => q.id === s.strategy),
+            prev = m?.rows?.find((q) => q.id === s.prev);
+          return `<div class="strip details">${detail(new Date(s.at).toLocaleString(), stepNames()[s.kind])}
  ${s.price ? detail(t("成交价", "Fill"), num(s.price)) : ""}
  ${detail(t("仓位 / 均价", "Size / average"), fmtSize(o, s.qty) + " / " + num(s.entry))}
  ${detail(t("止损 / 目标", "Stop / target"), num(s.sl) + " / " + num(s.tp))}
  ${detail(t("已实现 / 止损总盈亏", "Realized / at stop"), money(o, s.realized) + " / " + money(o, s.stop))}
  <small>${s.prev ? esc(prev ? name(prev) : s.prev) + " → " : ""}${esc(q ? name(q) : s.strategy || "")}</small></div>`;
-      })
-      .join("") +
+        })
+        .join("") +
       (o.history || [])
         .slice()
         .reverse()
@@ -208,7 +223,7 @@ function activity(o) {
         .join("") || empty(t("暂无操作", "No changes")),
   );
 }
-function changeTrade(i, kind) {
+function changeTrade(i, kind, halfBE = false) {
   const o = orders[i],
     m = market[o.sym],
     live = fresh(m),
@@ -216,18 +231,28 @@ function changeTrade(i, kind) {
     d = direction(o),
     x = exposure(o, o.entry),
     plan = live ? position(o, m).plan : null;
+  const initialHits = pending(o).find((h) =>
+    ["stop", "target"].includes(h.kind),
+  );
   const size = ["roll", "cut"].includes(kind),
     auto = ["buffer", "trail"].includes(kind);
   if (auto && !plan) return toast(message(m));
   const stop = auto
     ? +(p - d * plan.buffer).toFixed(2)
-    : kind === "be"
-      ? o.entry
+    : kind === "be" || halfBE
+      ? +(
+          o.entry +
+          d *
+            Math.max(
+              d * (o.sl - o.entry),
+              (o.entry * prefs().beBufferPct) / 100,
+            )
+        ).toFixed(2)
       : o.sl;
   modal(
-    stepNames()[kind] + " · " + short(o.sym),
+    stepNames()[kind] + " · " + identity(o),
     `<form>
- ${size ? `<div class="two">${field("fill", t("实际成交价", "Actual fill"), p)}${field("fraction", t("占当前仓位 %", "% of current size"), kind === "roll" ? 20 : 50)}</div><div class="seg">${[10, 25, 33, 50, 75].map((v) => `<button type="button" data-pct="${v}">${v}%</button>`).join("")}</div>` : ""}
+ ${size ? `<div class="two">${field("fill", t("实际成交价", "Actual fill"), p)}${field("fraction", t("占当前仓位 %", "% of current size"), kind === "roll" ? prefs().rollPct : prefs().closePct)}</div><div class="seg">${[10, 25, 33, 50, 75].map((v) => `<button type="button" data-pct="${v}">${v}%</button>`).join("")}</div>` : ""}
  <div class="two">${field("stop", t("新止损", "New stop"), stop)}${field("goal", t("目标", "Target"), o.tp2)}</div>
  <div id="compare" class="strip details"></div><div id="warning" role="alert"></div>
  <small>${t("按填写价格试算，未扣费用。请核实实际成交和止损后再记录，不会向交易所下单。", "Preview before costs. Verify fills and stops before saving. No orders are sent.")}</small>
@@ -342,13 +367,25 @@ function changeTrade(i, kind) {
       );
       return;
     }
+    if (
+      kind === "protect" &&
+      !initialHits &&
+      pending(o).some((h) => ["stop", "target"].includes(h.kind))
+    ) {
+      $("#warning").textContent = t(
+        "刚刚已触价，请关闭后核对实际成交。",
+        "Level just touched. Close and verify fills first.",
+      );
+      return;
+    }
     record(next, kind, size ? +f.fill.value : null);
+    renewWatch(o, next, kind);
     orders[i] = next;
     save("vp_pinned_orders", orders);
     $("dialog").close();
     monitor(o.sym);
     render();
-    toast(t("已更新本地仓位", "Local position updated"));
+    if (!mainHit(next)) toast(t("已更新本地仓位", "Local position updated"));
   };
 }
 function entryPreview() {

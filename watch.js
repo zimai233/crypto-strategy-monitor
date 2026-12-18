@@ -1,0 +1,471 @@
+// A position has its own identity even if the pair, price and side match another trade.
+const watchKey = (o) => "pulse_watch_" + o.uid;
+const watches = new Map();
+let activeId,
+  compact = false;
+const prefs = () => ({
+  ...{ beBufferPct: 0.1, closePct: 50, rollPct: 20 },
+  ...read("vp_trade_prefs", {}),
+});
+function initPositions() {
+  let changed = false;
+  for (const o of orders) {
+    if (!o.uid) {
+      o.uid =
+        crypto.randomUUID?.() ||
+        Math.random().toString(36).slice(2) + Date.now();
+      o.since = Date.now();
+      changed = true;
+    }
+    if (!o.budget && o.origSl && o.origSl !== o.entry)
+      o.budget = Math.abs(o.entry - o.origSl) * (o.qty ?? 1);
+    if (!watches.has(o.uid))
+      watches.set(
+        o.uid,
+        read(watchKey(o), {
+          since: o.since || Date.now(),
+          hits: [],
+          armed: {},
+        }),
+      );
+  }
+  if (changed) save("vp_pinned_orders", orders);
+}
+const watch = (o) => watches.get(o.uid);
+const remember = (o) => save(watchKey(o), watch(o));
+const ticket = (o) => "#" + o.uid.slice(0, 5).toUpperCase();
+const tradeSide = (o) =>
+  direction(o) > 0 ? t("多单", "Long") : t("空单", "Short");
+const identity = (o) => short(o.sym) + " " + tradeSide(o) + " " + ticket(o);
+const pending = (o) => watch(o)?.hits.filter((h) => !h.ack) || [];
+const mainHit = (o) =>
+  pending(o).find((h) => ["stop", "target"].includes(h.kind)) ||
+  pending(o).find(isLead) ||
+  pending(o)[0];
+const targetName = (k) =>
+  k === "first"
+    ? t("分批止盈参考", "TP1 ref.")
+    : k === "target"
+      ? t("止盈", "Take profit")
+      : t("止损", "Stop loss");
+const hitText = (h) =>
+  h.kind === "early"
+    ? t("提前检查移动止盈", "Review take profit")
+    : h.kind === "urgent"
+      ? t("临近止盈，请核对挂单", "Near target · Check order")
+      : targetName(h.kind) + t("已触及", " touched");
+const firstLevel = (o) =>
+  o.first ??
+  (o.tp1 > 0 &&
+  (o.tp1 - o.entry) * direction(o) > 0 &&
+  (o.tp2 - o.tp1) * direction(o) > 0
+    ? o.tp1
+    : (o.entry + o.tp2) / 2);
+function boundaries(o) {
+  const d = direction(o),
+    first = firstLevel(o);
+  const levels = [
+    ["stop", o.sl, -d],
+    ["target", o.tp2, d],
+  ];
+  if (
+    !o.trimmed &&
+    !o.halfClosed &&
+    (first - o.entry) * d > 0 &&
+    (o.tp2 - first) * d > 0
+  )
+    levels.push(["first", first, d]);
+  return levels;
+}
+function checkTouches(o, lo, hi, at, range = false) {
+  const w = watch(o);
+  if (!w || at < w.since || !(lo > 0 && hi >= lo)) return;
+  let changed = false;
+  for (const [kind, level, d] of boundaries(o)) {
+    const beyond = d > 0 ? hi >= level : lo <= level;
+    if (!beyond) {
+      if (
+        !range &&
+        w.armed[kind] === false &&
+        !pending(o).some((h) => h.kind === kind)
+      ) {
+        w.armed[kind] = true;
+        w.after ??= {};
+        w.after[kind] = at;
+        changed = true;
+      }
+      continue;
+    }
+    if (
+      w.armed[kind] === false ||
+      at < (w.after?.[kind] || 0) ||
+      pending(o).some((h) => h.kind === kind)
+    )
+      continue;
+    if (
+      kind === "first" &&
+      (pending(o).some((h) => h.kind === "target") || w.armed.target === false)
+    )
+      continue;
+    if (kind !== "first")
+      for (const lead of pending(o).filter(isLead)) lead.ack = Date.now();
+    const h = { kind, level, at, range, price: range ? level : hi };
+    w.hits.unshift(h);
+    w.hits = w.hits.slice(0, 60);
+    w.armed[kind] = false;
+    changed = true;
+    notify({
+      sym: o.sym,
+      uid: o.uid,
+      state: kind,
+      level,
+      price: h.price,
+      entry: o.entry,
+      dir: direction(o),
+      touch: true,
+      range,
+      eventAt: at,
+    });
+  }
+  if (changed) remember(o);
+}
+function resolveHits(o, action) {
+  const w = watch(o);
+  for (const h of pending(o)) {
+    h.ack = Date.now();
+    h.action = action;
+  }
+  w.since = Date.now();
+  remember(o);
+}
+function renewWatch(old, next, kind) {
+  const w = watch(old);
+  if (next.tp2 !== old.tp2 || next.entry !== old.entry) {
+    w.stage = 0;
+    for (const lead of pending(old).filter(isLead)) lead.ack = Date.now();
+  }
+  if (kind === "cut") {
+    resolveHits(old, "cut");
+    next.trimmed = true;
+  }
+  for (const [k, v] of boundaries(next)) {
+    if (boundaries(old).find((b) => b[0] === k)?.[1] !== v) {
+      w.armed[k] = true;
+      for (const h of pending(old).filter((x) => x.kind === k)) {
+        h.ack = Date.now();
+        h.action = "levels";
+      }
+    }
+  }
+  w.since = Date.now();
+  remember(old);
+}
+// Recheck full one-minute candles only. Never attribute a pre-entry wick to a new position.
+async function recover(s) {
+  const m = market[s],
+    list = orders.filter((o) => o.sym === s);
+  if (!list.length || m.recovering) return;
+  const now = Date.now(),
+    start = Math.max(
+      now - 12 * 3600000,
+      Math.min(
+        ...list.map((o) => Math.max(watch(o).since, watch(o).checked || 0)),
+      ),
+    );
+  if (now - start < 60000) return;
+  m.recovering = true;
+  try {
+    const bars = parseK(
+      await get(
+        "klines?symbol=" +
+          s +
+          "&interval=1m&startTime=" +
+          Math.floor(start) +
+          "&limit=725",
+      ),
+    );
+    if (!bars.length || bars.at(-1).t < now - 120000) return;
+    for (const o of list) {
+      if (!orders.includes(o)) continue;
+      const w = watch(o);
+      for (const b of bars)
+        if (b.t >= Math.max(w.since, w.checked || 0) && b.t + 60000 <= now)
+          checkTouches(o, b.l, b.h, b.t, true);
+      w.checked = Math.floor(now / 60000) * 60000;
+      remember(o);
+    }
+    render();
+  } catch {
+  } finally {
+    m.recovering = false;
+  }
+}
+function currentOrder() {
+  return (
+    orders.find((o) => o.sym === sym && o.uid === activeId) ||
+    orders.find((o) => o.sym === sym)
+  );
+}
+function chooseOrder(o) {
+  activeId = o.uid;
+  sym = o.sym;
+  page = "home";
+  compact = false;
+  $("dialog").close();
+  render();
+  $(".chosen")?.scrollIntoView({ block: "nearest", inline: "center" });
+  window.scrollTo(0, 0);
+}
+function positionBoard() {
+  const current = currentOrder(),
+    waiting = orders.filter((o) => pending(o).length);
+  waiting.sort((a, b) => priority(b) - priority(a));
+  const n = waiting.length,
+    hot = waiting[0] || current || orders[0];
+  const offset = $(".book")?.scrollLeft || 0,
+    top = $(".book")?.scrollTop || 0;
+  const quick = button("toolbox", 0, t("工具", "Tools") + " ›", "text");
+  html(
+    "#portfolio",
+    `<div class="row portfolioTitle"><h3>${t("我的持仓", "Positions")} <span class="count">${orders.length}</span></h3><div class="inline">${n ? button("pending", 0, n + t(" 笔提醒", " alerts"), "attention") : ""}${quick}${orders.length ? button("fold", 0, compact ? t("展开", "Show") : t("收起", "Hide"), "text") : ""}</div></div>` +
+      (!orders.length
+        ? `<small>${t("当前空仓 · 已在交易所开单？录入后开始盯盘。", "No positions · Add your exchange fills to start tracking.")}</small>`
+        : compact
+          ? ""
+          : `<div class="book">${orders
+              .map((o, i) => {
+                const m = market[o.sym],
+                  ok = fresh(m),
+                  h = mainHit(o),
+                  p = ok ? position(o, m) : null;
+                return `<button class="ticket ${o === current && page === "home" ? "chosen" : ""}" data-do="selectOrder" data-id="${i}">
+ <span class="ticketHead">${token(o.sym)} <b>${short(o.sym)}</b> <strong class="${tone(direction(o))}">${tradeSide(o)} ${o.lev}×</strong> <small>${ticket(o)}</small><b class="result ${p ? tone(p.roi) : ""}">${p ? pct(p.roi) : "—"}</b></span>
+ <span class="ticketNumbers">${metric(t("均价", "Average"), num(o.entry))}${metric(t("现价", "Last"), ok ? num(m.price) : "—")}${metric(t("止盈", "TP"), num(o.tp2))}${metric(t("止损", "SL"), num(o.sl))}</span>
+ <span class="ticketFoot"><small class="${h ? "urgent" : ""}">${h ? hitText(h) + t(" · 待核对", " · Review") : ok ? statusNames()[p.state] : t("行情暂停", "Feed paused")}</small><small>${o === current && page === "home" ? t("当前查看", "Selected") : t("查看持仓 ›", "Open ›")}</small></span></button>`;
+              })
+              .join("")}</div>`),
+  );
+  if ($(".book")) {
+    $(".book").scrollLeft = offset;
+    $(".book").scrollTop = top;
+  }
+  const floating = $("#floating");
+  floating.hidden = !hot || (!n && page === "home" && scrollY < 440);
+  if (hot) {
+    const m = market[hot.sym],
+      hit = mainHit(hot);
+    html(
+      "#floating",
+      button(
+        hit ? "pending" : "selectOrder",
+        orders.indexOf(hot),
+        identity(hot) +
+          " · " +
+          (hit
+            ? hitText(hit) + " · " + t("核对", "Review")
+            : fresh(m)
+              ? pct(position(hot, m).roi)
+              : t("行情暂停", "Paused")) +
+          " ›",
+        hit ? "attention" : "outline",
+      ),
+    );
+  }
+}
+function pendingList() {
+  modal(
+    t("持仓提醒", "Position alerts"),
+    "<small>" +
+      t(
+        "含提前提醒及现货触价记录。请核对交易所实际成交，系统不会自动平仓。",
+        "Includes early warnings and spot touches. Check actual exchange fills. No automatic exits.",
+      ) +
+      "</small>" +
+      orders
+        .map((o, i) =>
+          pending(o).length
+            ? `<div class="strip details"><h3>${identity(o)}</h3>${pending(o)
+                .map((h) =>
+                  detail(
+                    hitText(h),
+                    num(h.level) +
+                      " · " +
+                      time(h.at) +
+                      (h.range ? t(" 分钟线", " 1m") : ""),
+                  ),
+                )
+                .join(
+                  "",
+                )}<div class="two">${button("selectOrder", i, t("查看持仓", "View"))}${button("end", i, t("记录平仓", "Record exit"))}</div></div>`
+            : "",
+        )
+        .join(""),
+  );
+}
+function hitPanel(o, i) {
+  const hits = pending(o);
+  if (!hits.length) return "";
+  if (isLead(mainHit(o))) return leadPanel(o, i, mainHit(o));
+  return `<div class="hitBox details">${hits.map((h) => `<div class="row"><strong>${hitText(h)} · ${num(h.level)}</strong><small>${time(h.at)}${h.range ? " · 1m" : ""}</small></div>`).join("")}<small>${t("现货触价，请核对交易所成交。", "Spot touched. Check exchange fills.")}</small>
+ <div class="actions">${button("end", i, t("已平仓", "Closed"))}${button("cut", i, t("部分成交", "Partial"))}${button("ack", i, t("仍持有", "Still open"))}</div></div>`;
+}
+function toolbox() {
+  const v = prefs(),
+    l = thresholds();
+  modal(
+    t("盯盘工具", "Monitor tools"),
+    `<h3>${t("移动止盈预警", "TP alerts")}</h3><form><small>${t("按均价到止盈价的进度提醒。行情跳空可能越过预警线。", "Based on progress from entry to TP. Price gaps may skip alerts.")}</small><div class="two">${field("early", t("提前提醒 %", "Early %"), l.early)}${field("urgent", t("临近提醒 %", "Near %"), l.urgent)}</div><h3>${t("快捷操作偏好", "Quick action defaults")}</h3><div class="two">${field("closePct", t("减仓比例 %", "Trim %"), v.closePct)}${field("rollPct", t("滚仓比例 %", "Add %"), v.rollPct)}</div><label>${t("保本缓冲 %", "Breakeven buffer %")}<input name="beBufferPct" type="number" min="0" max="5" step="any" required value="${+v.beBufferPct}"></label>${submit(t("保存偏好", "Save preferences"))}</form>
+ <h3>${t("经典工具", "Classic tools")}</h3>
+ <div class="two">${[
+   ["weatherGrid", "行情月历", "Calendar"],
+   ["outlookVerdict", "多维行情", "Market factors"],
+   ["newsList", "市场快讯", "News"],
+   ["lbRegimeBanner", "策略排行", "Rankings"],
+   ["simBtn", "模拟盘", "Simulator"],
+   ["calcOutput", "仓位计算器", "Calculator"],
+ ]
+   .map(
+     ([anchor, cn, en]) =>
+       `<a class="outline toolLink" href="./classic.html#${anchor}">${t(cn, en)} ↗</a>`,
+   )
+   .join("")}</div>
+ <small>${t("经典版沿用原策略。为保留新版的加减仓明细，请在新版管理持仓。", "Classic uses legacy rules. Manage positions in Pulse to retain individual fills.")}</small>${button("settings", 0, t("声音与通知设置", "Sound and notifications"))}`,
+  );
+  const f = $("form").elements;
+  f.early.max = 98;
+  f.urgent.max = 99;
+  f.urgent.oninput = f.early.oninput = () =>
+    f.urgent.setCustomValidity(
+      +f.urgent.value > +f.early.value
+        ? ""
+        : t("临近提醒必须大于提前提醒", "Near must exceed early"),
+    );
+  f.closePct.max = 99;
+  f.rollPct.max = 100;
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    save("pulse_lead", { early: +f.early.value, urgent: +f.urgent.value });
+    save("vp_trade_prefs", {
+      closePct: +f.closePct.value,
+      rollPct: +f.rollPct.value,
+      beBufferPct: +f.beBufferPct.value,
+    });
+    $("dialog").close();
+    render();
+    toast(t("偏好已保存", "Preferences saved"));
+  };
+}
+window.addEventListener(
+  "scroll",
+  () => {
+    const el = $("#floating");
+    if (el)
+      el.hidden =
+        !orders.length ||
+        (!orders.some((o) => mainHit(o)) && page === "home" && scrollY < 440);
+  },
+  { passive: true },
+);
+window.addEventListener("storage", (e) => {
+  if (e.key?.startsWith("pulse_watch_") && e.newValue) {
+    const uid = e.key.slice(12);
+    watches.set(uid, JSON.parse(e.newValue));
+    render();
+  }
+  if (e.key === "pulse_alerts") {
+    alerts = read("pulse_alerts", []);
+    unread = true;
+    render();
+  }
+});
+
+const thresholds = () => read("pulse_lead", { early: 60, urgent: 85 });
+function progressFor(o, p) {
+  const { early, urgent } = thresholds();
+  return profitProgress(o, p, early, urgent);
+}
+function checkLead(o, m) {
+  const w = watch(o),
+    p = progressFor(o, m.price);
+  if (
+    !p?.stage ||
+    p.stage <= (w.stage || 0) ||
+    pending(o).some((h) => ["stop", "target"].includes(h.kind))
+  )
+    return;
+  w.stage = p.stage;
+  const kind = p.stage === 2 ? "urgent" : "early";
+  w.hits = w.hits.filter((h) => !isLead(h) || h.ack);
+  w.hits.unshift({ kind, at: Date.now(), level: o.tp2, price: m.price });
+  w.hits = w.hits.slice(0, 60);
+  remember(o);
+  notify({
+    sym: o.sym,
+    uid: o.uid,
+    state: kind,
+    entry: o.entry,
+    dir: direction(o),
+    price: m.price,
+    level: o.tp2,
+    touch: true,
+  });
+}
+function priority(o) {
+  return (
+    { stop: 5, target: 4, urgent: 3, early: 2, first: 1 }[mainHit(o)?.kind] || 0
+  );
+}
+const isLead = (h) => ["early", "urgent"].includes(h.kind);
+function leadPanel(o, i, h) {
+  const m = market[o.sym],
+    ok = fresh(m),
+    p = ok ? progressFor(o, m.price) : null;
+  return `<div class="hitBox details"><h3>${hitText(h)}</h3>
+ ${detail(t("记录的止盈价", "TP level"), num(o.tp2))}
+ ${detail(t("现价 / 剩余距离", "Price / gap"), p ? num(m.price) + " / " + num(p.remaining) + " USDT" : "—")}
+ <small>${t("若要继续持有，请先在交易所核对止盈挂单。只改本地记录无法阻止成交。", "To stay open, check the exchange TP order first. Local edits cannot prevent a fill.")}</small>
+ <div class="two">${button("moveTP", i, t("预览移动止盈", "Review TP"), "primary")}${button("seen", i, t("保留原目标", "Keep target"))}</div></div>`;
+}
+function moveTP(i) {
+  const o = orders[i],
+    m = market[o.sym],
+    d = direction(o);
+  if (!fresh(m) || !m.ready || !current(m)) return toast(message(m));
+  if (pending(o).some((h) => ["target", "stop"].includes(h.kind)))
+    return pendingList();
+  if ((m.price - o.tp2) * d >= 0 || (m.price - o.sl) * d <= 0)
+    return toast(
+      t("已越过止盈或止损，请先核实成交", "Level crossed. Verify fills first."),
+    );
+  const plan = position(o, m).plan,
+    trail = plan.canTrail ? plan.trail : o.sl;
+  changeTrade(i, "protect");
+  const f = $("form").elements;
+  const block = document.createElement("div");
+  block.className = "strip details";
+  block.innerHTML = `<h3>${identity(o)} · ${t("移动止盈", "Review TP")}</h3>
+ ${detail(t("现价 / 当前目标", "Last / current TP"), num(m.price) + " / " + num(o.tp2))}
+ <small>${plan.reversed || m.context.hot ? t("方向冲突或波动较大，请谨慎延长目标。", "Mixed trend or high volatility. Recheck before extending.") : t("可试算目标延长半个小时级 ATR，或保留原目标。", "Preview extending by half a 1h ATR or keep the target.")}</small>
+ <button type="button" id="extend" class="outline">${t("试算新目标", "Preview target")} · ${num(o.tp2 + d * m.context.atr * 0.5)}</button>
+ ${plan.canTrail ? `<button type="button" id="tighten" class="outline">${t("同步锁盈止损", "Preview trailing stop")} · ${num(trail)}</button>` : ""}
+ <strong>${t("先在交易所修改挂单，确认后再同步本地。", "Update the exchange order first, then sync locally.")}</strong>`;
+  $("form").prepend(block);
+  $("#extend").onclick = () => {
+    f.goal.value = (o.tp2 + d * m.context.atr * 0.5).toFixed(2);
+    f.goal.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  if ($("#tighten"))
+    $("#tighten").onclick = () => {
+      f.stop.value = trail.toFixed(2);
+      f.stop.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+}
+function progressBar(o, m, i) {
+  const p = progressFor(o, fresh(m) ? m.price : o.entry);
+  if (!p) return "";
+  const tp1 = boundaries(o).find((b) => b[0] === "first");
+  return `<div class="profitTrack"><div class="row"><small>${t("止盈进度", "TP progress")} · ${fresh(m) ? num(Math.max(0, p.progress), 0) + "%" : "—"}</small>${button("moveTP", i, t("移动止盈 ›", "Move TP ›"), "text")}</div>
+ <div class="meter"><div style="width:${Math.max(0, Math.min(100, p.progress))}%"></div></div>
+ <div class="row"><small>${t("预警", "Early")} ${num(p.first)}</small><small>${t("临近", "Near")} ${num(p.last)}</small></div>
+ ${tp1 ? detail(t("分批止盈参考", "TP1 ref."), num(tp1[1])) : ""}</div>`;
+}

@@ -15,18 +15,18 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #090e16;
-  --card: #111925;
-  --ink: #f1f5ff;
-  --sub: #abb9ce;
-  --dim: #91a1b8;
-  --line: #243142;
-  --green: #45e0b7;
-  --red: #ff718c;
-  --soft: #12322f;
-  --blue: #93a5ff;
-  --grid: #202b39;
-  --shade: #192331;
+  --bg: #080808;
+  --card: #111111;
+  --ink: #f3f3f3;
+  --sub: #b3b3b3;
+  --dim: #929292;
+  --line: #292929;
+  --green: #5ed4a3;
+  --red: #ff797e;
+  --soft: #1a2922;
+  --blue: #c0c7ed;
+  --grid: #262626;
+  --shade: #1b1b1b;
   color-scheme: dark;
 }
 * {
@@ -344,7 +344,7 @@ footer {
   gap: 18px;
   position: relative;
   overflow: hidden;
-  background: linear-gradient(145deg, #22ceb810, transparent 55%), var(--card);
+  background: var(--card);
 }
 h2,
 h3,
@@ -718,7 +718,7 @@ input {
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="auto"] {
-    background: #090e16;
+    background: #080808;
   }
 }
 
@@ -800,5 +800,504 @@ form .seg {
   }
   .actions button {
     font-size: 12px;
+  }
+}
+
+#portfolio {
+  margin: 0 0 18px;
+  padding: 15px 20px 18px;
+  border-radius: 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.portfolioTitle {
+  margin-bottom: 6px;
+}
+.count {
+  font-size: 13px;
+  color: var(--green);
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 3px 8px;
+  margin-left: 4px;
+}
+.book {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 12px;
+  max-height: 317px;
+  overflow: auto;
+}
+.ticket {
+  display: grid;
+  gap: 12px;
+  padding: 15px 17px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  min-width: 0;
+  text-align: left;
+  justify-content: stretch;
+}
+.ticketHead,
+.ticketFoot,
+.ticketNumbers {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.ticketHead .result {
+  font-size: 18px;
+  margin-left: auto;
+}
+.ticketNumbers b {
+  display: block;
+  font-size: 15px;
+}
+.ticketNumbers small {
+  font-size: 12px;
+}
+.ticket.chosen {
+  border-color: var(--green);
+  background: linear-gradient(115deg, var(--soft), transparent);
+}
+.ticketFoot {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.ticketFoot small:last-child,
+.ticket.chosen .ticketFoot small {
+  color: var(--green);
+}
+.attention,
+.hitBox {
+  background: #fff2d2;
+  color: #734207;
+  border: 1px solid #e1a03f;
+  border-radius: 12px;
+}
+.attention:hover {
+  color: #472701;
+  background: #ffdf98;
+}
+.hitBox {
+  padding: 14px;
+}
+.hitBox small {
+  color: inherit;
+}
+.hitBox .outline {
+  background: #fffaf1;
+  color: #603908;
+}
+.hitBox .actions {
+  grid-template-columns: repeat(3, 1fr);
+}
+.hitBox .actions button:last-child {
+  color: #674405;
+}
+.urgent {
+  color: #b25c00 !important;
+}
+[data-theme="dark"] .urgent {
+  color: #ffbf61 !important;
+}
+[data-theme="dark"] .hitBox {
+  background: #372b1c;
+  color: #ffcf81;
+}
+[data-theme="dark"] .hitBox .outline {
+  background: #2e261b;
+  color: #ffdf98;
+}
+#floating {
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  right: 3%;
+  z-index: 8;
+  max-width: 94%;
+}
+#floating button {
+  min-height: 48px;
+  box-shadow: 0 5px 28px #03081828;
+  padding-inline: 18px;
+  font-size: 14px;
+}
+#floating:not([hidden]) ~ #toast {
+  bottom: 85px;
+}
+body:has(#floating:not([hidden])) {
+  padding-bottom: 76px;
+}
+.marketPlan {
+  margin-top: 16px;
+  padding-block: 14px;
+}
+.profitTrack {
+  display: grid;
+  gap: 6px;
+}
+.meter {
+  height: 6px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--line);
+}
+.meter div {
+  height: 100%;
+  background: var(--green);
+}
+.toolLink {
+  text-decoration: none;
+  border-radius: 10px;
+  padding: 10px;
+  text-align: center;
+}
+#focus:has(.profitTrack) {
+  gap: 12px;
+}
+.grid:has(.profitTrack) #market {
+  display: flex;
+  flex-direction: column;
+}
+.grid:has(.profitTrack) #plot {
+  flex: 1 0 258px;
+}
+@media (max-width: 790px) {
+  #portfolio {
+    padding: 8px 12px 12px;
+    margin-bottom: 12px;
+  }
+  .portfolioTitle h3 {
+    font-size: 14px;
+  }
+  .portfolioTitle .inline {
+    gap: 4px;
+  }
+  .portfolioTitle button {
+    padding: 4px;
+    font-size: 12px;
+    min-height: 34px;
+  }
+  .book {
+    display: flex;
+    overflow: auto;
+    scroll-snap-type: x proximity;
+  }
+  .ticket {
+    flex: 0 0 96%;
+    padding: 10px;
+    gap: 8px;
+    scroll-snap-align: start;
+  }
+  .ticket:only-child {
+    flex-basis: 100%;
+  }
+  .ticketNumbers b {
+    font-size: 13px;
+  }
+  .ticketHead .result {
+    font-size: 15px;
+  }
+  .ticketHead {
+    gap: 5px;
+  }
+  .ticketHead .token {
+    width: 20px;
+    height: 20px;
+  }
+  .ticketFoot small {
+    font-size: 11px;
+  }
+  .grid:has(.profitTrack) #plot {
+    flex-basis: 210px;
+  }
+  #floating {
+    left: 4%;
+    right: 4%;
+  }
+  #floating button {
+    width: 100%;
+    font-size: 13px;
+    padding-inline: 7px;
+  }
+  #focus .eyebrow {
+    font-size: 13px;
+  }
+  .hitBox {
+    padding: 10px;
+  }
+}
+@media (max-width: 380px) {
+  .ticketHead .token,
+  .ticketNumbers > div:nth-child(2) {
+    display: none;
+  }
+  .ticketHead b,
+  .ticketHead strong {
+    font-size: 12px;
+  }
+  .ticketHead .result {
+    font-size: 14px;
+  }
+  .portfolioTitle {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .ticketNumbers b {
+    font-size: 12px;
+  }
+}
+
+/* Flat, high-contrast trading workspace */
+header {
+  background: var(--bg);
+}
+nav .active,
+.eyebrow,
+.text,
+.strip button,
+.backdrop span:last-child,
+.ticketFoot small:last-child,
+.ticket.chosen .ticketFoot small {
+  color: var(--ink);
+}
+nav .active:after {
+  background: var(--ink);
+  height: 2px;
+}
+.brand svg {
+  width: 30px;
+  height: 30px;
+}
+nav .icon,
+.eyebrow .icon,
+.backdrop .icon {
+  display: none;
+}
+.card,
+dialog,
+#portfolio {
+  border-radius: 12px;
+  box-shadow: none;
+}
+#portfolio {
+  background: transparent;
+  padding: 0 0 16px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.portfolioTitle {
+  margin-bottom: 8px;
+}
+.count {
+  background: var(--shade);
+  color: var(--sub);
+  border-radius: 4px;
+}
+.ticket,
+.coin,
+.seg,
+.outline,
+.strip,
+.primary,
+input,
+select,
+.hitBox,
+.attention {
+  border-radius: 7px;
+}
+.ticket,
+.coin {
+  background: var(--card);
+}
+.ticket.chosen,
+.coin.active {
+  border-color: var(--sub);
+  background: var(--shade);
+}
+.ticketHead .token {
+  display: none;
+}
+.ticketNumbers b {
+  font-weight: 500;
+}
+.primary,
+.primary:hover {
+  background: var(--ink);
+  color: var(--bg);
+}
+.primary:hover {
+  opacity: 0.85;
+}
+.lead {
+  max-width: 100%;
+  min-height: 0;
+}
+.hero {
+  font-size: 28px;
+  font-weight: 600;
+}
+#focus .text,
+.text {
+  font-weight: 500;
+}
+#focus .strip:not(.hitBox) {
+  background: transparent;
+  border-radius: 0;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+#focus .strip h3 {
+  font-size: 15px;
+}
+#focus .strip .row {
+  margin-bottom: 3px;
+}
+[data-theme="dark"] .hitBox {
+  background: #211c12;
+  border: 1px solid #66512c;
+  color: #ffd287;
+}
+[data-theme="dark"] .hitBox .actions button:last-child {
+  color: #ffde9d;
+}
+[data-theme="dark"] .attention {
+  background: #302511;
+  color: #ffce74;
+  border-color: #755722;
+}
+#flash:not(:empty) {
+  background: #ffcd76;
+  color: #201400;
+  padding: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.ranking {
+  display: grid;
+  grid-template-columns: 32px 2fr repeat(4, 1fr) 20px;
+  align-items: center;
+  gap: 8px;
+  text-align: right;
+}
+.ranking strong,
+.headings span:nth-child(2),
+.ranking > span:first-child {
+  text-align: left;
+}
+.ranking .icon {
+  justify-self: end;
+}
+.ranking.line > span:last-of-type {
+  text-align: right;
+}
+.headings,
+.headings button,
+.rankTitle h2 small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sub);
+}
+.headings button {
+  justify-content: flex-end;
+  padding-inline: 0;
+}
+.rankTitle h2 small {
+  display: inline;
+  margin-left: 10px;
+}
+.tiny {
+  display: none;
+}
+.method {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.fills {
+  max-height: 240px;
+  overflow: auto;
+}
+.fillRow {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+summary {
+  cursor: pointer;
+}
+#floating button {
+  box-shadow: 0 3px 14px #0002;
+}
+@media (max-width: 790px) {
+  #switcher {
+    margin-block: 15px 8px;
+  }
+  #portfolio {
+    padding-bottom: 12px;
+  }
+  .ticket {
+    flex-basis: 92%;
+  }
+  .portfolioTitle h3 {
+    font-size: 15px;
+  }
+  .rankTitle {
+    flex-wrap: wrap;
+  }
+  .rankTitle h2 {
+    font-size: 17px;
+  }
+  .ranking {
+    grid-template-columns: 17px minmax(0, 1fr) 50px 57px 14px;
+    gap: 4px;
+  }
+  .ranking .large {
+    display: none;
+  }
+  .tiny {
+    display: inline;
+  }
+  .ranking strong {
+    font-size: 13px;
+  }
+  .ranking small {
+    font-size: 11px;
+  }
+  .rankTitle .seg {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .rankTitle .seg button {
+    flex: 1;
+  }
+  #focus .strip:not(.hitBox) {
+    padding-block: 10px;
+  }
+  .hero {
+    font-size: 24px;
+  }
+  .hitBox .actions button {
+    padding-inline: 1px;
+  }
+  .ticketHead .result {
+    font-size: 15px;
+  }
+}
+
+.mobileSort {
+  display: none;
+}
+@media (max-width: 790px) {
+  .mobileSort {
+    display: flex;
+    gap: 10px;
+  }
+  .mobileSort button {
+    font-size: 12px;
+    color: var(--sub);
+    padding: 2px 0;
+    min-height: 30px;
   }
 }

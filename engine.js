@@ -454,17 +454,24 @@ function scan(data, tf, i) {
   );
   return results;
 }
-function backtest(data) {
+function backtest(data, days = 7) {
   const stats = {};
   for (const tf of ["1h", "15m"]) {
     const bars = data[tf].bars;
     for (
-      let i = bars.length - 1 - (168 * hour) / intervals[tf];
+      let i = bars.length - 1 - (days * 24 * hour) / intervals[tf];
       i < bars.length - 1;
       i++
     ) {
       for (const q of scan(data, tf, i)) {
-        const s = (stats[q.id] ??= { n: 0, w: 0, net: 0 });
+        const s = (stats[q.id] ??= {
+          n: 0,
+          w: 0,
+          net: 0,
+          peak: 0,
+          dd: 0,
+          trades: [],
+        });
         const pos = s.pos,
           b = bars[i];
         if (pos) {
@@ -476,6 +483,16 @@ function backtest(data) {
           s.n++;
           s.w += Number(result > 0);
           s.net += result;
+          s.peak = Math.max(s.peak, s.net);
+          s.dd = Math.max(s.dd, s.peak - s.net);
+          s.trades.push({
+            start: pos.end,
+            end: q.end,
+            dir: pos.dir,
+            entry: pos.entry,
+            exit: stop ? pos.sl : pos.tp,
+            result,
+          });
           s.pos = null;
         }
         if (q.signal) s.pos = q;

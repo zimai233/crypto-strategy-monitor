@@ -14,21 +14,23 @@
           localStorage.vp_theme || "auto";
       } catch {}
     </script>
-    <link rel="stylesheet" href="style.css" />
-    <script defer src="engine.js"></script>
-    <script defer src="risk.js"></script>
-    <script defer src="trade.js"></script>
-    <script defer src="app.js"></script>
+    <link rel="stylesheet" href="style.css?v=2" />
+    <script defer src="engine.js?v=2"></script>
+    <script defer src="risk.js?v=2"></script>
+    <script defer src="trade.js?v=2"></script>
+    <script defer src="watch.js?v=2"></script>
+    <script defer src="rank.js?v=2"></script>
+    <script defer src="app.js?v=2"></script>
   </head>
   <body>
     <header>
       <div class="wrap">
         <strong class="brand"
           ><svg width="36" height="36" viewBox="0 0 36 36">
-            <rect width="36" height="36" rx="11" fill="var(--mint)" />
+            <rect width="36" height="36" rx="8" fill="var(--ink)" />
             <path
               d="M5 19h7l4-11 5 20 4-12 2 3h4"
-              stroke="#072c27"
+              stroke="var(--bg)"
               stroke-width="2.6"
               stroke-linecap="round"
               stroke-linejoin="round"
@@ -42,10 +44,15 @@
     </header>
     <main class="wrap">
       <div id="switcher"></div>
+      <section id="portfolio"></section>
       <div id="content"></div>
       <footer></footer>
     </main>
-    <dialog><div id="modal"></div></dialog>
+    <dialog>
+      <div id="flash" role="alert"></div>
+      <div id="modal"></div>
+    </dialog>
+    <aside id="floating" hidden></aside>
     <div id="toast" role="status"></div>
   </body>
 </html>

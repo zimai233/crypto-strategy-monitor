@@ -178,3 +178,25 @@ function sizePlan({ equity, riskPct, margin, cap, cost, entry, sl, tp, dir }) {
     limited: needed > margin * lev,
   };
 }
+
+function profitProgress(o, price, early = 60, urgent = 85) {
+  const d = direction(o),
+    span = d * (o.tp2 - o.entry),
+    remaining = d * (o.tp2 - price);
+  if (!(span > 0)) return null;
+  const progress = 100 * (1 - remaining / span);
+  return {
+    progress,
+    remaining,
+    first: o.entry + (d * span * early) / 100,
+    last: o.entry + (d * span * urgent) / 100,
+    stage:
+      remaining <= 0 || d * (price - o.sl) <= 0
+        ? 0
+        : progress + 1e-8 >= urgent
+          ? 2
+          : progress + 1e-8 >= early
+            ? 1
+            : 0,
+  };
+}

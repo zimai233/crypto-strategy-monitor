@@ -547,6 +547,7 @@
   </style>
 </head>
 <body>
+<a href="./" style="position:fixed;bottom:18px;left:14px;z-index:9999;border-radius:12px;background:#46e2ba;color:#102923;padding:10px 16px;text-decoration:none;font-weight:600">← Pulse</a>
   <div class="page">
     <!-- Header -->
     <header class="topbar">
@@ -2982,5 +2983,9 @@
     setInterval(loadNews, 180000);
     setInterval(updateTimers, 1000);
   </script>
-</body>
+<script>
+window.addEventListener('load',()=>{
+if(['#lbRegimeBanner','#simBtn'].includes(location.hash))document.getElementById('simBtn').click()
+})
+</script></body>
 </html>

@@ -81,7 +81,6 @@ const token = (s) =>
   s === coins[0]
     ? '<span class="token">₿</span>'
     : '<span class="token eth"><svg width="70%" viewBox="0 0 20 26"><path fill="#fff" d="M10 0 2 13l8 5 8-5z M2 15l8 11 8-11-8 5z"/><path fill="#c7d5ff" d="M10 0v18l8-5z M10 20v6l8-11z"/></svg></span>';
-const radar = `<svg class="radar" viewBox="-100 -100 200 200" fill="none"><defs><linearGradient id="s"><stop stop-color="currentColor" stop-opacity="0"/><stop offset="1" stop-color="currentColor" stop-opacity=".38"/></linearGradient></defs><g stroke="currentColor" opacity=".28">${[21, 41, 61, 81, 96].map((r) => `<circle r="${r}"/>`).join("")}<path d="M-96 0H96M0-96V96M-68-68 68 68M68-68-68 68" stroke-dasharray="3 4"/></g><path d="M0 0-79 16A81 81 0 0 0-30 75Z" fill="url(#s)"/><path d="M0 0-30 75" stroke="currentColor"/><g fill="currentColor"><circle r="4"/><circle cx="-23" cy="56" r="4"/><circle cx="-23" cy="56" r="9" opacity=".2"/><circle cx="-49" cy="-19" r="3"/></g></svg>`;
 window.addEventListener("storage", (ev) => {
   if (
     ["vp_pinned_orders", "vp_trade_reviews", "pulse_selected"].includes(ev.key)
@@ -123,6 +122,8 @@ function html(sel, str) {
   }
 }
 function render() {
+  initPositions();
+  positionBoard();
   const m = market[sym],
     ok = fresh(m);
   html(
@@ -130,7 +131,7 @@ function render() {
     ["home", "lab", "history"]
       .map(
         (p, i) =>
-          `<button data-do="${p}" class="${p === page ? "active" : ""}">${icon(p)}${[t("盯盘", "Monitor"), t("策略库", "Strategies"), t("复盘", "Journal")][i]}</button>`,
+          `<button data-do="${p}" class="${p === page ? "active" : ""}">${icon(p)}${[t("盯盘", "Monitor"), t("策略排行", "Rankings"), t("复盘", "Journal")][i]}</button>`,
       )
       .join(""),
   );
@@ -168,7 +169,7 @@ function render() {
         rows
           .map(
             (o) =>
-              `<button class="line" data-do="review" data-id="${reviews.indexOf(o)}"><strong>${side(o.dir === "LONG" ? 1 : -1)} · ${+o.lev}×<small>${esc(o.time)}</small></strong><span class="hide">${t("开仓", "Entry")}<br>${num(o.entry)}</span><span>${t("平仓", "Exit")}<br>${num(o.exitPrice)}</span><span class="${tone(o.roiPct)}">${pct(o.roiPct)}<small>${o.steps ? money(o, o.realized) : ""}</small></span>${icon("right")}</button>`,
+              `<button class="line" data-do="review" data-id="${reviews.indexOf(o)}"><strong>${side(o.dir === "LONG" ? 1 : -1)} · ${+o.lev}×<small>${esc(o.time)}</small></strong><span class="hide">${t("开仓", "Entry")}<br>${num(o.entry)}</span><span>${o.reason === "target" ? t("止盈", "TP") : o.reason === "stop" ? t("止损", "SL") : t("平仓", "Exit")}<br>${num(o.exitPrice)}</span><span class="${tone(o.roiPct)}">${pct(o.roiPct)}<small>${o.steps ? money(o, o.realized) : ""}</small></span>${icon("right")}</button>`,
           )
           .join("") +
         (rows.length
@@ -184,26 +185,20 @@ function render() {
   }
   if (page === "home") {
     drawMarket(m);
-    const mine = orders.filter((o) => o.sym === sym);
+    const active = currentOrder();
     html(
       "#focus",
-      mine.length
-        ? holding(mine[0], m)
+      active
+        ? holding(active, m)
         : ok && m.ready
           ? decision(m)
           : empty(message(m), true),
     );
     html(
       "#extra",
-      mine
-        .slice(1)
-        .map(
-          (o) =>
-            '<section class="card list details">' +
-            holding(o, m) +
-            "</section>",
-        )
-        .join(""),
+      active && m?.ready && ok
+        ? `<div class="card marketPlan"><div class="row"><h3>${t("新开仓观察", "Next entry")} · ${short(sym)}</h3>${button("plan", setup(m).id, t("开仓计划", "Entry plan"), "text")}</div>${detail(name(setup(m)), signalText(setup(m), m) + " · " + side(setup(m).dir) + " · " + num(setup(m).level))}</div>`
+        : "",
     );
   }
   if (!m?.ready || !ok) {
@@ -212,33 +207,7 @@ function render() {
     return;
   }
   $("#list").hidden = false;
-  const full = page === "lab";
-  if (full) m.stats ??= backtest(m.data);
-  const rows = [...m.rows].sort(
-    (a, b) =>
-      Number(valid(b, m)) - Number(valid(a, m)) ||
-      Number(b.id === selected[sym]) - Number(a.id === selected[sym]) ||
-      gap(a, m) - gap(b, m),
-  );
-  html(
-    "#list",
-    `<div class="row"><h2>${full ? t("策略库", "Strategies") : t("信号雷达", "Signal radar")}</h2>${full ? `<small>${t("近 7 天 · 笔数 / 净 R", "7 days · Trades / net R")}</small>` : `<button class="text" data-do="lab">${t("全部策略", "All strategies")} · ${rows.length}${icon("right")}</button>`}</div>` +
-      (full
-        ? '<p class="muted">' +
-          t(
-            "收盘入场，止损优先，双边合计成本 0.1%，不计滑点及未平仓。1R 为初始风险，历史模拟不代表未来。",
-            "Close entry, stop first, 0.1% round trip. Excludes slippage and open trades. 1R = initial risk. Simulations do not predict returns.",
-          ) +
-          "</p>"
-        : "") +
-      rows
-        .slice(0, full ? rows.length : 3)
-        .map((q) => {
-          const s = m.stats?.[q.id];
-          return `<button class="line ${q.id === selected[sym] ? "selected" : ""}" data-do="rule" data-id="${q.id}"><strong>${name(q)}<small>${q.tf}${q.id === selected[sym] ? t(" · 当前", " · Active") : ""}</small></strong><span class="${q.dir ? tone(q.dir) : "muted"}">${side(q.dir)}</span><span class="hide">${t("参考", "Ref")} ${num(q.level)}</span><span class="${valid(q, m) ? "up" : "muted"}">${full ? (s?.n ? s.n + " / " + num(s.net, 1) + "R" : "—") : signalText(q, m)}</span>${icon("right")}</button>`;
-        })
-        .join(""),
-  );
+  html("#list", ranking(m));
   tick();
 }
 const esc = (v) =>
@@ -267,15 +236,12 @@ const detail = (a, b) =>
 function decision(m) {
   const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
     hit = valid(q, m);
-  return (
-    radar +
-    `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}</div><div class="lead"><div class="hero">${hit ? side(q.dir) + t("信号", " signal") : q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal")}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
+  return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}</div><div class="lead"><div class="hero">${hit ? side(q.dir) + t("信号", " signal") : q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal")}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
  <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.level)}</b></div><div style="text-align:right"><small>${t("方向", "Bias")} · ${q.tf}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${hit ? detail(t("止损 / 目标", "Stop / target"), num(q.sl) + " / " + num(q.tp)) : detail(t("距观察价", "Distance"), num(gap(q, m) * 100) + "%")}
  ${detail(t("下次收盘", "Next close"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
- <div class="bottom two">${button("outlook", 0, t("行情分析", "Outlook"))}${button("plan", q.id, t("开仓计划", "Entry plan"), "primary")}</div>`
-  );
+ <div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, t("开仓计划", "Entry plan"), "primary")}</div>`;
 }
 function drawMarket(m) {
   if (!m?.data) {
@@ -320,7 +286,18 @@ function chart() {
     H = el.clientHeight,
     w = W - 73,
     h = H - 66;
-  const stamp = [W, H, m.price, fresh(m), zh].join("/");
+  const tracked = currentOrder();
+  const stamp = [
+    W,
+    H,
+    m.price,
+    fresh(m),
+    zh,
+    tracked?.uid,
+    tracked?.sl,
+    tracked?.entry,
+    tracked?.tp2,
+  ].join("/");
   if (el._stamp === stamp && el._data === m.data) return;
   el._stamp = stamp;
   el._data = m.data;
@@ -336,19 +313,39 @@ function chart() {
     pts = values
       .map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1))
       .join(" "),
-    col = "var(--green)",
+    col = "var(--ink)",
     py = y(m.price);
   const ticks = W < 420 ? 3 : 5;
-  el.innerHTML = `<svg width="${W}" height="${H}" fill="none" font-size="11"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#18c89e" stop-opacity=".31"/><stop offset="1" stop-color="#18c89e" stop-opacity="0"/></linearGradient></defs>
+  const marked = [];
+  const guides = tracked
+    ? [
+        [tracked.entry, t("均价", "Avg"), "var(--blue)"],
+        [tracked.tp2, t("止盈", "TP"), "var(--green)"],
+        [tracked.sl, t("止损", "SL"), "var(--red)"],
+      ]
+        .map(([v, label, color]) => {
+          const height = y(v);
+          if (
+            v < lo ||
+            v > hi ||
+            marked.some((px) => Math.abs(height - px) < 22)
+          )
+            return "";
+          marked.push(height);
+          return `<path d="M0 ${height}h${w}" stroke="${color}" stroke-dasharray="6 4"/><rect y="${height - 10}" width="102" height="20" rx="4" fill="var(--card)"/><text x="4" y="${height + 4}" fill="${color}">${label} ${num(v)}</text>`;
+        })
+        .join("")
+    : "";
+  el.innerHTML = `<svg width="${W}" height="${H}" fill="none" font-size="11"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="var(--dim)" stop-opacity=".22"/><stop offset="1" stop-color="var(--dim)" stop-opacity="0"/></linearGradient></defs>
  ${Array.from({ length: 5 }, (_, i) => `<path d="M0 ${10 + (i * h) / 4}h${w}" stroke="var(--grid)" stroke-dasharray="4 4"/><text x="${W - 2}" y="${14 + (i * h) / 4}" text-anchor="end" fill="var(--dim)">${Math.abs(10 + (i * h) / 4 - py) < 19 ? "" : num(hi - (range * i) / 4, 1)}</text>`).join("")}
- <polygon points="0,${H - 24} ${pts} ${w},${H - 24}" fill="url(#fill)"/><polyline points="${pts}" stroke="${col}" stroke-width="2.3" stroke-linejoin="round"/>
- ${bars.map((b, i) => `<path stroke="${b.c >= b.o ? "#18bb98" : "#ec6884"}" stroke-opacity=".4" stroke-width="${(w / bars.length) * 0.64}" d="M${x(i)} ${H - 25}v-${(b.v / maxV) * 33}"/>`).join("")}
+ <polygon points="0,${H - 24} ${pts} ${w},${H - 24}" fill="url(#fill)"/><polyline points="${pts}" stroke="${col}" stroke-width="1.8" stroke-linejoin="round"/>
+ ${bars.map((b, i) => `<path stroke="${b.c >= b.o ? "#18bb98" : "#ec6884"}" stroke-opacity=".27" stroke-width="${(w / bars.length) * 0.64}" d="M${x(i)} ${H - 25}v-${(b.v / maxV) * 33}"/>`).join("")}
  ${Array.from({ length: ticks }, (_, k) => {
    const i = Math.round(((bars.length - 1) * k) / (ticks - 1)),
      d = new Date(bars[i].t);
    return `<text x="${x(i)}" y="${H - 3}" text-anchor="${k ? "middle" : "start"}" fill="var(--dim)">${tf === "15m" ? time(d) : d.getMonth() + 1 + "/" + d.getDate() + (tf === "1h" ? " " + time(d) : "")}</text>`;
  }).join("")}
- <path d="M0 ${py}h${w}" stroke="${col}" stroke-dasharray="3 5" opacity=".55"/><circle cx="${w}" cy="${py}" r="8" fill="${col}" opacity=".16"/><circle cx="${w}" cy="${py}" r="4" fill="${col}"/><path id="cross" stroke="var(--dim)" stroke-dasharray="3 3"/></svg><div id="tip" hidden></div>${fresh(m) && !m.preview ? "" : '<div class="stale">' + (m.preview ? t("缓存 · 等待更新", "Cached · Updating") : message(m)) + "</div>"}`;
+ <path d="M0 ${py}h${w}" stroke="${col}" stroke-dasharray="3 5" opacity=".55"/><circle cx="${w}" cy="${py}" r="8" fill="${col}" opacity=".16"/><circle cx="${w}" cy="${py}" r="4" fill="${col}"/>${guides}<path id="cross" stroke="var(--dim)" stroke-dasharray="3 3"/></svg><div id="tip" hidden></div>${fresh(m) && !m.preview ? "" : '<div class="stale">' + (m.preview ? t("缓存 · 等待更新", "Cached · Updating") : message(m)) + "</div>"}`;
   el.onpointermove = (e) => {
     const i = Math.min(
       values.length - 1,
@@ -385,6 +382,7 @@ function chart() {
 }
 const labels = statusNames;
 function modal(title, body) {
+  $("#flash").textContent = "";
   $("#modal")._prev = null;
   html(
     "#modal",
@@ -415,6 +413,7 @@ function edit(i = -1, q) {
     `<form><div class="two"><label>${t("方向", "Direction")}<select name="dir"><option value="LONG">${side(1)}</option><option value="SHORT" ${dir === "SHORT" ? "selected" : ""}>${side(-1)}</option></select></label>${field("lev", t("杠杆倍数", "Leverage"), o?.lev || 1)}</div>
  ${field("entry", t("实际入场价", "Entry price"), entry)}
  <label>${short(sym)} · ${t("数量（可选，留空按初始仓位 100%）", "Size (optional, defaults to 100%)")}<input type="number" name="units" min="0.00000001" step="any" value="${o?.absolute ? o.qty : ""}"></label><div class="two">${field("sl", t("止损", "Stop"), o?.sl ?? q?.sl.toFixed(2))}${field("tp", t("目标价", "Target"), o?.tp2 ?? q?.tp.toFixed(2))}</div>
+ <label>${t("分批止盈参考价（选填，默认 1R 或目标中点）", "TP1 reference (optional, defaults to 1R or midpoint)")}<input type="number" name="first" step="any" min="0.00000001" value="${o?.first ?? ""}"></label>
  <button type="button" id="calc" class="outline">${t("用 1h ATR 估算止损和 2R 目标", "Estimate stop and 2R target with 1h ATR")}</button>
  ${q?.id && q.id !== selected[sym] ? "<small>" + t("保存将同步切换该币种的监测策略，保留已有止损和目标。", "Saving also switches the pair strategy. Existing levels stay unchanged.") + "</small>" : ""}<div id="initial"></div><small>${t("仅在本页面运行且行情可用时提醒。请自行在交易所设置止损。", "Alerts require a running page and live data. Set stops on the exchange.")}</small><div id="err" class="down" role="alert"></div>${submit(t("保存并盯盘", "Save and monitor"))}</form>`,
   );
@@ -423,8 +422,8 @@ function edit(i = -1, q) {
     for (const k of ["dir", "entry", "units", "sl", "tp"]) f[k].disabled = true;
     $("#calc").hidden = true;
     $("#initial").textContent = t(
-      "此处仅更正杠杆。请用仓位操作调整数量、止损和目标。",
-      "Leverage correction only. Use position actions to update size or levels.",
+      "可更正杠杆及分批止盈参考。请用仓位操作调整数量、止损和目标。",
+      "Edit leverage and TP1 here. Use position actions to update size or levels.",
     );
   } else {
     $("form").oninput = entryPreview;
@@ -465,8 +464,15 @@ function edit(i = -1, q) {
       ));
     const origSl = o && o.entry === entry && o.dir === dir ? o.origSl : sl,
       r = Math.abs(entry - origSl);
+    const first = +f.first.value;
+    if (first && ((first - entry) * d <= 0 || (tp2 - first) * d <= 0))
+      return ($("#err").textContent = t(
+        "分批参考价需在均价和目标之间",
+        "TP1 must be between entry and target",
+      ));
     const item = {
       ...o,
+      first: first || null,
       sym,
       dir,
       entry,
@@ -498,8 +504,13 @@ function edit(i = -1, q) {
         record(held, "strategy", null, old);
     }
     record(item, o ? "edit" : "open", o ? null : entry);
-    if (o) orders[i] = item;
-    else orders.unshift(item);
+    if (o) {
+      renewWatch(o, item, "edit");
+      orders[i] = item;
+    } else orders.unshift(item);
+    initPositions();
+    activeId = item.uid;
+    compact = false;
     save("vp_pinned_orders", orders);
     page = "home";
     $("dialog").close();
@@ -511,8 +522,8 @@ function finish(i) {
   const o = orders[i],
     m = market[o.sym];
   modal(
-    t("结束本地盯盘", "Finish tracking"),
-    `<form>${field("exitPrice", t("实际平仓价", "Actual exit price"), fresh(m) ? m.price : "")}<small>${t("将移入复盘记录，不会在交易所平仓。", "Moves to journal without placing a trade.")}</small>${submit(t("确认并记录", "Save to journal"))}</form>`,
+    identity(o) + " · " + t("平仓复盘", "Close"),
+    `<form>${mainHit(o) ? "<small>" + hitText(mainHit(o)) + " · " + num(mainHit(o).level) + "</small>" : ""}${field("exitPrice", t("实际平仓价", "Actual exit price"), !mainHit(o) && fresh(m) ? m.price : "")}<label>${t("平仓原因", "Reason")}<select name="reason">${["manual", "target", "stop"].map((k, i) => '<option value="' + k + '" ' + (mainHit(o)?.kind === k ? "selected" : "") + ">" + [t("手动平仓", "Manual"), t("止盈成交", "Take profit"), t("止损成交", "Stopped")][i] + "</option>").join("")}</select></label><small>${t("将移入复盘记录，不会在交易所平仓。", "Moves to journal without placing a trade.")}</small>${submit(t("确认并记录", "Save to journal"))}</form>`,
   );
   const exitField = $("form").elements.exitPrice;
   const result = document.createElement("div");
@@ -537,6 +548,8 @@ function finish(i) {
     const x = exposure(o, exitPrice),
       closed = {
         ...o,
+        reason: $("form").elements.reason.value,
+        touches: watch(o).hits,
         qty: 0,
         realized: x.total,
         budget: x.budget,
@@ -556,6 +569,10 @@ function finish(i) {
       id: Date.now(),
     });
     orders.splice(i, 1);
+    watches.delete(o.uid);
+    try {
+      localStorage.removeItem(watchKey(o));
+    } catch {}
     save("vp_trade_reviews", reviews);
     save("vp_pinned_orders", orders);
     $("dialog").close();
@@ -661,13 +678,15 @@ function beep() {
 }
 function rule(q) {
   const m = market[sym],
-    s = (m.stats ??= backtest(m.data))[q.id];
+    days = page === "lab" ? rankDays : 7,
+    s = periodStats(m, days)?.[q.id];
   modal(
     name(q),
     `<div class="strip details">${detail(q.tf + " · " + side(q.dir), signalText(q, m))}<p>${q.rule[zh ? 0 : 1]}</p>${detail(t("参考位", "Reference"), num(q.level))}${detail(t("止盈倍数", "Target"), q.mult + "R")}</div>
  <small>${t("观察价仅作参考。收盘确认，止损设在最近 3 根极值外 0.2%。风险距离超过 3.5% 或单根振幅达到 3% 时过滤，价格偏离入场 0.5R 后停止提示。", "Reference only. Confirm on close, stop 0.2% beyond three-bar extreme. Filter risk above 3.5% or range ≥3%. Signal expires at 0.5R drift.")}</small>
- <h3>${t("近 7 天模拟", "7-day simulation")}</h3><div class="metrics">${metric(t("已结束", "Closed"), s?.n || 0)}${metric(t("胜率", "Win rate"), s?.n ? pct((100 * s.w) / s.n).replace("+", "") : "—")}${metric(t("净 R", "Net R"), s?.n ? num(s.net) : "—")}</div>
+ <h3>${days}${t(" 天模拟", "-day simulation")}</h3><div class="metrics">${metric(t("已结束", "Closed"), s?.n || 0)}${metric(t("胜率", "Win rate"), s?.n ? pct((100 * s.w) / s.n).replace("+", "") : "—")}${metric(t("净 R", "Net R"), s?.n ? num(s.net) : "—")}</div>
  <small>${t("双边合计成本 0.1%，不含滑点。历史模拟不代表未来表现。", "0.1% round trip, no slippage. Past simulations do not predict returns.")}</small>
+ ${tradeBreakdown(s)}
  ${button("plan", q.id, t("试算入场、杠杆与仓位", "Plan entry, leverage and size"))}
  <button class="primary" data-do="choose" data-id="${q.id}">${orders.some((o) => o.sym === sym) ? t("切换该币种策略，保留止损和目标", "Switch for pair, keep stops and targets") : t("用此策略盯盘", "Monitor this strategy")}</button>`,
   );
@@ -678,6 +697,42 @@ document.addEventListener("click", (e) => {
   const { do: k, id } = b.dataset,
     m = market[sym];
   if (k === "close") return $("dialog").close();
+  if (k === "selectOrder") return chooseOrder(orders[+id]);
+  if (k === "toolbox") return toolbox();
+  if (k === "pending") return pendingList();
+  if (k === "fold") {
+    compact = !compact;
+    return render();
+  }
+  if (k === "moveTP") return moveTP(+id);
+  if (k === "ack" || k === "seen") {
+    const o = orders[+id];
+    if (k === "ack") resolveHits(o, "hold");
+    else {
+      for (const h of pending(o).filter(isLead)) h.ack = Date.now();
+      remember(o);
+    }
+    render();
+    return;
+  }
+  if (k === "halfBE") return changeTrade(+id, "cut", true);
+  if (k === "period") {
+    rankDays = +id;
+    return render();
+  }
+  if (k === "sort") {
+    if (page !== "lab") {
+      page = "lab";
+      rankDays = 7;
+      window.scrollTo(0, 0);
+    }
+    sortBy = id;
+    return render();
+  }
+  if (k === "rankRetry") {
+    running = null;
+    return render();
+  }
   if (k === "settings") return settings();
   if (k === "alerts") {
     unread = false;
@@ -747,6 +802,19 @@ document.addEventListener("click", (e) => {
   if (["choose", "home", "lab", "history"].includes(k)) window.scrollTo(0, 0);
 });
 function alertText(a) {
+  if (a.touch)
+    return (
+      short(a.sym) +
+      " " +
+      (a.dir === 1 ? t("多单", "Long") : t("空单", "Short")) +
+      " #" +
+      a.uid.slice(0, 5).toUpperCase() +
+      " · " +
+      hitText({ kind: a.state }) +
+      " · " +
+      num(a.level) +
+      (a.range ? " · 1m" : "")
+    );
   return (
     short(a.sym) +
     " · " +
@@ -760,10 +828,12 @@ function alertText(a) {
 }
 function notify(a) {
   if (
+    !a.touch &&
     a.state &&
     alerts.some(
       (prev) =>
         prev.state === a.state &&
+        prev.uid === a.uid &&
         prev.sym === a.sym &&
         prev.entry === a.entry &&
         prev.dir === a.dir &&
@@ -775,14 +845,24 @@ function notify(a) {
   alerts.length = Math.min(alerts.length, 30);
   save("pulse_alerts", alerts);
   unread = true;
-  toast(alertText(a));
+  if (!a.touch) toast(alertText(a));
+  else {
+    $("#toast").textContent = "";
+    if ($("dialog").open) $("#flash").textContent = alertText(a);
+    if (sound) setTimeout(beep, 360);
+  }
   if (desktop && document.hidden) {
     try {
-      const n = new Notification("Pulse", { body: alertText(a) });
+      const n = new Notification("Pulse", {
+        body: alertText(a),
+        requireInteraction: !!a.touch,
+      });
       n.onclick = () => {
         window.focus();
         page = "home";
         sym = a.sym;
+        activeId = a.uid;
+        compact = false;
         render();
         n.close();
       };
@@ -797,11 +877,18 @@ function monitor(s) {
   const m = market[s];
   if (!fresh(m)) return;
   for (const o of orders.filter((o) => o.sym === s)) {
+    checkTouches(o, m.price, m.price, Date.now());
+    checkLead(o, m);
     const { state } = position(o, m);
-    if (state !== "watch" && lastState.get(o) !== state)
+    if (
+      !mainHit(o) &&
+      !["watch", "target", "stop"].includes(state) &&
+      lastState.get(o) !== state
+    )
       notify({
         sym: s,
         state,
+        uid: o.uid,
         price: m.price,
         entry: o.entry,
         dir: o.dir === "LONG" ? 1 : -1,
@@ -883,7 +970,31 @@ async function sync(s) {
         data[k] = indicators(bars);
       }),
     );
-    if (!current({ data })) throw Error("Kline clock mismatch");
+    // A parallel batch may straddle the close. Refresh only the intervals that lag.
+    if (!current({ data })) {
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      for (const [k, ms] of Object.entries(intervals)) {
+        if (data[k].bars.at(-1).t === Math.floor(Date.now() / ms) * ms)
+          continue;
+        const bars = data[k].bars;
+        const last = parseK(
+          await get("klines?symbol=" + s + "&interval=" + k + "&limit=3"),
+        );
+        const merged = bars
+          .filter((b) => b.t < last[0].t)
+          .concat(last)
+          .slice(-bars.length);
+        if (
+          merged.length !== bars.length ||
+          merged.some(
+            (b, i) => !(b.c > 0) || (i && b.t - merged[i - 1].t !== ms),
+          )
+        )
+          throw Error("Incomplete rollover");
+        data[k] = indicators(merged);
+      }
+      if (!current({ data })) throw Error("Kline clock mismatch");
+    }
     m.data = data;
     m.context = contextFor(data);
     m.preview = false;
@@ -902,6 +1013,7 @@ async function sync(s) {
     );
     m.ready = true;
     m.stats = null;
+    m.daily = null;
     for (const q of m.rows) {
       const live = data[q.tf].bars.at(-1);
       if (
@@ -964,11 +1076,19 @@ async function quote(s) {
 }
 function stream() {
   const ws = new WebSocket(
-    "wss://data-stream.binance.vision/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker",
+    "wss://data-stream.binance.vision/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker/btcusdt@kline_1m/ethusdt@kline_1m",
   );
   ws.onmessage = (e) => {
     const q = JSON.parse(e.data).data,
       m = market[q.s];
+    if (q.k) {
+      if (m && Math.abs(Date.now() - q.E) < 20000) {
+        for (const o of orders.filter((o) => o.sym === q.s))
+          checkTouches(o, +q.k.l, +q.k.h, q.k.t, true);
+        render();
+      }
+      return;
+    }
     if (!m || Math.abs(Date.now() - q.E) > 20000 || q.E < m.at || !(+q.c > 0))
       return;
     m.price = +q.c;
@@ -995,6 +1115,13 @@ function tick() {
 function check() {
   for (const s of coins) {
     const m = market[s];
+    if (
+      orders.some((o) => o.sym === s) &&
+      Date.now() - (m.recheck || 0) > 60000
+    ) {
+      m.recheck = Date.now();
+      recover(s);
+    }
     if (!current(m) || !m.ready) {
       if (m.ready) {
         m.ready = false;
@@ -1040,10 +1167,14 @@ for (const s of coins) {
 }
 locale();
 coins.forEach(sync);
+check();
 stream();
 setInterval(check, 1000);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) check();
+  if (!document.hidden) {
+    for (const s of coins) market[s].recheck = 0;
+    check();
+  }
 });
 system.addEventListener("change", locale);
 window.addEventListener("languagechange", locale);
