@@ -213,6 +213,12 @@ function indicators(bars) {
     st: calcSupertrend(bars),
   };
 }
+const scanFrames = ["4h","1h","15m"];
+const pairDefaults = { BTCUSDT:"h4_mid_aligned", ETHUSDT:"inside", SOLUSDT:"h4_mid_aligned", BNBUSDT:"h4_mid_aligned" };
+const slowRules = new Set(["mid_rsi","mid_aligned","macd_zero","inside"]);
+function frameLabel(q) {
+  return q.tf==="4h" ? "4h" : (q.tf==="15m" ? "1h → 15m" : "4h → 1h");
+}
 // Evaluate both live and historical signals at the instant the child candle closes.
 function scan(data, tf, i, options = {}) {
   const a = data[tf],
@@ -246,6 +252,11 @@ function scan(data, tf, i, options = {}) {
     vol = recent.reduce((s, x) => s + x.v, 0) / 20;
   const results = [];
   function add(id, zh, en, dir, level, rule, ok, mult = 2) {
+    const baseId=id;
+    if (tf==="4h") {
+      if (!slowRules.has(id)) return;
+      id="h4_"+id;
+    }
     const entry = b.c,
       sl = dir > 0 ? lowStop() : highStop(),
       risk = Math.abs(entry - sl);
@@ -255,7 +266,8 @@ function scan(data, tf, i, options = {}) {
     function highStop() {
       return Math.max(b.h, high(2)) * 1.002;
     }
-    const original = originalStrategies[id];
+    const source = originalStrategies[baseId];
+    const original = source && tf==="4h" ? {...source, tf, zh:zh+" · 4h", en:en+" · 4h"} : source;
     const mode = options.modes?.[id] ?? original?.mode ?? "fixed";
     const safe = original
       ? risk / entry >= 0.005 && risk / entry <= 0.04
@@ -279,8 +291,9 @@ function scan(data, tf, i, options = {}) {
     };
     results.push({
       id,
-      zh: aliases[id] || zh,
-      en,
+      baseId,
+      zh: (aliases[baseId] || zh)+(tf==="4h"?" · 4h":""),
+      en: en+(tf==="4h"?" · 4h":""),
       alias: zh,
       mode,
       original,
@@ -651,7 +664,7 @@ function settle(pos, bar, q, options = {}) {
 }
 function backtest(data, days = 7, options = {}) {
   const stats = {};
-  for (const tf of ["1h", "15m"]) {
+  for (const tf of scanFrames) {
     const bars = data[tf].bars;
     for (
       let i = bars.length - 1 - (days * 24 * hour) / intervals[tf];

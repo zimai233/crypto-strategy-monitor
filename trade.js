@@ -18,6 +18,7 @@ const money = (o, v) =>
 const button = (k, i, s, cls = "outline") =>
   `<button class="${cls}" data-do="${k}" data-id="${i}">${s}</button>`;
 const statusNames = () => ({
+  checking: t("条件变化 · 重新确认中","Rechecking conditions"),
   stop: t("已触及止损", "Stop reached"),
   target: t("已触及目标", "Target reached"),
   near: t("接近止损", "Near stop"),
@@ -74,6 +75,7 @@ function guidance(state) {
   }[state];
 }
 function managementText(state, plan) {
+  if (state==="near" && plan?.nearHold) return t("价格仍在止损附近，离开 0.85 ATR 警戒区后再确认。","Still close to the stop. Recheck beyond 0.85 ATR.");
   if (plan?.follow && state === "trail")
     return (
       t(
@@ -88,11 +90,12 @@ function managementText(state, plan) {
     );
   return guidance(state);
 }
-function position(o, m) {
+function position(o, m, manual = false) {
   const x = exposure(o, m.price),
     d = direction(o),
     q = m.rows?.find((q) => q.id === selected[o.sym]);
-  const plan = m.ready && current(m) ? planFor(o, m, q, watch(o)?.pauseRoll) : null;
+  const raw = m.ready && current(m) ? planFor(o, m, q, watch(o)?.pauseRoll) : null;
+  const plan = manual ? raw : steadyPlan(o,raw,m.at,q?.id);
   const state =
     plan?.state ??
     (d * (m.price - o.sl) <= 0
@@ -151,7 +154,7 @@ function manage(i) {
     m = market[o.sym],
     x = exposure(o, o.entry),
     ok = fresh(m),
-    plan = ok ? position(o, m).plan : null;
+    plan = ok ? position(o, m, true).plan : null;
   modal(
     t("手动操作", "Manual actions"),
     `
@@ -253,13 +256,14 @@ function changeTrade(i, kind, halfBE = false) {
     p = live ? m.price : null,
     d = direction(o),
     x = exposure(o, o.entry),
-    plan = live ? position(o, m).plan : null;
+    plan = live ? position(o, m, true).plan : null;
   const initialHits = pending(o).find((h) =>
     ["stop", "target"].includes(h.kind),
   );
   const size = ["roll", "cut"].includes(kind),
     auto = ["buffer", "trail"].includes(kind);
   if (auto && !plan) return toast(message(m));
+  if (kind==="trail" && !plan.canTrail) return toast(t("跟踪止损条件已变化","Trailing conditions changed"));
   const stop = auto
     ? +(kind === "trail" ? plan.trail : p - d * plan.buffer).toFixed(2)
     : kind === "be" || halfBE
@@ -382,6 +386,7 @@ function changeTrade(i, kind, halfBE = false) {
       (!fresh(m) ||
         !m.ready ||
         !current(m) ||
+        (kind==="trail" && !position(o,m,true).plan?.canTrail) ||
         Math.abs(m.price - p) > m.context.atr * 0.25)
     ) {
       $("#warning").textContent = t(
@@ -457,7 +462,7 @@ function openPlan(id) {
  <div class="strip details">
  ${detail(q.tf + " · " + side(q.dir), live ? t("信号已确认", "Confirmed") : t("仅试算，尚无有效信号", "Illustration only · No valid signal"))}
  <small>${q.rule[zh ? 0 : 1]}</small><small>${exitDetails(q)}</small>${regimeNote(m, q)}
- ${detail(live ? t("确认收盘价", "Signal close") : entryNote(q,m) ? t("现价试算","Spot example") : t("参考位", "Reference"), num(entry))}
+ ${detail(live ? t("确认收盘价", "Signal close") : entryNote(q,m) ? t("现价试算","Last price example") : t("参考位", "Reference"), num(entry))}
  <small>${live ? t("止损在最近 3 根极值外 0.2%，偏离 0.5R 失效。", "Stop 0.2% beyond 3-bar extreme. Expires at 0.5R drift.") : t("等待收盘确认。试算用上方价格和 1.5 ATR，实际信号将重新定价。", "Await close. Example uses shown price and 1.5 ATR. A real trigger recalculates levels.")}</small></div>
  <form>
  <div class="two"><label>${t("模拟方向", "Scenario")}<select name="dir"><option value="1">${side(1)}</option><option value="-1" ${dir < 0 ? "selected" : ""}>${side(-1)}</option></select></label>${field("entry", t("入场价", "Entry"), entry)}
@@ -555,7 +560,7 @@ function openPlan(id) {
       );
       return;
     }
-    edit(-1, { entry, sl, tp, dir, id:live?id:null });
+    edit(-1, { entry, sl, tp, dir, tf:q.tf, id:live?id:null });
     const fields = $("form").elements;
 
     if (!live) {
@@ -682,6 +687,11 @@ function actionGuide(o,m,i,ok,state,plan) {
   } else if (hit && !plan.roll) {
     title = hitText(hit);
     body = t("核对目标挂单 · ","Check target order · ")+num(o.tp2);
+  } else if (state==="checking") {
+    body = t("上一条 · ","Previous · ") + statusNames()[plan.previous] +
+      (plan.previous==="trail" && Number.isFinite(plan.previousTrail) ? " "+num(plan.previousTrail) : "") +
+      t("（已暂停）"," (paused)");
+    next = t("等待行情稳定，原建议暂不适用。","Waiting for stable conditions. Previous action paused.");
   } else if (plan.roll) {
     title = statusNames().roll;
     body = t("先检查加仓后的风险预算。","Review post-add risk.") +
@@ -696,7 +706,7 @@ function actionGuide(o,m,i,ok,state,plan) {
     if (state==="trail") body = t("复核移动止损至 ","Review stop at ")+num(plan.trail);
     const lo = Math.max(d*c.ema-0.8*c.atr,d*one,d*o.sl+0.65*c.atr);
     const hi = Math.min(d*c.ema+0.8*c.atr,d*o.tp2-c.atr);
-    next = plan.rollSetup && !plan.roll ? t("本轮滚仓提示已收起，等待条件重新触发","Waiting for a new scale-in setup") : t("滚仓 · ","Scale-in · ") + (!plan.aligned ?
+    next = plan.rollSetup && !plan.roll && !plan.confirming ? t("本轮滚仓提示已收起，等待条件重新触发","Waiting for a new scale-in setup") : t("滚仓 · ","Scale-in · ") + (!plan.aligned ?
       t("等待策略、1h、4h 同向","Wait for aligned strategy, 1h and 4h") :
       lo < hi ? t("观察区 ","Watch ")+num(d>0?lo:-hi)+" – "+num(d>0?hi:-lo)+
         "<small class=\"rollRule\">"+t("需盈利 ≥1R 且风险达标","≥1R and risk checks required")+"</small>" :
@@ -713,7 +723,8 @@ function actionGuide(o,m,i,ok,state,plan) {
     stepMeter(o,m.price,level,false)+
     (first ? '<div>'+trim+'</div>' : "")+'</div>';
   return '<div class="strip route"><div class="row"><h3>'+title+'</h3></div>'+
-    '<div>'+body+'</div>'+(due || targetHit ? forecast+preview : preview+forecast)+
+    '<div class="guideBody">'+body+'</div>'+(due || targetHit ? forecast+preview :
+      '<div class="guideAction">'+preview+'</div>'+forecast)+
     (next ? '<div>'+next+'</div>' : "")+'</div>';
 }
 

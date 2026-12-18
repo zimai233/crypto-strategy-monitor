@@ -1528,14 +1528,7 @@ summary {
   border-radius: 4px;
   padding: 5px 0;
 }
-.headline {
-  font-size: 13px;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-.headline:hover {
-  text-decoration: underline;
-}
+
 .exitChoices button {
   flex: 1;
   font-size: 12px;
@@ -1708,27 +1701,57 @@ summary {
 #focus {scroll-margin-top:76px}
 @media(max-width:520px){.orderPrices {grid-template-columns:1fr 1fr}.orderTile {padding:13px;gap:10px}}
 
-.book .ticket {grid-template-columns:minmax(0,1fr);align-content:start;container-type:inline-size}
-.ticketSize {display:flex;justify-content:space-between;gap:6px;align-items:center}
-.pricePairs,.book .ticketNumbers,.orderPrices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;font-variant-numeric:tabular-nums}
-.book .ticketNumbers > div,.pricePairs > div,.orderPrices > div {display:grid;gap:4px;min-width:0;align-content:start}
-.pricePairs b,.orderPrices b,.book .ticketNumbers b {font-size:14px;font-weight:600;line-height:1.3;margin:0}
-.pricePairs small,.orderPrices small,.ticketNumbers small {font-size:12px;line-height:1.3}
-.book .ticketFoot {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
-.ticketFoot small:last-child {white-space:nowrap}
-@container (min-width:410px) {
-  .book .ticketNumbers {grid-template-columns:repeat(4,minmax(0,1fr))}
+
+.pricePairs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;font-variant-numeric:tabular-nums}
+.pricePairs > div {display:grid;gap:4px;min-width:0;align-content:start}
+.pricePairs b {font-size:14px;font-weight:600;line-height:1.3;margin:0}
+.pricePairs small {font-size:12px;line-height:1.3}
+.book .ticket,.orderTile {container-type:inline-size;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;padding:16px 18px;border-radius:12px;background:var(--card);color:var(--ink)}
+.book .ticket.chosen,.orderTile.selectedOrder {border-color:var(--blue);background:var(--card)}
+.positionSummary {--gain:var(--dim);display:grid;gap:14px;font-variant-numeric:tabular-nums;text-align:left}
+.positionSummary.earning {--gain:var(--green)}
+.positionSummary.losing {--gain:var(--red)}
+.positionMain,.priceMap {display:grid;gap:10px;min-width:0}
+.positionName,.returnLine,.quoteLine,.priceEnds,.positionFoot,.quoteLine>span {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.positionName .token {width:23px;height:23px}
+.positionName b {font-size:16px}
+.positionName small:last-child {margin-left:auto;font-size:11px}
+.directionTag {font-size:12px;padding:3px 7px;background:var(--shade);border:1px solid var(--line);border-radius:6px}
+.returnLine,.returnLine small {color:var(--gain)}
+.returnLine strong {font-size:22px;line-height:1.2;letter-spacing:-.4px}
+.returnLine b {font-size:13px;border-radius:6px;padding:3px 7px;background:color-mix(in srgb,var(--gain) 11%,transparent)}
+.quoteLine,.priceEnds,.positionFoot {justify-content:space-between}
+.quoteLine small {display:inline-flex;align-items:center;gap:6px}
+.quoteLine b {font-size:15px}
+.quoteLine>span:last-child b {font-size:13px;color:var(--sub);font-weight:500}
+.rangeTrack {height:6px;display:block;border-radius:9px;background:var(--line);position:relative;margin:2px 6px}
+.rangeTrack i {position:absolute;top:50%;transform:translate(-50%,-50%)}
+.rangeTrack .rangeMove {transform:translateY(-50%);background:var(--gain);height:100%;border-radius:8px}
+.avgTick {width:2px;height:12px;background:var(--sub);border-radius:1px}
+.liveDot {width:8px;height:8px;border-radius:50%;background:var(--gain)}
+.rangeTrack .liveDot {width:14px;height:14px;border:2px solid var(--card);box-shadow:0 0 0 2px color-mix(in srgb,var(--gain) 22%,transparent)}
+.priceEnds,.positionFoot {font-size:12px;color:var(--sub)}
+.priceEnds b {font-weight:550;color:var(--ink)}
+.positionFoot {border-top:1px solid var(--line);padding-top:10px}
+.positionFoot small {color:var(--blue)}
+.positionFoot .urgent {color:var(--red)}
+@container (min-width:475px){
+  .positionMain {display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+  .positionName small:last-child {margin-left:0}
+  .returnLine strong {font-size:19px}
 }
-@media(min-width:960px){
-  .book .ticket:only-child {grid-template-columns:minmax(280px,1fr) minmax(0,1.65fr);gap:10px 32px}
-  .ticket:only-child .ticketNumbers {grid-area:1/2/3/3;border-left:1px solid var(--line);padding-left:20px}
-  .ticket:only-child .ticketFoot {grid-column:1/-1}
+@container (min-width:760px){
+  .positionSummary {grid-template-columns: minmax(270px,1fr) minmax(340px,1.5fr);gap:12px 28px}
+  .positionMain {display:grid;align-content:center;gap:12px}
+  .returnLine strong {font-size:23px}
+  .priceMap {border-left:1px solid var(--line);padding-left:28px}
+  .positionFoot {grid-column:1/-1}
 }
-@container(max-width:320px){
-  .ticketHead {display:grid;grid-template-columns:auto auto 1fr;gap:5px}
-  .ticketHead .token {display:none}
-  .ticketHead .result {grid-column:3;grid-row:1/3}
-  .ticketHead small {grid-column:1/3}
+@media(max-width:600px){
+  .book .ticket,.orderTile {padding:13px}
+  .positionName,.returnLine,.quoteLine>span {gap:5px}
+  .positionSummary {gap:12px}
+  .returnLine strong {font-size:19px}
 }
 #focus .route {margin:0;gap:10px}
 .nextLevel {background:var(--shade);padding:12px;display:grid;gap:10px;border-radius:7px}
@@ -1753,3 +1776,52 @@ summary {
 .nextLevel {padding:14px;gap:12px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(145deg,color-mix(in srgb,var(--green) 6%,var(--card)),var(--card))}
 .nextLevel > b {font-size:16px}
 .nextLevel > div:last-child:not(.signalProgress) {font-size:13px;color:var(--sub)}
+
+#focus .guideBody {min-height:2.9em;line-height:1.45}
+#focus .guideAction {display:flex;align-items:center;gap:10px;min-height:34px;flex-wrap:wrap}
+#focus .guideAction .text {color:var(--green);padding:4px 0;text-align:left}
+
+.newsList {min-width:0;gap:0}
+.brief {border-top:1px solid var(--line);padding:14px 0;min-width:0;overflow-wrap:anywhere}
+.briefMeta {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.briefMeta span {color:var(--green);background:var(--soft);border-radius:5px;padding:3px 7px;font-weight:600}
+.briefMeta a {color:var(--blue);text-decoration:none;white-space:nowrap}
+.briefMeta a:hover {text-decoration:underline}
+.brief h4 {font-size:15px;line-height:1.5;margin:8px 0 5px}
+.brief p {font-size:13px;line-height:1.7;color:var(--sub);margin:0 0 10px}
+.brief p b {color:var(--ink);margin-right:4px}
+.newsList > small {grid-column:1/-1}
+
+.priceMap.earning {--gain:var(--green)}
+.priceMap.losing {--gain:var(--red)}
+.priceMap.flat {--gain:var(--dim)}
+.orderTile {align-content:stretch;grid-template-rows:1fr auto}
+.orderTile .positionFoot {align-self:end}
+@media(min-width:840px){.orderGrid:has(>.orderTile:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.signalGroup {margin:10px 0 14px;padding:6px 12px;background:var(--shade);border:1px solid var(--line);border-radius:9px}
+.signalHeader {display:flex;align-items:center;gap:5px 12px;min-height:29px;flex-wrap:wrap;font-size:13px;font-weight:550}
+.signalHeader .text {margin-left:auto;min-height:28px;font-size:12px;padding:3px 0;color:var(--blue)}
+.signalOption {display:grid;grid-template-columns:auto minmax(0,1fr) auto 16px;align-items:center;width:100%;padding:9px 0;gap:6px 10px;text-align:left;font-size:13px;border-top:1px solid var(--line);border-radius:0}
+.signalOption:hover .signalName {text-decoration:underline}
+.signalSide {font-weight:600;white-space:nowrap}
+.signalStats {font-variant-numeric:tabular-nums}
+.signalName small {display:inline-block;white-space:nowrap}
+.signalOption .icon {height:15px;width:15px;color:var(--dim)}
+#liveRule {display:grid;gap:8px}
+@media(max-width:760px){
+ .signalOption {grid-template-columns:auto minmax(0,1fr) 14px;gap:4px 8px}
+ .signalOption .signalStats {grid-column:1/3;grid-row:2}
+ .signalOption .icon {grid-column:3;grid-row:1/3}
+ .signalGroup {padding:6px 10px}
+ .signalHeader {gap:4px 8px}
+}
+
+.pnlAxis{position:relative;height:10px;margin:16px 8px;border-radius:8px;background:linear-gradient(to right,#ef596599, #ef596522 var(--zero),#24c69722 var(--zero),#24c69799)}
+.pnlAxis span,.pnlAxis i{position:absolute;inset-block:0;border-radius:8px}
+.pnlAxis i{width:2px;background:currentColor;inset-block:-4px;transform:translateX(-50%)}
+.pnlAxis .stopTick{background:#ef5965}
+.pnlAxis .splitTick{background:#f4ae32;width:3px}
+.pnlAxis .lastTick{width:14px;height:14px;top:-2px;background:white;border:3px solid #354252;box-shadow:0 0 0 1px white}
+#switcher{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto}
+@media(max-width:1150px){#switcher{grid-template-columns:repeat(2,minmax(0,1fr))}#switcher>.primary{grid-column:1/-1;width:100%;margin:0}}

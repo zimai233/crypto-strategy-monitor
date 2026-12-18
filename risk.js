@@ -142,6 +142,7 @@ function planFor(o, m, q, pauseRoll = false) {
   return {
     state,
     near,
+    stopAtr: c.atr>0 ? (m.price-o.sl)*d/c.atr : Infinity,
     roll,
     rollSetup,
     protectedStop,
@@ -233,4 +234,49 @@ function withMargin(order, margin) {
         if(Number.isFinite(copy[key])) copy[key]*=factor;
       return copy;
     })};
+}
+
+// Keep the guidance clock on market samples, independent of repaint frequency.
+const guidanceHistory = new WeakMap();
+function steadyPlan(order, raw, sample, strategy) {
+  if (!raw || !Number.isFinite(sample)) {
+    guidanceHistory.delete(order);
+    return raw;
+  }
+  const state = raw.state;
+  let memory = guidanceHistory.get(order);
+  if (!memory || memory.strategy !== strategy || sample < memory.last || sample-memory.last>35000) {
+    memory = {strategy, last:sample, shown:"watch", candidate:state, since:sample};
+    guidanceHistory.set(order,memory);
+  }
+  memory.last = sample;
+  if (memory.candidate !== state) {
+    memory.candidate = state;
+    memory.since = sample;
+  }
+  // A near-stop warning stays visible until price clears a wider recovery band.
+  const nearHold = memory.shown==="near" && raw.stopAtr < .85 &&
+    ["watch","profit","roll","trail"].includes(state);
+  if (nearHold) return {...raw,state:"near",near:true,nearHold:true,roll:false};
+  const urgent = ["stop","target","reverse","over","volatile","near"].includes(state);
+  if (urgent) {
+    memory.shown = state;
+    memory.previous = null;
+  } else {
+    if (memory.shown !== state && !["watch","checking"].includes(memory.shown)) {
+      memory.previous = memory.shown;
+      memory.previousTrail = memory.lastTrail;
+      memory.shown = "checking";
+      memory.since = sample;
+    }
+    const delay = memory.shown==="checking" ? 8000 : 4000;
+    if (sample-memory.since>=delay) {
+      memory.shown = state;
+      memory.previous = null;
+    }
+  }
+  if (memory.shown==="trail") memory.lastTrail=raw.trail;
+  return {...raw, state:memory.shown, previous:memory.previous, previousTrail:memory.previousTrail,
+    roll:memory.shown==="roll" && raw.roll,
+    confirming:memory.shown!==state};
 }

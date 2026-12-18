@@ -203,9 +203,10 @@ let section = "",
 const feeds = new Map(),
   skipFactors = new Set();
 function marketFeed(key, url, ttl = 300000) {
+  if(key==="news" || key==="backupNews") ttl=60000;
   const old = feeds.get(key);
   if (old && Date.now() - old.at < ttl) return old.value;
-  const record = { at: Date.now(), value: null };
+  const record = { at: Date.now(), value: old?.value ?? null };
   feeds.set(key, record);
   get(url)
     .then((v) => (record.value = v))
@@ -213,7 +214,7 @@ function marketFeed(key, url, ttl = 300000) {
     .finally(() => {
       if (page === "home") renderModules();
     });
-  return null;
+  return record.value;
 }
 function headlines() {
   const source = marketFeed(
@@ -231,35 +232,12 @@ function headlines() {
   return (items || [])
     .slice(0, 6)
     .map((a) => ({
-      title: String(a.title),
+      title: decodeHeadline(a.title),
+      source: source?.items?.length ? "CoinDesk" : a.source_info?.name || "CryptoCompare",
+      at: a.published_on ? Number(a.published_on)*1000 : Date.parse(String(a.pubDate).replace(" ","T")+"Z"),
       url: a.link || a.url,
       tag: classifySentiment(a.title),
     }));
-}
-function newsBlock() {
-  const items = headlines();
-  const events = marketFeed(
-    "events",
-    "https://gamma-api.polymarket.com/events?active=true&closed=false&limit=20&order=volume24hr&ascending=false",
-  );
-  const macro = Array.isArray(events)
-    ? events
-        .filter((e) => /nasdaq|s&p|fed decision|equities/i.test(e.title))
-        .slice(0, 2)
-    : [];
-  return `<div class="details">${macro.map((e) => "<small>Polymarket · " + esc(e.title) + "</small>").join("")}${
-    items?.length
-      ? items
-          .map((a) => {
-            const safe = /^https:\/\//i.test(a.url)
-              ? encodeURI(a.url).replaceAll('"', "%22")
-              : "";
-            return `<a class="headline" target="_blank" rel="noopener noreferrer" href="${safe}"><small>${a.tag.hot ? "● " : ""}${zh ? a.tag.zh : a.tag.en}</small>${esc(a.title)} ↗</a>`;
-          })
-          .join("")
-      : `<small>${items === null ? t("加载中…", "Loading…") : t("快讯源不可用", "News unavailable")}</small>`
-  }
- <small>${t("标题关键词分类，仅供参考", "Headline keyword tags only")}</small></div>`;
 }
 function contextData(s) {
   const m = market[s],
@@ -319,7 +297,7 @@ function factors() {
     [t("快讯情绪", "Headlines"), labelDir(Math.sign(sentiment)), sentiment, 10],
     [t("1h 趋势", "1h trend"), labelDir(c.h1), c.h1, 8],
     [
-      t("双币共振", "BTC / ETH"),
+      t("关联走势", "BTC / ETH"),
       sync ? labelDir(sync) : t("未共振", "Mixed"),
       sync,
       8,
@@ -390,16 +368,16 @@ function pairDesk() {
       if (!m?.ready || !fresh(m)) return empty(short(s) + " · " + message(m));
       const q = m.rows.find((a) => a.id === selected[s]),
         rows = m.rows.filter((a) => valid(a, m));
-      const c = m.data["1h"].bars.slice(-48).map((b) => b.c),
+      const c = m.data[q.tf].bars.slice(-48).map((b) => b.c),
         lo = Math.min(...c),
         span = Math.max(...c) - lo || 1;
-      return `<div class="pairDesk"><div class="row"><button class="pairGoto" data-do="${s}">${short(s)} · ${num(m.price)}</button><svg width="90" height="30" viewBox="0 0 96 30"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="${c.map((v, i) => 2 * i + "," + (28 - ((v - lo) / span) * 26)).join(" ")}"/></svg>${button("pairPlan", s, t("开仓计划", "Plan"), "text")}</div>
+      return `<div class="pairDesk"><div class="row"><button class="pairGoto" data-do="${s}">${short(s)} · ${num(m.price)} · ${q.tf}</button><svg width="90" height="30" viewBox="0 0 96 30"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="${c.map((v, i) => 2 * i + "," + (28 - ((v - lo) / span) * 26)).join(" ")}"/></svg>${button("pairPlan", s, t("开仓计划", "Plan"), "text")}</div>
  ${detail(name(q), signalText(q, m) + " · " + side(q.dir))}<small>${t("观察位", "Reference")} ${num(q.level)} · ${t("已触发", "Signals")} · ${rows.map((a) => name(a)).join(" / ") || "—"}</small></div>`;
     })
     .join("");
 }
 const moduleList = () => [
-  ["pair", t("双币监测", "Pairs")],
+  ["pair", t("多币监测", "Pairs")],
   ["factors", t("多维行情", "Factors")],
   ["calendar", t("行情月历", "Calendar")],
   ["news", t("市场快讯", "News")],

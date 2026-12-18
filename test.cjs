@@ -113,11 +113,14 @@ test("all strategies use closed child and parent candles only", () => {
     );
   }
   const run = () =>
-    ["1h", "15m"].flatMap((tf) => scan(data, tf, data[tf].bars.length - 2));
+    ["4h","1h", "15m"].flatMap((tf) => scan(data, tf, data[tf].bars.length - 2));
   const rows = run(),
     before = backtest(data);
-  assert.equal(new Set(rows.map((q) => q.id)).size, 26);
-  assert.equal(Object.keys(before).length, 26);
+  assert.equal(new Set(rows.map((q) => q.id)).size, 30);
+  assert.equal(Object.keys(before).length, 30);
+  const slow = rows.filter(q=>q.tf==="4h");
+  assert.equal(slow.length,4);
+  assert.ok(slow.every(q=>q.end===end && q.id==="h4_"+q.baseId));
   assert.equal(rows.filter(q=>q.experimental).length,6);
   for (const [k, a] of Object.entries(data)) {
     a.bars.at(-1).c = 9999;
@@ -366,6 +369,7 @@ const orders=["BTC","ETH","BTC","ETH"].map((sym,i)=>({sym,uid:"ABCD"+i,lev:10,en
 const ui={orders,market:{BTC:{price:2010},ETH:{price:2020}},page:"home",t:z=>z,fresh:()=>true,position:o=>({roi:10,plan:{},state:"watch",x:{total:10}}),mainHit:o=>o===orders[1]?{level:2020}:null,hitText:()=>"分批止盈价已触及",num:String,pct:v=>"+"+v+"%",tone:()=>"up",signedProfit:()=>"+10 USDT",identity:o=>o.sym+" 多单 #"+o.uid,tierLabel:()=>"轻仓",statusNames:()=>({watch:"持有观察"}),metric:(a,b)=>"<div><small>"+a+"</small><b>"+b+"</b></div>",button:(k,i,label)=>'<button class="outline" data-do="'+k+'" data-id="'+i+'">'+label+'</button>'};
 const src=fs.readFileSync(__dirname+"/watch.js","utf8");
 vm.runInNewContext(src.slice(src.indexOf("function orderGrid")),ui);
+Object.assign(ui,{token:()=>"",short:s=>s,tradeSide:()=>"多单",ticket:o=>o.uid});
 const cards=ui.orderGrid(orders[0]);
   assert.equal(cards.match(/<article /g).length,orders.length);
   for(const [i,o] of orders.entries()){
@@ -378,6 +382,16 @@ const cards=ui.orderGrid(orders[0]);
   const paused=ui.orderGrid(orders[0]);
   assert.ok(paused.includes("行情暂停"));
   assert.ok(!paused.includes("+10 USDT"));
+  assert.ok(!paused.includes('class="liveDot" style='));
+  for (const d of [1,-1]) {
+    const o={entry:100,sl:100-2*d,tp2:100+6*d};
+    assert.match(ui.priceMap(o,100+2*d),/priceMap earning.*avgTick" style="left:25%.*liveDot" style="left:50%/);
+    assert.match(ui.priceMap(o,100-d),/priceMap losing/);
+    assert.match(ui.priceMap(o,100+7*d),/left:100%.*已到止盈区/);
+    const locked=ui.priceMap({...o,sl:100+d},100+2*d);
+    assert.match(locked,/止损已越过均价/);
+    assert.doesNotMatch(locked,/class="avgTick"/);
+  }
 });
 
 test("live touches, counter breaks, refresh and expired signals stay distinct",()=>{
@@ -423,4 +437,110 @@ test("live touches, counter breaks, refresh and expired signals stay distinct",(
     ui.refreshEntry(old,m);
     assert.equal(ui.isValid(old,m),false);
   }
+});
+
+test("ordinary guidance requires sustained quotes and never keeps a stale action",()=>{
+  const order={};
+  const at=(ms,state,o=order)=>ctx.steadyPlan(o,{state,roll:state==="roll",trail:105},ms,"A");
+  assert.equal(at(0,"roll").state,"watch");
+  assert.equal(at(3000,"watch").state,"watch");
+  assert.equal(at(3500,"roll").state,"watch");
+  assert.equal(at(7499,"roll").roll,false);
+  assert.equal(at(7500,"roll").roll,true);
+  assert.equal(at(7500,"roll",{}).state,"watch");
+  const paused=at(8000,"trail");
+  assert.equal(paused.previous,"roll");
+  assert.equal(paused.roll,false);
+  assert.equal(at(8500,"roll").state,"checking");
+  assert.equal(at(9000,"trail").state,"checking");
+  assert.equal(at(16999,"trail").state,"checking");
+  assert.equal(at(17000,"trail").state,"trail");
+  assert.equal(at(17001,"watch").previousTrail,105);
+  assert.equal(at(17002,"stop").state,"stop");
+  assert.equal(at(17003,"target").state,"target");
+  assert.equal(at(55000,"roll").state,"watch");
+});
+test("stop proximity does not flicker at the threshold and never masks a breach",()=>{
+  const o={};
+  const at=(ms,state,stopAtr)=>ctx.steadyPlan(o,{state,stopAtr},ms,"B");
+  assert.equal(at(0,"near",.64).state,"near");
+  assert.equal(at(100,"watch",.66).state,"near");
+  assert.equal(at(200,"near",.63).state,"near");
+  assert.equal(at(300,"watch",.9).state,"checking");
+  assert.equal(at(400,"stop",0).state,"stop");
+});
+
+test("news language, cache, topic notes and failure fallback",async()=>{
+  let calls=0;
+  const ui={zh:false,page:"lab",TextEncoder,URL,esc:s=>String(s).replaceAll("<","&lt;"),
+    t:(cn,en)=>ui.zh?cn:en, get:async url=>{
+      calls++;
+      assert.equal(new URL(url).searchParams.get("q"),"Bitcoin ETF outflows");
+      return {responseStatus:200,responseData:{translatedText:"比特币 ETF 资金流出"}};
+    }};
+  vm.runInNewContext(fs.readFileSync(__dirname+"/news.js","utf8"),ui);
+  const a={title:"Bitcoin ETF outflows",url:"https://example.org/",source:"CoinDesk"};
+  assert.match(ui.newsCard(a),/Bitcoin ETF outflows.*Redemptions/);
+  assert.equal(calls,0);
+  ui.zh=true;
+  assert.match(ui.newsCard(a),/翻译中/);
+  ui.newsCard(a);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(ui.newsCard(a),/比特币 ETF 资金流出.*赎回/);
+  assert.equal(calls,1);
+  assert.match(ui.newsReading("Bank of Japan lifts rates").topic,/宏观/);
+  ui.get=async()=>{throw Error("offline")};
+  const b={...a,title:"Ether upgrade proposed",url:"javascript:alert(1)"};
+  ui.newsCard(b);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(ui.newsCard(b),/暂无译文.*提案/);
+  assert.doesNotMatch(ui.newsCard(b),/Ether upgrade|javascript:/);
+  ui.zh=false;
+  assert.match(ui.newsCard(b),/Ether upgrade proposed/);
+  assert.doesNotMatch(ui.newsCard({...b,title:"<img src=x>"}),/<img/);
+});
+
+test("other live signals respect validity, original order and manual selection",()=>{
+  const ui={document:{addEventListener(){}},sym:"BTCUSDT",selected:{BTCUSDT:"active"},page:"home",
+    valid:(q,m)=>m.live&&q.signal&&!q.expired,t:z=>z,name:q=>q.id,num:String,
+    time:()=>"15:00",icon:()=>"",tone:d=>d>0?"up":"down",side:d=>d>0?"看多":"看空"};
+  vm.runInNewContext(fs.readFileSync(__dirname+"/rank.js","utf8"),ui);
+  const m={live:true,rows:["active","expired","weak","strong","waiting"].map(id=>({
+    id,tf:"1h",signal:id!=="waiting",expired:id==="expired",dir:id==="weak"?-1:1,experimental:id==="weak"}))};
+  const stats={weak:{n:1,w:1,net:1,dd:0},strong:{n:10,w:7,net:9,dd:2}};
+  const snapshot=JSON.stringify(m);
+  const strip=()=>ui.alternativeSignals(m,stats,7);
+  assert.match(strip(),/其他已确认信号 · 2.*展开全部.*strong/);
+  assert.doesNotMatch(strip(),/data-id="(active|expired|weak|waiting)"/);
+  vm.runInNewContext('openSignalGroup="home/BTCUSDT"',ui);
+  assert.match(strip(),/看多.*strong.*看空.*weak.*试验.*样本少/);
+  assert.equal(JSON.stringify(m),snapshot);
+  assert.equal(ui.selected.BTCUSDT,"active");
+  m.live=false;
+  assert.equal(strip(),"");
+});
+
+test("intrabar short retest distinguishes wick, body, RSI and provisional close",()=>{
+  const src=fs.readFileSync(__dirname+"/app.js","utf8");
+  const row={id:"mid_rsi",dir:-1,tf:"1h",end:100};
+  const bars=[{h:98},{t:100,h:100,l:97,c:99,o:98}];
+  const data={"1h":{bars},"4h":{bars:[{t:0}]}};
+  let rsi=70;
+  const ui={intervals:{"1h":10,"4h":40},num:String,t:x=>x,
+    indicators:()=>({ema:{20:[100,100]},r:[50,rsi]}),
+    scan:()=>[{...row,safe:true,signal:rsi===52,level:100}]};
+  vm.runInNewContext(src.slice(src.indexOf("function previewRetest")),ui);
+  const read=()=>ui.previewRetest(data,row);
+  assert.match(read().text,/收阴.*RSI 70/);
+  bars[1].o=100;
+  rsi=52;
+  assert.equal(read().ready,true);
+  assert.equal(row.signal,undefined);
+  row.counterLevel=101;
+  assert.equal(read(),null);
+});
+test("new headlines prefer an installed local translator",async()=>{
+  const ui={Translator:{availability:async()=>"available",create:async()=>({translate:async title=>"译文"+title})}};
+  vm.runInNewContext(fs.readFileSync(__dirname+"/news.js","utf8"),ui);
+  assert.equal((await ui.translateHeadline("New headline")).responseData.translatedText,"译文New headline");
 });

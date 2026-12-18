@@ -1,4 +1,4 @@
-importScripts("engine.js?v=11");
+importScripts("engine.js?v=26");
 self.onmessage = async ({ data: { symbol, days, cutoff, options } }) => {
   try {
     const data = {},
@@ -12,7 +12,7 @@ self.onmessage = async ({ data: { symbol, days, cutoff, options } }) => {
           endTime = last - ms * offset + ms - 1;
         jobs.push(async () => {
           const url =
-            "https://data-api.binance.vision/api/v3/klines?symbol=" +
+            "https://fapi.binance.com/fapi/v1/klines?symbol=" +
             symbol +
             "&interval=" +
             tf +

@@ -1,5 +1,5 @@
 // A position has its own identity even if the pair, price and side match another trade.
-const watchKey = (o) => "pulse_watch_" + o.uid;
+const watchKey = (o) => "perps_watch_" + o.uid;
 const watches = new Map();
 let activeId,
   allOrdersOpen = false,
@@ -20,15 +20,18 @@ function initPositions() {
     }
     if (!o.budget && o.origSl && o.origSl !== o.entry)
       o.budget = Math.abs(o.entry - o.origSl) * (o.qty ?? 1);
-    if (!watches.has(o.uid))
+    if (!watches.has(o.uid)) {
+      const stored=read(watchKey(o),null);
       watches.set(
         o.uid,
-        read(watchKey(o), {
-          since: o.since || Date.now(),
+        stored || {
+          since: Date.now(),
           hits: [],
           armed: {},
-        }),
+        },
       );
+      if(!stored) save(watchKey(o),watches.get(o.uid));
+    }
   }
   if (changed) save("vp_pinned_orders", orders);
 }
@@ -251,17 +254,7 @@ function positionBoard() {
           ? ""
           : allOrdersOpen ? orderGrid(current)
           : `<div class="book">${orders
-              .map((o, i) => {
-                const m = market[o.sym],
-                  ok = fresh(m),
-                  h = mainHit(o),
-                  p = ok ? position(o, m) : null;
-                return `<button class="ticket ${o === current && page === "home" ? "chosen" : ""}" data-do="selectOrder" data-id="${i}">
- <span class="ticketHead">${token(o.sym)} <b>${short(o.sym)}</b> <strong class="${tone(direction(o))}">${tradeSide(o)} ${o.lev}×</strong> <small>${ticket(o)}</small><b class="result ${p ? tone(p.roi) : ""}">${p ? pct(p.roi) : "—"}</b></span>
- <span class="ticketSize"><small>${tierLabel(o)}</small><b class="${p?tone(p.roi):""}">${p && o.absolute ? signedProfit(o,p.x.total) : ""}</b></span>
- <span class="ticketNumbers">${metric(t("均价", "Average"), num(o.entry))}${metric(t("现价", "Last"), ok ? num(m.price) : "—")}${metric(t("止盈", "TP"), num(o.tp2))}${metric(t("止损", "SL"), num(o.sl))}</span>
- <span class="ticketFoot"><small class="${h ? "urgent" : ""}">${h ? hitText(h) + t(" · 待核对", " · Review") : ok ? statusNames()[p.state] : t("行情暂停", "Feed paused")}</small><small>${o === current && page === "home" ? t("当前查看", "Selected") : t("查看持仓 ›", "Open ›")}</small></span></button>`;
-              })
+              .map((o,i)=>`<button class="ticket ${o===current && page==="home"?"chosen":""}" data-do="selectOrder" data-id="${i}">${positionSummary(o,current)}</button>`)
               .join("")}</div>`),
   );
   if ($(".book")) {
@@ -296,8 +289,8 @@ function pendingList() {
     t("持仓提醒", "Position alerts"),
     "<small>" +
       t(
-        "含提前提醒及现货触价记录。请核对交易所实际成交，系统不会自动平仓。",
-        "Includes early warnings and spot touches. Check actual exchange fills. No automatic exits.",
+        "含提前提醒及永续触价记录。请核对交易所实际成交，系统不会自动平仓。",
+        "Includes early warnings and perpetual touches. Check actual exchange fills. No automatic exits.",
       ) +
       "</small>" +
       orders
@@ -325,7 +318,7 @@ function hitPanel(o, i) {
   const hits = pending(o);
   if (!hits.length) return "";
   if (isLead(mainHit(o))) return leadPanel(o, i, mainHit(o));
-  return `<div class="hitBox details">${hits.map((h) => `<div class="row"><strong>${hitText(h)} · ${num(h.level)}</strong><small>${time(h.at)}${h.range ? " · 1m" : ""}</small></div>`).join("")}<small>${t("现货触价，请核对交易所成交。", "Spot touched. Check exchange fills.")}</small>
+  return `<div class="hitBox details">${hits.map((h) => `<div class="row"><strong>${hitText(h)} · ${num(h.level)}</strong><small>${time(h.at)}${h.range ? " · 1m" : ""}</small></div>`).join("")}<small>${t("永续触价，请核对交易所成交。", "Perpetual touched. Check exchange fills.")}</small>
  <div class="actions">${mainHit(o).kind==="first" ? "" : button("end", i, t("记录平仓", "Record exit")) + button("cut", i, t("部分成交", "Partial"))}${button("ack", i, t("仍持有", "Still open"))}</div></div>`;
 }
 function toolbox() {
@@ -376,13 +369,13 @@ window.addEventListener(
   { passive: true },
 );
 window.addEventListener("storage", (e) => {
-  if (e.key?.startsWith("pulse_watch_") && e.newValue) {
+  if (e.key?.startsWith("perps_watch_") && e.newValue) {
     const uid = e.key.slice(12);
     watches.set(uid, JSON.parse(e.newValue));
     render();
   }
-  if (e.key === "pulse_alerts") {
-    alerts = read("pulse_alerts", []);
+  if (e.key === "perps_alerts") {
+    alerts = read("perps_alerts", []);
     unread = true;
     render();
   }
@@ -474,9 +467,21 @@ function progressBar(o, m, i) {
   if (!p) return "";
   const tp1 = boundaries(o).find((b) => b[0] === "first");
   const {early,urgent}=thresholds();
-  return `<div class="profitTrack">${progressWidget(t("最终止盈总进度","Overall TP progress"),fresh(m)?p.progress:null,"totalTarget",[early,urgent])}
+  const d=direction(o), start=Math.min(d*o.entry,d*o.sl), end=d*o.tp2;
+  if(!(end>start)) return "";
+  const x=v=>Math.min(100,Math.max(0,100*(d*v-start)/(end-start)));
+  const mark=(v,k)=>'<i class="'+k+'" style="left:'+x(v)+'%"></i>';
+  const zero=x(o.entry), last=fresh(m)?x(m.price):zero;
+  return `<div class="profitTrack">
+  ${detail(t("持仓均价","Average"),num(o.entry))}
+  <div class="pnlAxis" style="--zero:${zero}%">
+  <span style="left:${Math.min(last,zero)}%;width:${Math.abs(last-zero)}%;background:${last<zero?'#ef5965':'#24c697'}"></span>
+  ${mark(o.sl,"stopTick")}${mark(o.entry,"avgTick")}${tp1?mark(tp1[1],"splitTick"):""}${fresh(m)?mark(m.price,"lastTick"):""}
+  </div>
+  ${detail(t("止损 ","SL ")+num(o.sl),t("最终止盈 ","TP ")+num(o.tp2))}
+  ${detail(t("现价","Last"),fresh(m)?num(m.price):"—")}
  <div class="pricePairs">${metric(t("止盈预警","Early alert"),num(p.first))}${metric(t("临近止盈","Near target"),num(p.last))}</div>
- ${tp1 ? detail(t("分批止盈参考", "TP1 ref."), num(tp1[1])) : ""}</div>`;
+ ${tp1 ? detail(t("黄线 · 分批止盈 ", "Gold · Trim ")+prefs().closePct+"%", num(tp1[1])) : ""}</div>`;
 }
 
 function orderPager(o) {
@@ -536,24 +541,56 @@ document.addEventListener("wheel", e => {
 },{passive:false});
 
 function orderGrid(current) {
-  return '<div class="orderGrid">'+orders.map((o,i)=>{
-    const m = market[o.sym], p = fresh(m) ? position(o,m) : null;
-    const hit = mainHit(o);
-    const status = hit ? hitText(hit)+" · "+num(hit.level)
-      : !p ? t("行情暂停","Feed paused")
-      : !p.plan && p.state==="watch" ? t("等待行情同步","Syncing")
-      : statusNames()[p.state];
-    const selectedOrder = current===o && page==="home";
-    const urgent = hit || ["near","stop","target","over","reverse"].includes(p?.state);
-    const amount = p && o.absolute ? signedProfit(o,p.x.total) : "";
-    return '<article class="orderTile'+(selectedOrder?' selectedOrder':'')+'">'+
-      '<div class="row"><strong>'+identity(o)+' · '+o.lev+'×</strong><small>'+tierLabel(o)+'</small></div>'+
-      '<div class="row orderReturn '+(p?tone(p.roi):"")+'"><b>'+(p?pct(p.roi):"—")+'</b><b>'+amount+'</b></div>'+
-      '<div class="orderPrices">'+metric(t("均价","Average"),num(o.entry))+
-        metric(t("现价","Last"),p?num(m.price):"—")+
-        metric(t("止盈","Target"),num(o.tp2))+metric(t("止损","Stop"),num(o.sl))+'</div>'+
-      '<div class="orderStatus '+(urgent?'urgent':'')+'">'+status+'</div>'+
+  return '<div class="orderGrid">'+orders.map((o,i)=>
+    '<article class="orderTile'+(current===o && page==="home"?' selectedOrder':'')+'">'+
+      positionSummary(o,current,true)+
       '<div class="two">'+button("orderDetail",i,t("查看详情","Details"))+
-        button("orderManage",i,t("手动操作","Manual actions"))+'</div></article>';
-  }).join("")+'</div>';
+        button("orderManage",i,t("手动操作","Manual actions"))+'</div></article>'
+  ).join("")+'</div>';
+}
+
+// A short runs from its higher stop to its lower target, just as a long runs left to right.
+function priceMap(o,price) {
+  const span=o.tp2-o.sl;
+  if(!Number.isFinite(span) || !span) return "";
+  const place=n=>100*(n-o.sl)/span;
+  const entry=place(o.entry), now=place(price);
+  const limit=x=>Math.min(100,Math.max(0,x));
+  const live=Number.isFinite(price);
+  const inside=entry>=0 && entry<=100;
+  const edge=live && (now<=0 || now>=100);
+  const entryLabel=t("均价","Avg"), liveLabel=t("现价","Last");
+  const move = !live || now===entry ? "flat" : now>entry ? "earning" : "losing";
+  return '<span class="priceMap '+move+'">'+
+    '<span class="quoteLine"><span><small><i class="liveDot"></i>'+liveLabel+'</small><b>'+(live?num(price):"—")+'</b></span>'+
+    '<span><small>'+(inside?'<i class="avgTick"></i>':"")+entryLabel+'</small><b>'+num(o.entry)+'</b></span></span>'+
+    '<span class="rangeTrack" aria-hidden="true">'+
+    (live?'<i class="rangeMove" style="left:'+Math.min(limit(entry),limit(now))+'%;width:'+Math.abs(limit(entry)-limit(now))+'%"></i>':"")+
+    (inside?'<i class="avgTick" style="left:'+entry+'%"></i>':"")+
+    (live?'<i class="liveDot" style="left:'+limit(now)+'%"></i>':"")+'</span>'+
+    '<span class="priceEnds"><span>'+t("止损","SL")+' <b>'+num(o.sl)+'</b></span>'+
+    '<span>'+t("止盈","TP")+' <b>'+num(o.tp2)+'</b></span></span>'+
+    (!inside && entry<0 ? '<small>'+t("止损已越过均价","Stop beyond entry")+'</small>' : "")+
+    (edge?'<small class="urgent">'+(now<=0?t("已到止损区","At or beyond stop"):t("已到止盈区","At or beyond target"))+'</small>':"")+
+    '</span>';
+}
+function positionSummary(o,current,expandedView=false) {
+  const m=market[o.sym], p=fresh(m)?position(o,m):null, hit=mainHit(o);
+  const isCurrent=current===o && page==="home";
+  const status=hit?hitText(hit)+" · "+num(hit.level)
+    : !p?t("行情暂停","Feed paused")
+    : !p.plan && p.state==="watch"?t("等待行情同步","Syncing"):statusNames()[p.state];
+  const risk=hit||["near","stop","target","over","reverse"].includes(p?.state);
+  const net=p?.x.total;
+  const sign=net>0?"earning":net<0?"losing":"flat";
+  const label=!p?t("暂无报价","No quote"):net>0?t("盈利","Gain"):net<0?t("亏损","Loss"):t("持平","Flat");
+  const amount=p&&o.absolute?signedProfit(o,net):"";
+  const roi=p?pct(p.roi):"—";
+  return '<span class="positionSummary '+sign+'">'+
+    '<span class="positionMain"><span class="positionName">'+token(o.sym)+'<b>'+short(o.sym)+'</b>'+
+    '<span class="directionTag">'+tradeSide(o)+' '+o.lev+'×</span><small>'+tierLabel(o)+'</small><small>'+ticket(o)+'</small></span>'+
+    '<span class="returnLine"><small>'+(p && o.realized ? t("累计","Total ") : "")+label+'</small><strong>'+(amount||roi)+'</strong>'+(amount?'<b>'+roi+'</b>':"")+'</span></span>'+
+    priceMap(o,p?m.price:null)+
+    '<span class="positionFoot"><span class="'+(risk?'urgent':'')+'">'+status+'</span>'+
+    '<small>'+(isCurrent?t("当前查看","Selected"):expandedView?"":t("查看持仓 ›","Details ›"))+'</small></span></span>';
 }
