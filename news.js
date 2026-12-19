@@ -1,6 +1,6 @@
-// Only public headlines leave the browser. Never translate position or account data.
+// Automatic translation runs on-device. External translation requires a link click.
 const headlineCache = new Map();
-const newsStorage = "pulse_news_zh_v1";
+const newsStorage = "pulse_news_local_zh_v2";
 try {
   const entries = JSON.parse(localStorage.getItem(newsStorage) || "[]");
   for (const [key, value] of entries.slice(-120))
@@ -8,7 +8,7 @@ try {
 } catch {}
 const translationQueue = [];
 const translating = new Set(), translationFailures = new Map();
-let activeTranslations = 0, quotaRetry = 0;
+let activeTranslations = 0;
 
 function decodeHeadline(text) {
   return String(text || "").replace(/&(amp|quot|apos|lt|gt|nbsp|#39|#x27);/gi,(_,entity)=>
@@ -18,7 +18,7 @@ function decodeHeadline(text) {
 function chineseTitle(title) {
   if (/[\u4e00-\u9fff]/.test(title)) return title;
   if (headlineCache.has(title)) return headlineCache.get(title);
-  if (quotaRetry>Date.now() || translationFailures.get(title)>Date.now()) return false;
+  if (translationFailures.get(title)>Date.now()) return false;
   if (!translating.has(title)) {
     translating.add(title);
     translationQueue.push(title);
@@ -26,38 +26,66 @@ function chineseTitle(title) {
   }
   return null;
 }
-let localTranslator;
+const languagePair={sourceLanguage:"en",targetLanguage:"zh"};
+let localTranslator, translationState="checking";
 async function translateHeadline(title) {
-  const options={sourceLanguage:"en",targetLanguage:"zh"};
-  try {
-    if(globalThis.Translator && await Translator.availability(options)==="available"){
-      localTranslator ??= Translator.create(options);
-      const translatedText=await (await localTranslator).translate(title);
-      if(/[一-鿿]/.test(translatedText)) return {responseStatus:200,responseData:{translatedText}};
+  if(!localTranslator){
+    const state=await globalThis.Translator?.availability(languagePair);
+    if(!localTranslator && state!=="available"){
+      translationState=state==="downloadable" || state==="downloading" ? "enable":"unsupported";
+      throw Error("Language pack unavailable");
     }
-  } catch { localTranslator=undefined; }
-  return get("https://api.mymemory.translated.net/get?langpair=en%7Czh-CN&q="+encodeURIComponent(title));
+    localTranslator ??= Translator.create(languagePair);
+  }
+  const translator=await localTranslator;
+  translationState="ready";
+  return translator.translate(title);
+}
+async function enableTranslation(){
+  if(translationState==="loading") return;
+  translationState="loading";
+  try {
+    localTranslator=Translator.create(languagePair);
+    renderModules();
+    await localTranslator;
+    translationFailures.clear();
+    translationState="ready";
+  } catch {
+    localTranslator=undefined;
+    translationState="retry";
+  }
+  renderModules();
+}
+if(typeof document!=="undefined") document.addEventListener("click",e=>{
+  if(e.target.closest("#enableTranslation")) enableTranslation();
+});
+function translationControl(){
+  if(!zh) return "";
+  if(translationState==="loading") return "<small>正在准备中英翻译语言包…</small>";
+  if(translationState==="enable" || translationState==="retry")
+    return '<button type="button" class="outline" id="enableTranslation">'+
+      (translationState==="retry"?"重试本机翻译":"启用免费本机翻译 · 首次需下载语言包")+'</button>';
+  if(translationState==="unsupported") return "<small>本机翻译不可用，可点击标题下的 Google 翻译。</small>";
+  return "";
 }
 async function translateNext() {
   if (activeTranslations>=2 || !translationQueue.length) return;
   const title=translationQueue.shift();
   activeTranslations++;
   try {
-    if (!zh || quotaRetry>Date.now()) return;
-    if(new TextEncoder().encode(title).length>500) {
-      translationFailures.set(title,Infinity);
-      return;
-    }
-    const res=await translateHeadline(title);
-    if (res.quotaFinished || Number(res.responseStatus)===429) quotaRetry=Date.now()+3600000;
-    const text=decodeHeadline(res.responseData?.translatedText);
-    if (Number(res.responseStatus)!==200 || !/[\u4e00-\u9fff]/.test(text) || text.length>600)
+    if (!zh) return;
+    const text=decodeHeadline(await translateHeadline(title));
+    if (!/[\u4e00-\u9fff]/.test(text) || text.length>600)
       throw Error("Translation unavailable");
     headlineCache.set(title,text);
     if (headlineCache.size>120) headlineCache.delete(headlineCache.keys().next().value);
     translationFailures.delete(title);
     try { localStorage.setItem(newsStorage,JSON.stringify([...headlineCache])); } catch {}
   } catch {
+    if(translationState==="checking" || translationState==="ready"){
+      localTranslator=undefined;
+      translationState="retry";
+    }
     translationFailures.set(title,Date.now()+300000);
   } finally {
     translating.delete(title);
@@ -109,6 +137,7 @@ function newsCard(a) {
     const url=new URL(a.url);
     if(url.protocol==="https:") link='<a href="'+esc(url.href)+'" target="_blank" rel="noopener noreferrer">'+t("英文原文","Source")+' ↗</a>';
   } catch {}
+  if(zh && localized===false) link='<a href="https://translate.google.com/?sl=en&amp;tl=zh-CN&amp;op=translate&amp;text='+encodeURIComponent(title)+'" target="_blank" rel="noopener noreferrer">Google 翻译 ↗</a>'+link;
   return '<article class="brief"><div class="briefMeta"><span>'+esc((asset?asset+" · ":"")+topic)+'</span><small>'+esc(date)+'</small></div>'+
     '<h4>'+esc(localized || fallback)+'</h4><p><b>'+t("解读","Context")+'</b> '+esc(text)+'</p>'+
     '<div class="briefMeta"><small>'+esc(a.source)+(zh && localized && localized!==title?" · 机翻":"")+'</small>'+link+'</div></article>';
@@ -118,7 +147,7 @@ function newsBlock() {
   const events=marketFeed("events","https://gamma-api.polymarket.com/events?active=true&closed=false&limit=20&order=volume24hr&ascending=false");
   const macro=Array.isArray(events)?events.filter(e=>/nasdaq|s&p|fed decision|equities/i.test(e.title)).slice(0,2):[];
   const cards=[...(items||[]),...macro.map(e=>({title:e.title,source:"Polymarket · "+t("预测市场","Prediction market"),url:e.slug?"https://polymarket.com/event/"+encodeURIComponent(e.slug):""}))];
-  return '<div class="details newsList">'+cards.map(newsCard).join("")+
+  return '<div class="details newsList">'+translationControl()+cards.map(newsCard).join("")+
     (items?.length?"":'<small>'+ (items===null?t("加载中…","Loading…"):t("快讯源不可用","News unavailable"))+'</small>')+
-    '<small>'+t("每分钟检查更新，来源可能延迟。优先本机翻译，否则由 MyMemory 翻译公开标题。解读按标题关键词生成，未核实全文。","Checked every minute. Sources may lag. Context uses headline keywords only. Full articles were not reviewed.")+'</small></div>';
+    '<small>'+t("每分钟检查更新，来源可能延迟。自动翻译在本机运行。点击 Google 翻译会发送该条公开标题。解读按标题关键词生成，未核实全文。","Checked every minute. Sources may lag. Context uses headline keywords only. Full articles were not reviewed.")+'</small></div>';
 }

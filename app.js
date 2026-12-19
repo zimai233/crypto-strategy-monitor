@@ -253,6 +253,7 @@ const signalText = (q, m) =>
 const message = (m) =>
   m?.loading
     ? t("正在同步行情…", "Syncing market…")
+    : m?.missing ? m.missing+t(" 历史K线"," history · ")+m.reason+t("，自动重试中 · 暂停信号"," · Retrying, signals paused")
     : t("币安永续行情不可用或延迟，信号已暂停", "Data delayed · Signals paused");
 const empty = (msg, retry) =>
   `<div class="empty">${msg}${retry && !market[sym]?.loading ? `<button class="outline" data-do="reload">${t("重新连接", "Reconnect")}</button>` : ""}</div>`;
@@ -271,8 +272,8 @@ function decision(m, active) {
  <div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
 }
 function drawMarket(m) {
-  if (!m?.data) {
-    html("#market", empty(short(sym) + " · " + message(m), false));
+  if (!m?.data || (!m.ready && fresh(m))) {
+    html("#market", pendingQuote(sym,m));
     return;
   }
   const key = sym+"/"+selected[sym];
@@ -1054,6 +1055,55 @@ function current(m) {
     )
   );
 }
+function completeBars(bars,ms,count){
+  return bars.length>=count && bars.every((b,i)=>
+    b.t%ms===0 && b.l>0 && b.h>=Math.max(b.o,b.c) && b.l<=Math.min(b.o,b.c) &&
+    Number.isFinite(b.h) && Number.isFinite(b.v) && b.v>=0 && (!i || b.t-bars[i-1].t===ms));
+}
+async function loadFrame(s,k,m){
+  const ms=intervals[k], count={"15m":900,"1h":450,"4h":300}[k];
+  const start=Math.floor(Date.now()/ms)*ms;
+  const old=m.frames[k] || m.data?.[k]?.bars;
+  const usable=old && completeBars(old,ms,count);
+  const tail=m.liveBars?.[k];
+  // Reuse closed history only if a fresh exchange candle covers the exact same open time.
+  if(usable && old.at(-1).t===start && tail?.t===start &&
+     Date.now()-tail.at<10000 && completeBars([tail],ms,1)){
+    return [...old.slice(0,-1),tail];
+  }
+  const final=m.closedBars?.[k];
+  if(usable && final?.t===start-ms && old.at(-1).t===final.t &&
+     tail?.t===start && Date.now()-tail.at<10000 && completeBars([final,tail],ms,2)){
+    return [...old.slice(1,-1),final,tail];
+  }
+  if(m.frames[k]?.at(-1).t===start && Date.now()-m.frameAt[k]<30000) return m.frames[k];
+  const small=usable && start-old.at(-1).t>=0 && start-old.at(-1).t<4*ms;
+  for(const backup of [false,true]){
+    const limit=small && !backup?6:count;
+    const path=backup?"continuousKlines?contractType=PERPETUAL&pair=":"klines?symbol=";
+    try {
+      const raw=await get(path+s+"&interval="+k+"&limit="+limit);
+      const next=parseK(raw);
+      if(!completeBars(next,ms,limit)) throw Error("gap");
+      const bars=limit===6?old.filter(b=>b.t<next[0].t).concat(next).slice(-count):next;
+      if(!completeBars(bars,ms,count)) throw Error("gap");
+      if(bars.at(-1).t!==Math.floor(Date.now()/ms)*ms) throw Error("clock");
+      return bars;
+    } catch(e){
+      if(!backup && !["418","429","451","403"].includes(e.message)) continue;
+      throw e;
+    }
+  }
+}
+function pendingQuote(s,m){
+  if(!fresh(m)) return empty(s.slice(0,3)+" · "+message(m));
+  const rows=Object.entries(intervals).map(([k,ms])=>{
+    const b=m.liveBars?.[k] || m.frames?.[k]?.at(-1);
+    if(!b || b.t!==Math.floor(Date.now()/ms)*ms || (b.at && Date.now()-b.at>30000)) return "";
+    return detail(k+" · "+t("低 / 高","Low / High"),num(b.l)+" / "+num(b.h));
+  }).join("");
+  return '<div class="pairDesk details">'+detail(short(s)+" · "+t("永续现价","Perpetual"),num(m.price))+rows+'<small>'+message(m)+'</small></div>';
+}
 async function sync(s) {
   const m = (market[s] ??= {});
   if (m.loading) return;
@@ -1062,60 +1112,28 @@ async function sync(s) {
   render();
   try {
     const data = {};
-    await Promise.all(
-      Object.entries(intervals).map(async ([k, ms]) => {
-        const old = m.preview ? null : m.data?.[k].bars,
-          limit =
-            old && Date.now() - old.at(-1).t < ms * 4
-              ? 6
-              : k === "4h"
-                ? 300
-                : k === "1h"
-                  ? 450
-                  : 900;
-        let bars = parseK(
-          await get(
-            "klines?symbol=" + s + "&interval=" + k + "&limit=" + limit,
-          ),
-        );
-        if (limit === 6)
-          bars = old
-            .filter((b) => b.t < bars[0].t)
-            .concat(bars)
-            .slice(-old.length);
-        if (
-          bars.length < Math.max(250, limit) ||
-          bars.some((b, i) => !(b.c > 0) || (i && b.t - bars[i - 1].t !== ms))
-        )
-          throw Error("Incomplete " + k);
-        data[k] = indicators(bars);
-      }),
-    );
-    // A parallel batch may straddle the close. Refresh only the intervals that lag.
-    if (!current({ data })) {
-      await new Promise((resolve) => setTimeout(resolve, 750));
-      for (const [k, ms] of Object.entries(intervals)) {
-        if (data[k].bars.at(-1).t === Math.floor(Date.now() / ms) * ms)
-          continue;
-        const bars = data[k].bars;
-        const last = parseK(
-          await get("klines?symbol=" + s + "&interval=" + k + "&limit=3"),
-        );
-        const merged = bars
-          .filter((b) => b.t < last[0].t)
-          .concat(last)
-          .slice(-bars.length);
-        if (
-          merged.length !== bars.length ||
-          merged.some(
-            (b, i) => !(b.c > 0) || (i && b.t - merged[i - 1].t !== ms),
-          )
-        )
-          throw Error("Incomplete rollover");
-        data[k] = indicators(merged);
+    m.frames ??= {};
+    m.frameAt ??= {};
+    const failures=[];
+    await Promise.all(Object.keys(intervals).map(async k=>{
+      try {
+        const bars=await loadFrame(s,k,m);
+        if(m.frames[k]!==bars) m.frameAt[k]=Date.now();
+        m.frames[k]=bars;
+        data[k]=indicators(bars);
+      } catch(e){
+        failures.push(k);
+        console.warn(s,k,e.message);
+        m.reason=["403","418","429","451"].includes(e.message)?"HTTP "+e.message:
+          e.message==="clock"?t("周期时间不符","Clock mismatch"):
+          e.message==="gap"?t("数据不连续","Incomplete bars"):
+          t("连接失败","Connection failed");
       }
-      if (!current({ data })) throw Error("Kline clock mismatch");
-    }
+    }));
+    m.missing=failures.join(" / ");
+    if(failures.length) throw Error("Incomplete candles");
+    if(!current({data})) throw Error("Rollover");
+    m.reason="";
     m.data = data;
     m.context = contextFor(data);
     m.preview = false;
@@ -1124,7 +1142,7 @@ async function sync(s) {
         Object.fromEntries(
           Object.entries(data).map(([tf, a]) => [
             tf,
-            a.bars.slice(-110).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]),
+            a.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]),
           ]),
         ),
       );
@@ -1192,12 +1210,26 @@ async function quote(s) {
 }
 function stream() {
   const ws = new WebSocket(
-    "wss://fstream.binance.com/market/stream?streams="+coins.flatMap(s=>[s.toLowerCase()+"@miniTicker",s.toLowerCase()+"@kline_1m"]).join("/"),
+    "wss://fstream.binance.com/market/stream?streams="+coins.flatMap(s=>[s.toLowerCase()+"@miniTicker",...["1m",...Object.keys(intervals)].map(k=>s.toLowerCase()+"@kline_"+k)]).join("/"),
   );
   ws.onmessage = (e) => {
     const q = JSON.parse(e.data).data,
       m = market[q?.s];
     if (!q || !m || (q.st && +q.st!==1)) return;
+    if(q.k && intervals[q.k.i]){
+      const k=q.k, ms=intervals[k.i];
+      if(!(Math.abs(Date.now()-q.E)<20000)) return;
+      m.liveBars ??= {};
+      const bar={t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,at:q.E};
+      if(!completeBars([bar],ms,1)) return;
+      if(k.x){
+        m.closedBars ??= {};
+        m.closedBars[k.i]=bar;
+      } else if(k.t===Math.floor(Date.now()/ms)*ms && !(m.liveBars[k.i]?.at>q.E)){
+        m.liveBars[k.i]=bar;
+      }
+      return;
+    }
     if (q.k) {
       if (m && Math.abs(Date.now() - q.E) < 20000) {
         for (const o of orders.filter((o) => o.sym === q.s))
@@ -1255,7 +1287,7 @@ function check() {
         m.ready = false;
         render();
       }
-      if (!m.loading && Date.now() - m.try > 12000) sync(s);
+      if (!m.loading && Date.now() - m.try > (["HTTP 418","HTTP 429"].includes(m.reason)?60000:12000)) sync(s);
     }
     if (!fresh(m) && !m.stale) {
       m.stale = true;
@@ -1281,7 +1313,7 @@ for (const s of coins) {
     );
     if (
       Object.values(data).some(
-        (a) => a.bars.length !== 110 || a.bars.some((b) => !(b.c > 0)),
+        (a) => a.bars.length < 110 || a.bars.some((b) => !(b.c > 0)),
       )
     )
       continue;

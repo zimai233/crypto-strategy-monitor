@@ -365,7 +365,7 @@ function pairDesk() {
   return coins
     .map((s) => {
       const m = market[s];
-      if (!m?.ready || !fresh(m)) return empty(short(s) + " · " + message(m));
+      if (!m?.ready || !fresh(m)) return pendingQuote(s,m);
       const q = m.rows.find((a) => a.id === selected[s]),
         rows = m.rows.filter((a) => valid(a, m));
       const c = m.data[q.tf].bars.slice(-48).map((b) => b.c),

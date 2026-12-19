@@ -473,11 +473,11 @@ test("stop proximity does not flicker at the threshold and never masks a breach"
 test("news language, cache, topic notes and failure fallback",async()=>{
   let calls=0;
   const ui={zh:false,page:"lab",TextEncoder,URL,esc:s=>String(s).replaceAll("<","&lt;"),
-    t:(cn,en)=>ui.zh?cn:en, get:async url=>{
+    t:(cn,en)=>ui.zh?cn:en, Translator:{availability:async()=>"available",create:async()=>({translate:async title=>{
       calls++;
-      assert.equal(new URL(url).searchParams.get("q"),"Bitcoin ETF outflows");
-      return {responseStatus:200,responseData:{translatedText:"比特币 ETF 资金流出"}};
-    }};
+      if(title!=="Bitcoin ETF outflows") throw Error("offline");
+      return "比特币 ETF 资金流出";
+    }})}};
   vm.runInNewContext(fs.readFileSync(__dirname+"/news.js","utf8"),ui);
   const a={title:"Bitcoin ETF outflows",url:"https://example.org/",source:"CoinDesk"};
   assert.match(ui.newsCard(a),/Bitcoin ETF outflows.*Redemptions/);
@@ -489,7 +489,7 @@ test("news language, cache, topic notes and failure fallback",async()=>{
   assert.match(ui.newsCard(a),/比特币 ETF 资金流出.*赎回/);
   assert.equal(calls,1);
   assert.match(ui.newsReading("Bank of Japan lifts rates").topic,/宏观/);
-  ui.get=async()=>{throw Error("offline")};
+  assert.equal(ui.translationControl(),"");
   const b={...a,title:"Ether upgrade proposed",url:"javascript:alert(1)"};
   ui.newsCard(b);
   await new Promise(resolve=>setImmediate(resolve));
@@ -542,5 +542,47 @@ test("intrabar short retest distinguishes wick, body, RSI and provisional close"
 test("new headlines prefer an installed local translator",async()=>{
   const ui={Translator:{availability:async()=>"available",create:async()=>({translate:async title=>"译文"+title})}};
   vm.runInNewContext(fs.readFileSync(__dirname+"/news.js","utf8"),ui);
-  assert.equal((await ui.translateHeadline("New headline")).responseData.translatedText,"译文New headline");
+  assert.equal(await ui.translateHeadline("New headline"),"译文New headline");
+});
+
+test("first-use language pack is only downloaded after activation",async()=>{
+  let calls=0;
+  const ui={zh:true,renderModules(){},Translator:{availability:async()=>"downloadable",
+    create:async()=>{calls++;return {translate:async()=>"新标题"}}}};
+  vm.runInNewContext(fs.readFileSync(__dirname+"/news.js","utf8"),ui);
+  await assert.rejects(ui.translateHeadline("New title"));
+  assert.equal(calls,0);
+  assert.match(ui.translationControl(),/启用免费/);
+  await ui.enableTranslation();
+  assert.equal(await ui.translateHeadline("New title"),"新标题");
+  assert.equal(calls,1);
+});
+
+test("perpetual data fallback, fresh cache recovery and verified rollover",async()=>{
+  const src=fs.readFileSync(__dirname+"/app.js","utf8"), ms=900000;
+  const now=Math.floor(Date.now()/ms)*ms, paths=[];
+  const raw=Array.from({length:900},(_,i)=>[now+(i-899)*ms,10,13,9,12,2]);
+  const ui={intervals:{"15m":ms},parseK:rows=>rows.map(([t,o,h,l,c,v])=>({t,o,h,l,c,v})),
+    get:async path=>{paths.push(path);if(path.startsWith("klines?"))throw Error("offline");return raw}};
+  vm.runInNewContext(src.slice(src.indexOf("function completeBars"),src.indexOf("function pendingQuote")),ui);
+  const m={frames:{},frameAt:{}}, load=()=>ui.loadFrame("BTCUSDT","15m",m);
+  const bars=await load();
+  assert.equal(paths.length,2);
+  assert.match(paths[1],/continuousKlines.*PERPETUAL.*BTCUSDT/);
+  m.data={"15m":{bars}};
+  m.liveBars={"15m":{...bars.at(-1),at:Date.now(),c:11}};
+  ui.get=async()=>{throw Error("offline")};
+  assert.equal((await load()).at(-1).c,11);
+  bars.forEach(b=>b.t-=ms);
+  await assert.rejects(load());
+  m.closedBars={"15m":{...bars.at(-1),c:10}};
+  const next=await load();
+  assert.equal(next.length,900);
+  assert.equal(next.at(-2).c,10);
+  assert.equal(next.at(-1).t,now);
+  m.liveBars["15m"].at-=60000;
+  await assert.rejects(load());
+  bars[10].t+=ms;
+  m.liveBars["15m"].at=Date.now();
+  await assert.rejects(load());
 });
