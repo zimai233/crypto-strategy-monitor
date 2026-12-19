@@ -267,3 +267,83 @@ section,#host{padding:14px}
 .ticker select{min-width:0;max-width:110px}
 #hostRisk{font-size:12px}
 }
+
+/* Workspace navigation and compact position summary */
+body{background:#0a1016;color:#e7edf3}
+.wrap{width:min(960px,94%)}
+header{background:#0d151e;border-color:#25313c}
+.intro{margin:24px 0 16px}
+.viewSwitch{display:flex;border-bottom:1px solid #273643;gap:24px;margin:0 0 18px}
+.viewSwitch button{background:none;border:0;border-radius:0;padding:10px 4px 13px;color:var(--dim);font-weight:600;position:relative;font-size:16px}
+.viewSwitch button[aria-pressed=true]{color:var(--ink)}
+.viewSwitch button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 -1px;height:3px;border-radius:4px;background:var(--good)}
+body[data-view=simple] #research,body[data-view=simple] .posTitle .strat,body[data-view=simple] .gaugeLabels{display:none}
+body[data-view=simple] .posTitle .pill{font-size:12px}
+body[data-view=simple] .posGauge{background:none;border:0;margin:14px 0 10px;padding:4px 0}
+body[data-view=simple] .posCard{background:var(--surface);padding:18px;border-radius:16px;border-color:var(--line)}
+.ticker{display:grid;grid-template-columns:minmax(280px,1fr) auto;align-items:center;gap:16px}
+.ticker:has(details[open]){display:block}
+.ticker .row:first-child{justify-content:flex-start;gap:16px}
+.ticker .observe summary{padding:0;font-size:13px}
+.ticker .observe[open]{padding-top:14px}
+#backHome{float:right}
+#keys label{display:block;margin-top:10px}
+.tabs{max-width:420px;margin:18px 0 10px}
+#account{padding:24px}
+#account>details{padding:14px 0;border-top:1px solid var(--line);margin-top:14px}
+#account>details>summary{color:var(--sub);font-weight:600;cursor:pointer}
+#account>details[open]>summary{margin-bottom:12px}
+#status{background:#243340;border-radius:20px;padding:4px 12px;font-size:12px;color:var(--sub)}
+#nextStep{color:var(--sub);margin:6px 0 16px;line-height:1.7}
+#host{border-color:#2a524c;background:linear-gradient(110deg,#153430,#10252a 56%,#12202b);padding:24px}
+#hostRisk{font-size:12px;color:#bad3ce}
+#hostHelp{line-height:1.7}
+#hostPair{color:#86e9ca}
+.hostFlow b{font-size:19px;font-weight:650}
+#paperTrial{border-color:#397668;color:#baf6de;background:#17332f;margin:0 0 6px}
+body[data-account=live] #host{border-color:#775b3c;background:linear-gradient(110deg,#30261d,#1e2024)}
+body[data-account=live] #hostPair,body[data-account=live] #hostRisk{color:var(--warn)}
+#pairCount{color:var(--dim);font-weight:400;margin-left:12px;font-size:12px}
+#pairMetrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pairItem{border-top:1px solid var(--line);padding:12px 0}
+.pairItem small,.briefLevels b{display:block;overflow-wrap:anywhere}
+.briefLevels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0}
+.briefLevels b{font-size:16px}
+.runtimePanel{background:transparent;border:none;padding:0}
+.panelBlock{border-radius:14px;padding:18px}
+#last{font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--good);outline-offset:3px}
+@media(max-width:640px){
+  .ticker{display:block}
+  .ticker .row:first-child{justify-content:space-between;gap:6px}
+  .ticker .observe summary{margin-top:8px}
+  .tabs{max-width:none}
+  #account,#host,.panelBlock,body[data-view=simple] .posCard{padding:14px}
+  .hostHead h2{font-size:17px}
+  .hostFlow>div{justify-content:space-between}
+  .hostFlow b{font-size:15px}
+  .briefLevels{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #pairMetrics small{padding:7px;font-size:11px}
+  #pairMetrics b{font-size:13px}
+  #pairCount{display:block;margin-left:0}
+  #hostStart,#paperTrial{min-height:42px}
+  #nextStep{font-size:13px}
+}
+
+#learnBox{padding:14px 16px;border:1px solid var(--line);border-left:3px solid #28b394;border-radius:10px;margin:14px 0;overflow-wrap:anywhere}
+#learnBox p{margin:6px 0 10px}
+#learnBox details{margin:0}
+#learnBox summary{font-size:13px}
+
+body[data-view=simple] #training{display:none}
+#trainFields{min-width:0;border:0;padding:0;margin:10px 0}
+#trainCoins,.trainDates{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+#trainCoins label{display:flex;align-items:center;gap:5px;border:1px solid var(--line);padding:7px 10px;border-radius:9px;margin:0}
+#trainCoins label:has(:checked){border-color:#269c83;background:#269c8315}
+#trainCoins input{margin:0;width:16px}
+.trainDates label{flex:1 1 135px;min-width:0;margin:0}
+.trainDates input,.trainDates select{width:100%;min-width:0;box-sizing:border-box}
+#trainProgress{width:100%;accent-color:#28b394;height:8px}
+#training .actions{flex-wrap:wrap}
+#training small{overflow-wrap:anywhere}
+#trainResults small{margin:6px 0}

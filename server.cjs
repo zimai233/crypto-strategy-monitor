@@ -25,6 +25,7 @@ let advisor=ai.createAdvisor(state,save);
 const ask=(...args)=>advisor(keys,...args);
 const api=()=>exchange.broker(exchange.client(keys));
 const symbols=pilot.ALL_SYMBOLS;
+const trainer=require("./trainer.cjs").createTrainer({dir,symbols,review:(...args)=>ai.reviewTraining(state,save,...args)});
 const busy=new Set();
 const requireThat=(v,msg)=>{if(!v) throw Error(msg)};
 function safeError(e){
@@ -48,7 +49,14 @@ async function range(p,m){
   }
   return {low:Math.min(low,m.price),high:Math.max(high,m.price)};
 }
-const run=pilot.buildRunner({save,snapshot:market.snapshot,ask,api,range});
+async function trackedSnapshot(symbol,force){
+  const m=await market.snapshot(symbol,force);
+  const paper=pilot.settleComparisons(state.paper,m);
+  const live=pilot.settleComparisons(state.live,m);
+  if(paper||live)save();
+  return m;
+}
+const run=pilot.buildRunner({save,weights:trainer.weights,snapshot:trackedSnapshot,ask,api,range});
 async function cycle(which){
   const b=state[which];
   const hasPos=pilot.ensurePositions(b).length>0;
@@ -70,24 +78,41 @@ function view(){
     const cfg={...pilot.defaults,...b.config,symbols:Array.isArray(b.config?.symbols)&&b.config.symbols.length?b.config.symbols:[b.config?.symbol||"BTCUSDT"]};
     return {...box,config:cfg,budget:pilot.budgetUsage(b),positions,position:positions[0]||null,history:b.history.slice(0,30),events:b.events.slice(0,20)};
   };
-  return {version:9,ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
+  return {version:12,training:trainer.status(),ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
     usage:ai.meter(state),paper:redact(state.paper),live:redact(state.live),busy:[...busy]};
 }
-function overview(m){
+function overview(m,which){
+  const history=state[which].history;
+  const shortlist=m.context.hot?[]:market.candidates(m,{mode:"pick"},history,trainer.weights(m.symbol,which==="live"));
+  const examples=[];
+  const seen=new Set();
+  for(const t of history){
+    if(t.symbol!==m.symbol||t.context?.key!==m.regime.key||!Number.isFinite(t.netR))continue;
+    const id=[t.strategy,t.context.tf,t.dir].join("/");
+    if(seen.has(id))continue;
+    seen.add(id);
+    const stats=market.learn(history,m.symbol,m.regime,{id:t.strategy,tf:t.context.tf,dir:t.dir});
+    if(stats)examples.push({name:t.context.name,dir:t.dir,...stats});
+  }
+  const learning={which,examples,top:shortlist.slice(0,3).map(q=>q.zh||q.id),count:shortlist.length};
   const rows=m.board.map(q=>({id:q.id,name:q.zh,periods:q.periods,exits:q.exits,fit:q.fit,family:q.family,experimental:q.experimental,dir:q.dir,tf:q.tf,n:q.n,w:q.w,net:q.net,dd:q.dd,
-    active:market.eligible(q,m.price),qualified:Number.isFinite(q.score),end:q.end}));
+    compatible:market.compatible(q,m.regime),active:market.eligible(q,m.price),qualified:Number.isFinite(q.score),end:q.end}));
   const eligible=rows.filter(r=>r.active);
   const c=m.context;
   const local=(c.hot?"波动偏高，自动规则暂停开仓。":eligible.length?eligible.length+" 条信号仍在入场区。":"暂无有效入场信号。")+
     (c.h1*c.h4<0?"1h 与 4h 方向冲突。":"")+
     "近 20 小时范围 "+c.low+" – "+c.high+"，1h EMA20 "+c.ema.toFixed(2)+"。";
-  return {symbol:m.symbol,price:m.price,at:m.at,rows,local,regime:m.regime,context:c};
+  return {symbol:m.symbol,price:m.price,at:m.at,rows,local,learning,regime:m.regime,context:c};
 }
 const checkSymbol=s=>requireThat(symbols.includes(s),"当前仅支持 BTC、ETH、SOL、BNB");
 const secureString=(s,min,max)=>typeof s==="string"&&s.length>=min&&s.length<=max&&!/\s/.test(s);
 
 async function command(o){
   if(o.cmd==="state")return view();
+  if(["trainStart","trainStop","trainUse","trainClear"].includes(o.cmd)){
+    trainer.command(o,keys,state.live.enabled||state.live.positions.length||busy.has("live"));
+    return view();
+  }
   if(o.cmd==="keys"){
     requireThat(!state.live.enabled&&!busy.has("live")&&!busy.has("paper"),"请先停止任务或等待本轮结束");
     if(o.kind==="ai"){
@@ -106,22 +131,24 @@ async function command(o){
     save();return view();
   }
   if(o.cmd==="clear"){
+    if(trainer.status().job.running)trainer.command({cmd:"trainStop"});
     requireThat(!state.live.positions.length&&!state.live.enabled&&!state.paper.enabled&&!busy.size,"请先停止任务并核对未平仓位");
     delete keys.ai;delete keys.key;delete keys.secret;delete keys.account;
     advisor=ai.createAdvisor(state,save);return view();
   }
   if(["market","observe","replay"].includes(o.cmd)){
     checkSymbol(o.symbol);
-    const m=await market.snapshot(o.symbol),result=overview(m);
+    const account=o.which==="live"?"live":"paper";
+    const m=await trackedSnapshot(o.symbol),result=overview(m,account);
     if(o.cmd==="observe"){
-      const rows=m.rows.filter(q=>market.eligible(q,m.price));
+      const rows=m.context.hot?[]:market.candidates(m,{mode:"pick"},state[account].history,trainer.weights(m.symbol,account==="live"));
       let p=[...pilot.ensurePositions(state.live),...pilot.ensurePositions(state.paper)].find(p=>p?.symbol===m.symbol&&!p.pending);
       if(o.manual){
         const {dir,entry,stop,tp,risk,half}=o.manual;
         requireThat([1,-1].includes(dir)&&[entry,stop,tp,risk].every(x=>Number.isFinite(x)&&x>0),"持仓摘要无效");
         p={dir,entry,stop,tp,risk,half:!!half,opened:"manual-"+[dir,entry,stop,tp].join("-")};
       }else if(o.entryOnly)p=null;
-      try{result.advice=await ask(m,p?[]:rows,p||null,false,"watch:"+m.symbol+":"+(p?.opened||0));}
+      try{result.advice=await ask(m,p?[]:rows,p||null,false,"watch:"+m.symbol+":"+account+":"+(p?.opened||0));}
       catch(e){result.fallback=safeError(e)+"，保留本地提示";}
       result.scope=p?"持仓复核":"入场复核";
       if(result.advice?.action==="allow"){

@@ -502,3 +502,289 @@ test("live adapter keeps stronger locked stop when replacing protection after tr
  assert.equal(p.stop,101);
  assert.equal(+calls.filter(c=>c.args?.type==="STOP_MARKET"&&c.method==="POST").at(-1).args.triggerPrice,101);
 });
+
+test("AI receives closed volume, net reward and outlier sensitivity",()=>{
+ const {m,q}=fixture();
+ m.data["15m"].bars=Array.from({length:22},(_,i)=>({v:i===21?999:i===20?20:10,c:1,o:1}));
+ q.withoutBest=1.5;
+ const input=require("./advisor.cjs").compact(m,[q]);
+ assert.equal(input.volRatio,2);
+ assert.equal(input.candidates[0][17],1.8);
+ assert.equal(input.candidates[0][18],1.5);
+ assert.ok(input.candidates[0][19]>0);
+ assert.equal(mk.candidates({...m,rows:[{...q,tp:102}]},{mode:"pick"}).length,0);
+ assert.ok(mk.netRR({...q,dir:-1,tp:96,sl:102},100)>1);
+});
+test("AI approval does not chase a quote with a materially worse payoff",async()=>{
+ const {m,q}=fixture(),b=setup("pick");
+ const next={...m,price:100.44};
+ assert.equal(mk.candidates(next,b.config).length,1);
+ await runner(m,{snapshot:async(_,force)=>force?next:m,ask:async()=>({action:"allow",id:q.id,at:Date.now()})})(b,false);
+ assert.ok(!b.position);assert.match(b.note,/不追价/);
+});
+test("comparison uses only four closed bars, stop first, and counts abstention as zero",()=>{
+ const {m,q}=fixture(),b=setup("pick");
+ core.logComparison(b,m,[q],null,{reason:"wait"});
+ const pair=b.comparisons[0];
+ m.data["15m"].bars=Array.from({length:5},(_,i)=>({t:pair.start+i*900000,o:100,h:105,l:97,c:101}));
+ m.at=pair.start+3599999;
+ assert.equal(core.settleComparisons(b,m),false);
+ m.at++;
+ assert.equal(core.settleComparisons(b,m),true);
+ assert.equal(pair.aiR,0);assert.ok(pair.ruleR < -1);
+ assert.equal(core.settleComparisons(b,m),false);
+});
+test("comparison excludes price gaps and incomplete windows",()=>{
+ for(const gap of [true,false]){
+  const {m,q}=fixture(),b=setup("pick");
+  core.logComparison(b,m,[q],q,{reason:"allow"});
+  const pair=b.comparisons[0];m.at=pair.start+3600000;
+  m.data["15m"].bars=Array.from({length:gap?5:4},(_,i)=>({t:pair.start+i*900000,o:gap?105:100,h:106,l:99,c:101}));
+  core.settleComparisons(b,m);assert.equal(pair.invalid,true);
+ }
+});
+
+test("quiet holding: two reviews in an hour, manual timer immune, local stop still runs",async()=>{
+ const {q,m}=fixture(),b=setup();
+ Object.assign(b.config,{manage:true,maxHoldMin:120,trailing:false,autoPartialTp:false});
+ core.paperOpen(b,m,q);
+ const p=b.position,deadline=p.holdUntil;
+ p.opened-=301000;let calls=0;
+ const run=runner(m,{ask:async()=>{calls++;return {action:"hold",holdMin:0,at:Date.now(),reason:"test"}}});
+ await run(b,false);
+ for(let i=1;i<=5;i++){p.lastAsk-=300000;await run(b,false)}
+ assert.equal(calls,1);
+ p.lastAsk-=300000;await run(b,false);
+ assert.equal(calls,2);assert.equal(p.holdUntil,deadline);
+ m.price=97;await run(b,false);
+ assert.ok(!b.position);assert.equal(calls,2);
+});
+test("hold, model errors or changed protection cancel a pending vote",async()=>{
+ for(const change of ["hold","error","edit"]){
+  const {q,m}=fixture(),b=setup();
+  Object.assign(b.config,{manage:true,trailing:false,autoPartialTp:false,dynamicTp:false});
+  core.paperOpen(b,m,q);const p=b.position;p.opened-=700000;m.price=103;
+  let action="half";
+  const run=runner(m,{ask:async()=>{if(action==="error")throw Error();return {action,at:Date.now()}}});
+  await run(b,false);assert.ok(p.vote);
+  p.vote.at-=301000;p.lastAsk-=301000;
+  if(change==="edit")p.stop=99;else action=change;
+  await run(b,false);assert.ok(!p.half);
+  if(change!=="edit")assert.equal(p.vote,null);
+ }
+});
+test("scratch requires closed post-entry evidence and independent confirmation both directions",()=>{
+ for(const dir of [-1,1]){
+  const {q,m}=fixture(),b=setup();
+  b.config.manage=true;
+  core.paperOpen(b,m,{...q,dir,sl:100-dir*2,tp:100+dir*4});
+  const p=b.position,ask=()=>core.permission(b,m,{at:Date.now(),action:"scratch",adherence:"override"},p);
+  p.opened-=3600000;
+  m.price=100-dir;m.context.h1=-dir;
+  const bars=m.data["15m"].bars,t=bars.at(-1).t;
+  bars.splice(-3,2,{t:t-1800000,c:100-dir},{t:t-900000,c:100});
+  assert.equal(ask(),null);assert.equal(p.vote,null);
+  bars.at(-2).c=100-dir;m.price=100-.1*dir;
+  assert.equal(ask(),null);assert.equal(p.vote,null);
+  m.price=100-dir;
+  assert.equal(ask(),null);assert.ok(p.vote);
+  p.vote.at-=301000;assert.equal(ask(),"scratch");
+ }
+});
+test("wire omits unrelated variants, private budgets and entry fields during management",()=>{
+ const {compact,protocol}=require("./advisor.cjs"),{m,q}=fixture(),b=setup();
+ const limits={remainingMargin:12345,maxLeverage:10};
+ const [,entry]=protocol(compact(m,[q],null,null,false,limits));
+ assert.equal(entry.candidates[0].length,14);
+ assert.equal(entry.limits.remainingMargin,undefined);
+ assert.equal(entry.candidates[0][11],1.8);
+ core.paperOpen(b,m,q);
+ const [prompt,hold]=protocol(compact(m,[],b.position,null,false,limits));
+ assert.equal(hold.limits,undefined);assert.equal(hold.fields,undefined);
+ assert.equal(hold.position.qty,undefined);assert.ok(prompt.length<220);
+});
+test("smart waiting skips unchanged market but rechecks a material move",async()=>{
+ const {m}=fixture(),b=setup("smart");let calls=0;
+ const run=runner(m,{ask:async()=>{calls++;return {action:"wait",at:Date.now()}}});
+ await run(b,false);b.lastRequest-=301000;
+ await run(b,false);assert.equal(calls,1);
+ m.price+=1;await run(b,false);assert.equal(calls,2);
+});
+
+test("truncated answers cannot authorize trades but reported input/output still counts",async()=>{
+ const {m,q}=fixture(),state={};
+ const ask=createAdvisor(state,()=>{},async()=>({ok:true,json:async()=>({
+  usage:{prompt_tokens:118,completion_tokens:20},choices:[{finish_reason:"length",message:{content:JSON.stringify({action:"allow",id:q.id,reason:"test",watch:""})}}]
+ })}));
+ await assert.rejects(ask({ai:"mock",model:"mock",provider:"deepseek"},m,[q],null,false,"paper"),/不完整/);
+ assert.equal(state.usage.tokens,138);assert.equal(state.usage.input,118);assert.equal(state.usage.output,20);
+ const parsed=validate({action:"hold",holdMin:0,adherence:"override",reason:"test",watch:""},[],{},false);
+ assert.equal(parsed.holdMin,undefined);assert.equal(parsed.adherence,"follow");
+});
+test("an AI entry cannot change the user's timer",async()=>{
+ const {m,q}=fixture(),b=setup("pick");
+ b.config.maxHoldMin=60;
+ await runner(m,{ask:async()=>({action:"allow",id:q.id,at:Date.now(),holdMin:0})})(b,false);
+ assert.equal(b.position.maxHoldMin,60);
+});
+
+test("early trend requires two closes beyond prior 3h, survives continuation, ignores live wick",()=>{
+ for(const dir of [1,-1]){
+  const h=Array.from({length:26},(_,i)=>({c:100+i%2}));
+  const bars=Array.from({length:15},()=>({c:100,h:101,l:99}));
+  const data={"1h":{bars:h},"15m":{bars}};
+  const state=(h1=0)=>mk.regime(data,{atr:2,h1});
+  bars.at(-1).c=100+10*dir;bars.at(-2).c=100+2*dir;
+  assert.equal(state().key,"range");
+  bars.at(-3).c=100+1.2*dir;
+  const r=state();assert.equal(r.early,true);assert.equal(r.previous,"range");
+  assert.equal(r.key,dir>0?"up":"down");assert.equal(state(-dir).key,"transition");
+  bars.at(-1).c=100+1.3*dir;bars.push({c:100});
+  assert.equal(state().key,r.key);
+  bars.at(-2).c=100;assert.equal(state().key,"range");
+ }
+});
+test("dynamic routing excludes a leading reversal and countertrend before AI, fixed unaffected",async()=>{
+ const {q,m}=fixture();m.regime={key:"up"};
+ const top={...q,id:"boll_rev",score:98},short={...q,id:"short",dir:-1,sl:102,tp:96,score:95};
+ m.rows=[top,short,q];
+ assert.deepEqual(mk.candidates(m,{mode:"pick"}).map(x=>x.id),[q.id]);
+ assert.equal(mk.candidates(m,{mode:"fixed",strategy:top.id})[0],top);
+ const b=setup("pick");let calls=0;
+ const run=runner(m,{ask:async()=>{calls++;return {action:"allow",id:top.id,at:Date.now()}}});
+ await run(b,false);assert.equal(calls,1);assert.ok(!b.position);
+ m.regime.key="transition";b.lastRequest=0;await run(b,false);assert.equal(calls,1);
+ m.regime.key="down";assert.deepEqual(mk.candidates(m,{mode:"pick"}).map(x=>x.id),["short"]);
+});
+test("entry labels survive settlement, restart and regime change; manual edits excluded",()=>{
+ const {q,m}=fixture();m.regime={key:"range"};
+ const b=setup();core.paperOpen(b,m,q);m.regime.key="up";
+ core.paperExit(b,103,"模拟止盈");
+ const history=JSON.parse(JSON.stringify(b.history));
+ assert.equal(history[0].context.key,"range");assert.ok(history[0].netR>0);
+ assert.equal(mk.learn(history,m.symbol,m.regime,q),null);
+ assert.equal(mk.learn(history,m.symbol,{key:"range"},q).bonus,0);
+ const other=setup();core.paperOpen(other,m,q);
+ core.updatePaperLevels(other,99,105,100,other.position.id);core.paperExit(other,103,"模拟止盈");
+ assert.equal(other.history[0].netR,null);
+});
+test("local ranking learns only matched samples, decays and clips outliers, no raw history transmitted",()=>{
+ const {q,m}=fixture(),now=Date.now();m.regime={key:"up"};
+ const one={context:mk.entryContext(m,q),strategy:q.id,symbol:m.symbol,time:now,netR:-100,dir:1};
+ const rows=Array.from({length:10},()=>({...one}));
+ const fn=(history,at=now)=>mk.learn(history,m.symbol,m.regime,q,at);
+ assert.equal(fn(rows.slice(0,4)).bonus,0);assert.equal(fn(rows).bonus,-8);
+ assert.equal(fn(rows,now-1),null);
+ assert.ok(fn(rows,now+120*86400000).bonus>-8);
+ assert.equal(fn([{...one,symbol:"ETHUSDT"},{...one,dir:-1},{...one,context:null},{...one,context:{...one.context,tf:"4h"}}]),null);
+ m.rows=[q,{...q,id:"trendB",score:q.score-3}];
+ const sorted=mk.candidates(m,{mode:"pick"},rows);
+ assert.equal(sorted[0].id,"trendB");
+ assert.equal(mk.candidates(m,{mode:"pick"},[])[0].id,q.id);
+ const {compact,protocol}=require("./advisor.cjs");
+ const [,input]=protocol(compact(m,sorted));
+ assert.equal(input.memory[0][1],10);assert.equal(input.memory[0][4],-8);
+ assert.ok(!JSON.stringify(input).includes("netR\":-100"));
+});
+
+test("drills, unstructured AI trades, manual closes and scale-ins cannot become training labels",()=>{
+ const {q,m}=fixture();m.regime={key:"up"};
+ for(const id of ["手动演练","AI"])assert.equal(mk.entryContext(m,{...q,id}),null);
+ for(const adds of [0,1]){
+  const b=setup();core.paperOpen(b,m,q);b.position.adds=adds;
+  core.paperExit(b,101,adds?"模拟止盈":"手动模拟平仓");
+  assert.equal(b.history[0].netR,null);
+ }
+});
+test("early wait can be revisited when slow trend confirms even without changing direction",async()=>{
+ const {q,m}=fixture(),b=setup("pick");m.regime={key:"up",early:true};
+ let calls=0;
+ const run=runner(m,{ask:async()=>({action:++calls===1?"wait":"allow",id:q.id,at:Date.now()})});
+ await run(b,false);b.lastRequest=0;await run(b,false);assert.equal(calls,1);
+ m.regime={key:"up",early:false};await run(b,false);assert.equal(calls,2);assert.ok(b.position);
+});
+
+const trainer=require("./trainer.cjs");
+test("UTC training rejects unfinished days, invalid dates and intervals beyond 365",()=>{
+ const now=Date.UTC(2026,0,1);
+ assert.equal(trainer.range("2025-01-01","2025-12-31",now).end,now);
+ for(const d of ["2024-12-31","2025-02-29","bad"])assert.throws(()=>trainer.range(d,"2025-12-31",now));
+ assert.throws(()=>trainer.range("2025-01-01","2026-01-01",now));
+});
+test("history merge replaces overlap, keeps at most 365 days, rejects inconsistent validation",()=>{
+ const days=Object.fromEntries(Array.from({length:366},(_,i)=>[new Date(Date.UTC(2024,0,i+1)).toISOString().slice(0,10),{test:[1,1,500]}]));
+ const result=trainer.merge(days,{"2024-12-31":{test:[1,1,500]}});
+ assert.equal(trainer.compile(result).samples,365);
+ assert.ok(trainer.compile(result).rows[0].bonus>0);
+ assert.equal(trainer.compile({"1":{a:[9,9,9000]},"2":{a:[3,0,-3000]}}).rows[0].bonus,0);
+});
+test("historical replay in a worker matches prefix before a later price shock",async()=>{
+ const start=Date.UTC(2025,0,1),day=86400000;
+ const bars=Array.from({length:48*96},(_,i)=>{
+  const c=100+Math.sin(i/37)*3+Math.cos(i/4)*.9;
+  return {t:start-45*day+i*900000,c,o:c-.1,h:c+.3,l:c-.3,v:100+i%10,tbv:50};
+ });
+ const short=trainer.replay({bars:bars.slice(0,-96),start,end:start+day*2});
+ assert.ok(trainer.compile(short).samples>0);
+ for(const b of bars.slice(-96))for(const k of ["o","c","h","l"])b[k]*=2;
+ const full=await trainer.work({bars,start,end:start+day*3},new AbortController().signal,()=>{});
+ for(const d of Object.keys(short))assert.deepEqual(full[d],short[d]);
+});
+test("missing market data cannot create training records",async()=>{
+ await assert.rejects(trainer.download("BTCUSDT",Date.UTC(2025,0,1),Date.UTC(2025,0,2),new AbortController().signal,()=>{},async()=>[]),/缺失/);
+});
+test("training isolates coins, persists, caches AI by digest, keeps unapproved results out of live",async t=>{
+ const fs=require("node:fs"),temp=fs.mkdtempDisposableSync(require("node:path").join(require("node:os").tmpdir(),"radar-train-"));
+ t.after(()=>temp.remove());
+ const id="mid_rsi|1h|1|up";let calls=0,downloads=0;
+ const opts={dir:temp.path,symbols:["BTCUSDT","ETHUSDT"],fetchBars:async s=>{downloads++;return s},
+   run:async({bars})=>{const sign=bars==="BTCUSDT"?1:-1;
+    return {"2025-01-01":{[id]:[12,6,6000*sign]},"2025-01-02":{[id]:[4,2,2000*sign]}}},
+   review:async(s,rows)=>{calls++;return {text:s,caution:[]}}};
+ let service=trainer.createTrainer(opts);
+ const start={cmd:"trainStart",symbols:[...opts.symbols,"BTCUSDT"],from:"2025-01-01",to:"2025-01-02",ai:true};
+ const keys={ai:"dummy",model:"test",provider:"deepseek"};
+ const train=async()=>{service.command(start,keys);while(service.status().job.running)await new Promise(r=>setImmediate(r))};
+ await train();service=trainer.createTrainer(opts);await train();
+ assert.equal(calls,2);assert.equal(downloads,2);
+ assert.ok(service.weights("BTCUSDT").get(id)>0);
+ assert.ok(service.weights("ETHUSDT").get(id)<0);
+ assert.equal(service.weights("BTCUSDT",true),null);
+ service.command({cmd:"trainUse",symbol:"BTCUSDT",active:true,live:true},keys,false);
+ assert.ok(service.weights("BTCUSDT",true).get(id)>0);
+ assert.throws(()=>service.command({cmd:"trainClear",symbol:"BTCUSDT"},keys,true));
+ service.command({cmd:"trainClear",symbol:"BTCUSDT"},keys,false);
+ assert.equal(service.weights("BTCUSDT"),null);
+ assert.ok(service.weights("ETHUSDT"));
+});
+test("bounded decision memory and compact model review can only flag supplied indices",async()=>{
+ const ai=require("./advisor.cjs"),state={},signal=new AbortController().signal;
+ const {m,q}=fixture();m.regime={key:"up"};
+ const rows=Array.from({length:25},(_,i)=>({...q,id:"s"+i,training:2}));
+ const input=ai.compact(m,rows);
+ assert.equal(input.memory.length,6);
+ const review=i=>ai.reviewTraining(state,()=>{},"BTCUSDT",[["a",15,10,1,.4,1]],{model:"mock",provider:"deepseek",ai:"dummy"},signal,async(_,options)=>{
+  assert.ok(!options.body.includes("dummy"));assert.ok(!options.body.includes("bars"));
+  return {ok:true,json:async()=>({usage:{total_tokens:85},choices:[{message:{content:JSON.stringify({text:"复核",caution:[i]})}}]})};
+ });
+ assert.deepEqual((await review(0)).caution,["a"]);
+ await assert.rejects(review(1));assert.equal(state.usage.tokens,170);
+});
+
+test("cancel a historical job before model review or persistence",async()=>{
+ let calls=0;
+ const s=trainer.createTrainer({dir:__dirname,symbols:["BTCUSDT"],review:async()=>{calls++},
+  fetchBars:(_,a,b,signal)=>new Promise((resolve,reject)=>signal.addEventListener("abort",reject))});
+ s.command({cmd:"trainStart",symbols:["BTCUSDT"],from:"2025-01-01",to:"2025-01-02",ai:true},{ai:"test"});
+ s.command({cmd:"trainStop"});
+ await new Promise(r=>setImmediate(r));
+ assert.match(s.status().job.message,/取消/);assert.equal(calls,0);assert.equal(s.status().coins.length,0);
+});
+test("training changes only dynamic ranking and never bypasses directional filters",()=>{
+ const {q,m}=fixture();m.regime={key:"up"};
+ m.rows=[{...q,id:"boll_rev"},q,{...q,id:"other",score:q.score-1}];
+ const weights=new Map([["other|1h|1|up",3],["boll_rev|1h|1|up",4]]);
+ const list=mk.candidates(m,{mode:"pick"},[],weights);
+ assert.deepEqual(list.map(x=>x.id),["other",q.id]);
+ assert.equal(mk.candidates(m,{mode:"fixed",strategy:q.id},[],weights)[0].training,undefined);
+});

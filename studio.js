@@ -9,7 +9,7 @@ const priceCache=new Map(),openEdits=new Set(),draftLevels=new Map();
 const labels={radar:"有效信号择优",best:"7 天稳健择优",fixed:"手动指定策略",pick:"AI 动态择策",smart:"AI 智能 · 高风险 · 仅模拟"};
 const desc={radar:"在近 7 天至少 5 笔、净 R 为正的策略中，选择当前有效且评分最高的信号。",best:"只跟踪 7 天综合排名第一的合格策略，未触发就等待。按 15 分钟更新排名。",
  fixed:"所有授权币种只执行这一条入场规则。可选 AI 过滤，它只能放行或跳过。",
- pick:"每次新机会都对照行情和近 1、3、7 天战绩。AI 可另选合格信号或全部跳过，超时不开单。只影响新单。",
+ pick:"先按行情排除不适用的策略，再结合近期表现和本地交易经验择优。AI 可全部跳过，超时不开单。只影响新单。",
  smart:"高风险实验。AI 可独立决定多空、入场和退出，无需规则信号。仍强制波动止损、2R 目标和熔断，禁止实盘。"};
 const styleLabels={conservative:"🛡️ 保守",normal:"⚖️ 正常",aggressive:"🔥 激进",auto:"🤖 AI 判断"};
 const styleDescs={
@@ -150,22 +150,29 @@ function syncRuntimePanel(b,live){
   $("budgetBars").replaceChildren(...buildBudgetNodes(b,live));
 
   // Core UX: Expanded BEFORE start -> Collapsed into Edit Mode AFTER start
-  $("host").hidden=hasActive||blocked;
-  $("customize").setAttribute("aria-expanded",String(customOpen));
-  say("customize",customOpen?"收起设置":"自定义设置");
+  $("host").hidden=hasActive||blocked||customOpen;
+  say("customize","调整参数");
+  $("paperTrial").hidden=live||!!state.ai;
+  say("hostName",state.ai?"AI 自动托管":"选择启动方式");
+  const n=positionsOf(b).length;
+  say("nextStep",b.fault?"先核对交易所仓位与保护单，暂停开仓。":b.locked?"连亏熔断已触发，请先检查剩余仓位和记录。":
+    b.enabled?(n?"正在管理 "+n+" 笔持仓。停止托管会保留已有止盈止损。":"已启动，等待符合条件的信号。关闭页面不会停止任务。"):
+    n?"已暂停开仓。现有持仓仍按记录的止盈止损监控，结算后可重新启动。":
+    customOpen?"按需选择标的、仓位和决策模式，最后确认启动。":
+    live?"实盘使用真实资金。连接模型与币安后，仍需单独授权。":
+    state.ai?"模型密钥已保存。选择上方币种即可启动，等待合格信号。":"可直接用本地规则模拟，也可连接 AI 参与选策。");
   const pair=$("symbol").value;
   say("hostPair",pair+"   /   "+(live?"真实资金":"模拟资金"));
   const supported=!live||["BTCUSDT","ETHUSDT"].includes(pair);
   say("hostStart",!supported?"请选择 BTC 或 ETH":!state.ai?"连接 AI":live?state.binance?"授权实盘托管":"连接币安":"一键模拟托管");
   $("hostStart").className=live?"warn":"accent";
-  $("hostStart").disabled=!supported||customOpen;
-  if(customOpen)say("hostStart","请在下方启动");
-  say("hostRisk","预设 · "+pair+" · 1–3× · 单仓名义上限 150 USDT · 单笔预估风险 3 USDT · 3 单结束 · 连亏 2 单暂停");
-  say("hostHelp",state.version>=9?"按上述预设启动，亏损后冷静 30 分钟。会产生模型费用，无合格信号时等待。":"当前服务版本过旧，已有任务按原设置运行。");
-  $("scopeBar").hidden=!hasActive;
+  $("hostStart").disabled=!supported;
+  say("hostRisk","单仓运行  ·  1–3×  ·  亏损后暂停 30 分钟  ·  连亏 2 单熔断");
+  say("hostHelp","信号确认后开仓，自动分批止盈、收紧止损和调整目标。AI 按量计费。");
+  $("scopeBar").hidden=!hasActive||!customOpen;
   if(hasActive){
     renderScopeBar(b,live);
-    $("runtimePanel").hidden=!editScopeOpen;
+    $("runtimePanel").hidden=!customOpen||!editScopeOpen;
     $("editScopeActions").hidden=false;
     $("preStartBlock").hidden=true;
     say("panelHeading","修改本次开单范围（保存后立即生效，不中断当前持仓）");
@@ -224,7 +231,7 @@ function buildGauge(p,px){
   const lo=Math.min(p.stop,p.tp,p.entry,px??p.entry);
   const hi=Math.max(p.stop,p.tp,p.entry,px??p.entry);
   const span=Math.max(hi-lo,1e-9);
-  const posOf=v=>Math.max(0,Math.min(100,((v-lo)/span)*100));
+  const posOf=v=>Math.max(0,Math.min(100,((p.dir>0?v-lo:hi-v)/span)*100));
   const track=mk("div","gaugeTrack");
   const ePos=posOf(p.entry);
   if(px!==null){
@@ -232,7 +239,7 @@ function buildGauge(p,px){
     const earning=p.dir*(px-p.entry)>=0;
     const fill=mk("div","gaugeFill"+(earning?"":" down"));
     fill.style.left=Math.min(ePos,cPos)+"%";
-    fill.style.width=Math.max(1.5,Math.abs(cPos-ePos))+"%";
+    fill.style.width=Math.abs(cPos-ePos)+"%";
     const dot=mk("i","gaugeDot"+(earning?"":" down"));
     dot.style.left=cPos+"%";
     track.append(fill,dot);
@@ -246,10 +253,10 @@ function buildGauge(p,px){
     d.append(mk("small","",title),mk("b",cls||"",val));
     return d;
   };
-  const stopGap=(p.stop-p.entry)/p.entry*100;
-  const tpGap=(p.tp-p.entry)/p.entry*100;
-  const leftIsStop=p.stop<p.tp;
-  const stopEl=makeSide("止损价 ("+pct(stopGap,2)+")",num(p.stop),"down");
+  const stopGap=p.dir*(p.stop-p.entry)/p.entry*100;
+  const tpGap=p.dir*(p.tp-p.entry)/p.entry*100;
+  const leftIsStop=true;
+  const stopEl=makeSide("止损价 ("+pct(stopGap,2)+")",num(p.stop),stopGap>=0?"up":"down");
   const entryEl=makeSide(px!==null?"开仓均价 · 现价 "+num(px):"开仓均价",num(p.entry));
   const tpEl=makeSide("止盈价 ("+pct(tpGap,2)+")",num(p.tp),"up");
   labelsRow.append(leftIsStop?stopEl:tpEl,entryEl,leftIsStop?tpEl:stopEl);
@@ -345,17 +352,17 @@ function renderPosList(b,live){
     );
     if(p.holdUntil>0){
       const leftMs=p.holdUntil-Date.now();
-      title.append(mk("span","pill timer"+(leftMs<1800000?" soon":""),"⏳ 定时剩 "+fmtRemain(leftMs)));
+      title.append(mk("span","pill timer"+(leftMs<1800000?" soon":""),"定时剩 "+fmtRemain(leftMs)));
     }
     if(p.scratchMode){
-      title.append(mk("span","pill scratch","🧘 等回本平仓 ("+num(p.tp)+")"));
+      title.append(mk("span","pill scratch","等待回本 ("+num(p.tp)+")"));
     }
     if(p.autoPartialTp){
-      title.append(mk("span","pill follow",p.half?"🎯 已分批平半":"🎯 1R分批止盈"));
+      title.append(mk("span","pill follow",p.half?"已减半":"自动分批止盈"));
     }
-    title.append(
+    if(customOpen)title.append(
       mk("span","pill "+(p.adherence==="override"?"override":"follow"),p.adherence==="override"?"⚡ 大行情异动":"✅ 遵循既定策略"),
-      mk("span","pill "+(p.aiLocked?"locked":"unlocked"),p.aiLocked?"🔒 AI 不准再改":"🤖 AI 随时改")
+      mk("span","pill "+(p.aiLocked?"locked":"unlocked"),p.aiLocked?"🔒 AI 不准再改":b.enabled&&b.config.manage?"AI 管理中":"规则保护")
     );
     const pnlBox=mk("div","posPnl");
     if(p.pending){
@@ -392,10 +399,17 @@ function renderPosList(b,live){
       stat("定时平仓 / 防插针移损",p.holdUntil>0?"剩余 "+fmtRemain(p.holdUntil-Date.now()):"未设定时平仓",
         (p.trailing!==false?"移损开 ("+stCfg.beR+"R保本)":"固定止损")+(p.autoPartialTp?" · 分批止盈开":""))
     );
-    card.append(grid);
+    if(customOpen)card.append(grid);
+    else if(!p.pending){
+      const brief=mk("div","briefLevels");
+      for(const [label,val,cls] of [["均价",p.entry,""],["现价",px,""],["止损",p.stop,p.dir*(p.stop-p.entry)>=0?"up":"down"],["止盈",p.tp,"up"]]){
+        const item=mk("div","");item.append(mk("small","",label),mk("b",cls,val==null?"—":num(val)));brief.append(item);
+      }
+      card.append(brief);
+    }
 
     // 4. Pre-disclosed Playbook
-    card.append(buildPlaybook(b,p,maxProfitNet,maxLossGross));
+    if(customOpen)card.append(buildPlaybook(b,p,maxProfitNet,maxLossGross));
 
     // Per-position AI advice
     const posAdv=p.lastAdvice;
@@ -413,7 +427,7 @@ function renderPosList(b,live){
     const bar=mk("div","collabBar");
     const left=mk("div","collabLeft");
     const toggle=mk("div","segToggle");
-    const btnAllow=mk("button",!p.aiLocked?"on":"","🤖 AI 随时改");
+    const btnAllow=mk("button",!p.aiLocked?"on":"",b.enabled&&b.config.manage?"AI 管理中":"规则保护");
     const btnLock=mk("button",p.aiLocked?"on lock":"","🔒 AI 不准再改");
     btnAllow.type=btnLock.type="button";
     btnAllow.onclick=async()=>{
@@ -433,7 +447,7 @@ function renderPosList(b,live){
       if(needV7())return;
       try{await call("trailPos",{which,posId:pid,trailing:p.trailing===false});await refresh();}catch(e){notice(e.message)}
     };
-    const scratchBtn=mk("button","scratchBtn"+(p.scratchMode?" on":""),p.scratchMode?"🧘 等回本平仓中（取消）":"🧘 挂回本即走");
+    const scratchBtn=mk("button","scratchBtn"+(p.scratchMode?" on":""),p.scratchMode?"等待回本中（取消）":"🧘 挂回本即走");
     scratchBtn.type="button";
     scratchBtn.onclick=async()=>{
       if(needV7())return;
@@ -451,7 +465,7 @@ function renderPosList(b,live){
         addBtn.disabled=true;notice();
         try{await call("addPos",{which:"paper",posId:pid,fraction:0.5});await refresh();}catch(e){notice(e.message)}finally{addBtn.disabled=false}
       };
-      btns.append(addBtn);
+      if(customOpen)btns.append(addBtn);
     }
     const closeBtn=mk("button","danger","提前手动平仓");
     closeBtn.type="button";
@@ -462,14 +476,15 @@ function renderPosList(b,live){
       try{await call("settle",{which,posId:state?.version>=6?pid:undefined});await refresh();}catch(e){notice(e.message)}finally{closeBtn.disabled=false}
     };
     btns.append(closeBtn);
-    bar.append(left,btns);
+    if(customOpen)bar.append(left);
+    bar.append(btns);
     card.append(bar);
 
     // 6. Per-Order Targeted Modification Panel (SL/TP + Timer + Partial TP + Per-order Style)
     const det=mk("details","editLevelsBox");
     det.open=openEdits.has(pid);
     det.ontoggle=()=>{if(det.open)openEdits.add(pid);else openEdits.delete(pid);};
-    det.append(mk("summary","","✏️ 针对本单修改 · 止盈止损 / 定时平仓 / 分批止盈 / 单仓风格"));
+    det.append(mk("summary","","修改本单止盈止损和管理方式"));
     const form=mk("div","editLevelsForm");
     const cols=mk("div","cols");
     const savedDraft=draftLevels.get(pid);
@@ -539,12 +554,28 @@ function renderPosList(b,live){
 
     form.append(cols,acts,optRow,ptpLab,eopLab,optActs);
     det.append(form);
-    card.append(det);
+    if(customOpen)card.append(det);
 
     host.append(card);
   });
 }
 
+function renderPairs(pairs){
+  const done=pairs.filter(x=>x.done&&!x.invalid), pending=pairs.filter(x=>!x.done).length;
+  const avg=k=>done.reduce((n,x)=>n+x[k],0)/(done.length||1);
+  say("pairCount",done.length+" 组完成 · "+pending+" 组观察中");
+  $("pairMetrics").replaceChildren(...[["AI 平均",avg("aiR")],["规则平均",avg("ruleR")],["平均差额",avg("aiR")-avg("ruleR")]].map(([k,v])=>{
+    const cell=mk("small","",k);cell.append(mk("b",v>0?"up":v<0?"down":"",done.length?signed(v,2)+"R":"—"));return cell;
+  }));
+  $("pairList").replaceChildren(...pairs.slice(0,8).map(x=>{
+    const row=mk("div","pairItem");
+    row.append(mk("b","",x.symbol+" · "+(x.ai?.name||"AI 跳过")+" / "+x.base.name),
+      mk("small","",time(x.at)+" · "+(x.invalid?"数据不足":x.done?"AI "+signed(x.aiR,2)+"R  /  规则 "+signed(x.ruleR,2)+"R":"观察中")),
+      mk("small","",x.reason||""));
+    return row;
+  }));
+  if(!pairs.length)say("pairList","动态择策做出首次入场或跳过判断后，这里会自动记录。");
+}
 function paint(s){
   const live=which==="live",b=s[which],list=positionsOf(b);
   $("runControls").hidden=false;
@@ -557,7 +588,9 @@ function paint(s){
   state=s;
   if(changed)modes();
   say("health","● 本机在线 (v"+(s.version||"?")+")");
-  say("cost",(s.ai?s.model:"本地规则")+" · 今日 "+s.usage.calls+" 次 · 已报告 "+s.usage.tokens+" tokens · "+(live?(s.binance?"币安密钥已暂存":"未存币安密钥"):"观察模式可独立使用"));
+  const usage=s.usage,unclassified=usage.tokens-(usage.input||0)-(usage.output||0);
+  const breakdown=usage.input||usage.output?"（输入 "+usage.input+" / 输出 "+usage.output+(unclassified>0?" / 未分项 "+unclassified:"")+"）":"";
+  say("cost",(s.ai?s.model:"本地规则")+" · 今日 "+s.usage.calls+" 次 · 已报告 "+s.usage.tokens+" tokens"+breakdown+" · "+(live?(s.binance?"币安密钥已暂存":"未存币安密钥"):"观察模式可独立使用"));
   say("ps",status(s.paper)+(positionsOf(s.paper).length?" ("+positionsOf(s.paper).length+"单)":""));
   say("ls",status(s.live)+(positionsOf(s.live).length?" ("+positionsOf(s.live).length+"单)":""));
   say("title",live?"币安实盘":"模拟账户");say("status",status(b));
@@ -569,12 +602,20 @@ function paint(s){
     const el=document.createElement("small"),val=document.createElement("b");el.textContent=k;val.textContent=v;el.append(val);return el;
   }));
 
+  document.body.dataset.account=which;
+  document.body.dataset.view=customOpen?"advanced":"simple";
+  $("simpleView").setAttribute("aria-pressed",String(!customOpen));
+  $("advancedView").setAttribute("aria-pressed",String(customOpen));
+  $("summary").hidden=!list.length&&!b.count&&!b.enabled&&!customOpen;
+  $("banner").hidden=!live&&!b.locked&&!b.fault&&!customOpen;
+  renderTraining(s);
+  renderPairs(b.comparisons||[]);
   syncRuntimePanel(b,live);
   renderPosList(b,live);
 
   say("last",[b.error||b.note,b.lastCheck?"上次检查 "+time(b.lastCheck):""].filter(Boolean).join(" · "));
   const adv=$("adviceCard");
-  if(b.advice){
+  if(b.advice&&(customOpen||!list.length)){
     adv.hidden=false;
     adv.className="adviceBox"+(b.advice.adherence==="override"?" override":"");
     adv.replaceChildren(
@@ -592,7 +633,7 @@ function paint(s){
   if(b.enabled&&b.remaining!=null)say("last","还可新开 "+Math.max(0,b.remaining-list.length)+" 单 · 监控中 "+list.length+" 单 · "+$("last").textContent);
   $("sampleLong").disabled=$("sampleShort").disabled=!!(b.enabled||b.locked||b.fault);
   $("reconcile").hidden=!live||!b.fault;
-  $("oldAI").hidden=s.version>=9;
+  $("oldAI").hidden=s.version>=12;
   $("legacy").hidden=s.version>=3;
   const legacy=!(s.version>=3);
   $("lossLimit").disabled=legacy;
@@ -607,7 +648,81 @@ function paint(s){
   say("history",b.history.map(h=>time(h.time)+" "+h.symbol+" "+(h.leverage?h.leverage+"× ":"")+(h.style?"["+(styleLabels[h.style]||h.style)+"] ":"")+h.strategy+" "+(h.dir>0?"多":"空")+" "+signed(h.pnl,2)+" USDT · "+h.reason).join("\n"));
 }
 async function refresh(){try{paint(await call("state"))}catch{say("health","本机离线");notice("无法连接本地服务，请检查进程和交易所保护单。")}}
-const regimes={up:"上涨趋势",down:"下跌趋势",range:"震荡",mixed:"方向不明"};
+const regimes={up:"上涨趋势",down:"下跌趋势",range:"震荡",mixed:"方向不明",transition:"突破与小时趋势冲突"};
+const trainDay=86400000;
+const trainDate=t=>new Date(t).toISOString().slice(0,10);
+function trainingPeriod(){
+  const days=Number($("trainPeriod").value),end=Date.now()-trainDay;
+  for(const id of ["trainFrom","trainTo"]){
+    $(id).max=trainDate(end);$(id).disabled=!!days;
+  }
+  if(days){
+    $("trainTo").value=trainDate(end);
+    $("trainFrom").value=trainDate(end-(days-1)*trainDay);
+  }
+}
+trainingPeriod();
+$("trainPeriod").onchange=trainingPeriod;
+const trainingSymbols=()=>Array.from(document.querySelectorAll("#trainCoins input:checked"),e=>e.value);
+function trainingCost(){
+  const n=trainingSymbols().length;
+  say("trainCost",$("trainAI").checked?"本次最多 "+n+" 次 "+state.model+" 请求，每币最多 10 组摘要。":"仅本机计算 · 不消耗模型 Token");
+}
+$("trainCoins").onchange=$("trainAI").onchange=trainingCost;
+let trainStamp="",hadModel;
+function renderTraining(s){
+  const data=s.training;
+  $("training").hidden=!data;
+  if(!data)return;
+  const {job,coins}=data;
+  if(hadModel!==s.ai){$("trainAI").checked=!!s.ai;hadModel=s.ai}
+  $("trainAI").disabled=!s.ai||job.running;
+  $("trainFields").disabled=job.running;
+  $("trainGo").hidden=job.running;$("trainStop").hidden=!job.running;
+  $("trainProgress").hidden=!job.running;$("trainProgress").value=job.percent||0;
+  say("trainStatus",job.running?job.symbol+" · "+job.phase+" "+job.percent+"%":job.message||(s.ai?"后台运行，关闭页面后可回来查看进度。":"未连接模型，仍可本地训练。"));
+  trainingCost();
+  const stamp=JSON.stringify(data.coins)+job.running;
+  if(trainStamp===stamp)return;
+  trainStamp=stamp;
+  $("trainResults").replaceChildren(...coins.map(c=>{
+    const item=mk("div","pairItem");
+    item.append(mk("b","",c.symbol+" · "+c.count+" 个训练日 · "+c.samples+" 笔回放"),
+      mk("small","",c.from+" 至 "+c.to+" · "+(!c.active?"已停用":c.live?"模拟及实盘使用":"仅模拟使用")));
+    if(c.review)item.append(mk("p","",c.model+" · "+c.review));
+    const details=mk("details","");
+    details.append(mk("summary","","查看经验与使用范围"));
+    for(const r of c.rows){
+      const [id,tf,dir,reg]=r.id.split("|");
+      const adj=r.veto?"AI 已取消加分":r.bonus?signed(r.bonus,2)+" 分":"暂不调分";
+      details.append(mk("small","",id+" · "+tf+" · "+(dir==="1"?"多":"空")+" · "+regimes[reg]+" · "+r.n+" 笔 · 前段 "+signed(r.train,2)+"R / 后段 "+signed(r.test,2)+"R · "+adj));
+    }
+    const buttons=mk("div","actions");
+    function control(label,cmd,patch,warning){
+      const btn=mk("button","",label);btn.disabled=job.running;
+      btn.onclick=async()=>{
+        if(warning&&!confirm(c.symbol+" · "+warning))return;
+        btn.disabled=true;
+        try{await call(cmd,{symbol:c.symbol,...patch});await refresh()}catch(e){notice(e.message)}finally{btn.disabled=false}
+      };
+      buttons.append(btn);
+    }
+    control(c.active?"停用":"启用模拟","trainUse",{active:!c.active});
+    if(c.active&&["BTCUSDT","ETHUSDT"].includes(c.symbol))control(c.live?"仅用于模拟":"也用于实盘","trainUse",{active:true,live:!c.live},c.live?"":"实盘动态择策将使用这批历史评分。不会启动交易，确认启用？");
+    control("清空训练","trainClear",{},"删除该币种历史训练摘要？已结算的交易记录不受影响。");
+    details.append(buttons);item.append(details);return item;
+  }));
+}
+action("trainGo",async()=>{
+  const symbols=trainingSymbols();
+  if(!symbols.length)throw Error("请选择至少一个币种");
+  const replace=$("trainReplace").checked;
+  if(replace&&!confirm(symbols.join("、")+" 将仅保留所选日期的历史训练摘要，删除区间外训练记录。确认替换？"))return;
+  await call("trainStart",{symbols,replace,from:$("trainFrom").value,to:$("trainTo").value,ai:$("trainAI").checked});
+  $("trainReplace").checked=false;
+});
+action("trainStop",()=>call("trainStop"));
+
 function renderBoard(){
   const m=market;
   if(!m)return;
@@ -619,7 +734,20 @@ function renderBoard(){
   const board=m.rows.slice().sort((a,b)=>Number(b.active)-Number(a.active)||
     Number(!!stats(b)?.n)-Number(!!stats(a)?.n)||(stats(b)?.net||0)-(stats(a)?.net||0));
   const r=m.regime;
-  say("bias",r?(r.changed?regimes[r.previous]+" → ":"")+regimes[r.key]+" · 近 12 小时收盘走势"+(m.context.hot?" · 波动过高，暂停自动入场":""):"新版后端启动后显示多周期表现");
+  say("bias",r?(r.changed?regimes[r.previous]+" → ":"")+regimes[r.key]+(r.early?" · 15 分钟突破确认":" · 近 12 小时收盘走势")+(m.context.hot?" · 波动过高，暂停自动入场":""):"新版后端启动后显示多周期表现");
+  const info=m.learning;
+  $("learnBox").hidden=!info||info.which!==which;
+  if(info&&info.which===which){
+    const route={up:"上涨趋势 · 只选顺势做多，排除震荡反转",down:"下跌趋势 · 只选顺势做空，排除震荡反转",range:"震荡行情 · 优先区间反转",transition:"周期冲突 · 暂停择策",mixed:"方向不明 · 结合近期表现筛选"};
+    say("routing","AI 动态择策 ｜ "+(m.context.hot?"波动过高，暂不开仓":route[r.key]));
+    say("shortlist",info.count?"初筛 "+info.count+" 条 · "+info.top.join(" / ")+"（仍需 AI 和风控确认）":"当前没有匹配的候选，继续等待");
+    say("sampleCount",(which==="live"?"实盘":"模拟")+" · 同类行情经验 "+info.examples.reduce((n,x)=>n+x.n,0)+" 笔");
+    $("sampleRows").replaceChildren(...info.examples.map(x=>{
+      const item=mk("div","pairItem",x.name+(x.dir>0?" · 多":" · 空"));
+      item.append(mk("small","",x.n+" 笔 / "+x.w+" 胜 · "+(x.n<5?"积累样本中":"保守估计 "+signed(x.edge,2)+"R · 排序 "+signed(x.bonus,2)+" 分")));
+      return item;
+    }));
+  }
   const chosen=$("strategy").value;
   const row=board.find(q=>q.id===chosen);
   say("fixedStats",row?.periods?symbol+" · 固定目标 · "+[1,3,7].map(d=>{
@@ -628,7 +756,7 @@ function renderBoard(){
   $("rows").replaceChildren(...board.map(q=>{
     const tr=document.createElement("tr"),s=stats(q);
     const badge=q.experimental?"试验":q.active?(q.dir>0?"多":"空"):"—";
-    const match={match:"同向",against:"逆势",neutral:"待判断"}[q.fit]||"—";
+    const match=q.compatible===false?"AI 排除":{match:"同向",against:"逆势",neutral:"待判断"}[q.fit]||"—";
     for(const v of [q.name+" · "+q.tf+(q.qualified?" ✓":""),badge,q.fit==="match"&&q.family==="reversal"?"适配":match,
       s?.n?num(s.w*100/s.n,1)+"% · "+s.n+"笔":"—",s?.n?signed(s.net,2):"—",s?.n?num(s.dd):"—"]){
       tr.insertCell().textContent=v;
@@ -659,13 +787,13 @@ async function prices(){
   const symbol=$("symbol").value;
   document.querySelector("header a").href="index.html?pair="+encodeURIComponent(symbol);
   try{
-    const m=await call("market",{symbol});
-    if(symbol!==$("symbol").value)return;
+    const account=which,m=await call("market",{symbol,which:account});
+    if(account!==which||symbol!==$("symbol").value)return;
     market=m;priceCache.set(symbol,{price:m.price,atr:m.context?.atr||0,at:Date.now(),loading:false});
     say("price",num(m.price));say("local",m.local);say("updated",time(m.at));
     if(state)renderPosList(state[which],which==="live");
     const c=m.context;
-    const key=m.rows.filter(q=>q.active).map(q=>symbol+q.id+q.end+m.regime?.key).sort().join("/")||
+    const key=m.rows.filter(q=>q.active&&q.compatible!==false).map(q=>symbol+q.id+q.end+m.regime?.key).sort().join("/")||
       (!c.hot&&c.h1&&c.h1===c.h4&&Math.abs(m.price-c.ema)<.5*c.atr?symbol+"/trend/"+c.h1+"/"+Math.floor(m.at/3600000):"");
     if($("autoReview").checked && !document.hidden && key && seenSignal!==key && !$("review").disabled){
       seenSignal=key;
@@ -678,7 +806,7 @@ async function prices(){
       if(m.rows.some(q=>!q.experimental&&q.id===old))$("strategy").value=old;
     }
     renderBoard();
-  }catch(e){if(symbol!==$("symbol").value)return;market=null;say("price","—");say("local",e.message);say("rows","");say("bias","");say("fixedStats","");say("updated","信号暂停")}
+  }catch(e){if(symbol!==$("symbol").value)return;market=null;$("learnBox").hidden=true;say("price","—");say("local",e.message);say("rows","");say("bias","");say("fixedStats","");say("updated","信号暂停")}
 }
 function runtimeValues(){
   const checked=getCheckedSymbols();
@@ -754,7 +882,7 @@ action("testAI",async()=>{
   say("keyResult","正在复核当前行情…");
   try{
     const symbol=$("symbol").value;
-    const result=await call("observe",{symbol,entryOnly:true});
+    const result=await call("observe",{symbol,which,entryOnly:true});
     if(!result.advice)throw Error(result.fallback||"未收到有效结果");
     say("keyResult","连接成功，已收到 "+state.model+" 的复核结果。");
     if(symbol===$("symbol").value)say("advice",advice(result.advice));
@@ -767,7 +895,7 @@ action("saveAI",async()=>{
   if(!$("aiKey").value.trim())return notice("请先粘贴密钥。");
   try{await call("keys",{kind:"ai",provider:$("provider").value,model:$("model").value,ai:$("aiKey").value.trim()})}
   finally{$("aiKey").value=""}
-  say("keyResult","密钥已暂存。点「测试连接」做一次行情复核，可能产生少量费用，不会下单。");
+  say("keyResult","密钥已保存，尚未启动。可测试连接，或返回托管选择运行方式。");
 });
 action("saveBinance",async()=>{
   try{await call("keys",{kind:"binance",key:$("bkey").value.trim(),secret:$("bsecret").value.trim()})}
@@ -778,9 +906,9 @@ action("saveBinance",async()=>{
 action("clear",async()=>{await call("clear");say("keyResult","密钥已清除。")});
 action("review",async()=>{
   if(!state.ai){$("keys").hidden=false;notice("请先接入 AI。本地规则提示仍可使用。");return}
-  const symbol=$("symbol").value;say("advice","复核中 · 本地提示继续有效");
+  const symbol=$("symbol").value;$("advice").closest("details").open=true;say("advice","复核中 · 本地提示继续有效");
   let res;
-  try{res=await call("observe",{symbol})}catch(e){say("advice","复核失败，请参考本地提示");throw e}
+  try{res=await call("observe",{symbol,which})}catch(e){say("advice","复核失败，请参考本地提示");throw e}
   if(symbol===$("symbol").value)$("advice").closest("details").open=true;
   if(symbol===$("symbol").value)say("advice",res.advice?res.scope+" · 当时快照 · "+advice(res.advice):res.fallback);
 });
@@ -788,32 +916,42 @@ function connectExchange(){
   $("keys").hidden=false;$("exchangeKeys").open=true;$("bkey").focus();
 }
 $("connectLive").onclick=connectExchange;
-$("customize").onclick=()=>{
-  customOpen=!customOpen;syncRuntimePanel(state[which],which==="live");
-  if(customOpen)$("runtimePanel").scrollIntoView({block:"start",behavior:"smooth"});
-};
+function selectView(advanced){
+  if(!state)return;
+  $("keys").hidden=true;
+  customOpen=advanced;
+  if(!advanced)editScopeOpen=false;
+  paint(state);
+}
+$("backHome").onclick=()=>{$("keys").hidden=true;$("aiKey").value=$("bkey").value=$("bsecret").value=""};
+$("simpleView").onclick=()=>selectView(false);
+$("advancedView").onclick=()=>selectView(true);
+$("customize").onclick=()=>{selectView(true);$("runtimePanel").scrollIntoView({block:"start",behavior:"smooth"})};
 function authorize(c,account){
   if(account!=="live")return "";
   return prompt(["真实资金 · "+c.symbols.join("/")+" · "+labels[c.mode]+(c.mode==="fixed"?" "+$("strategy").selectedOptions[0].text:""),
     "授权 "+($("duration").querySelector('option[value="'+c.duration+'"]')?.text||c.duration)+" · 连亏 "+c.lossLimit+" 单暂停",
     "逐仓 "+c.minLeverage+"–"+c.maxLeverage+"× · 名义上限 "+c.amount+" USDT · 单笔风险预算 "+c.risk+" USDT",
-    [c.manage&&"AI 调仓和定时退出",c.autoPartialTp&&"自动减半",c.trailing&&"移动止损",c.dynamicTp&&"动态止盈"].filter(Boolean).join(" · "),
+    [c.manage&&"AI 双重确认调仓",c.autoPartialTp&&"自动减半",c.trailing&&"移动止损",c.dynamicTp&&"动态止盈"].filter(Boolean).join(" · "),
     "可能调整交易所杠杆。滑点可能导致超额损失。输入 开启实盘 "+c.symbols.join("/")].join("\n"));
 }
-action("hostStart",async()=>{
-  if(!state.ai){$("keys").hidden=false;$("aiKey").focus();return}
+async function launchPreset(local=false){
+  if(local&&which!=="paper")throw Error("规则体验仅支持模拟盘");
+  if(!local&&!state.ai){$("keys").hidden=false;$("aiKey").focus();return}
   if(!(state.version>=9))throw Error("请在全部任务结束、空仓并清除密钥后重启本机服务。");
   const account=which,symbol=$("symbol").value;
   if(account==="live"&&!state.binance)return connectExchange();
-  const c={mode:"pick",strategy:"mid_rsi",symbol,symbols:[symbol],duration:"three",lossLimit:2,
+  const c={mode:local?"radar":"pick",strategy:"mid_rsi",symbol,symbols:[symbol],duration:"three",lossLimit:2,
     amount:150,risk:3,minLeverage:1,maxLeverage:3,leverage:2,maxPositions:1,maxTotalMargin:150,maxTotalNotional:150,
     riskStyle:"auto",cooldownMin:30,maxHoldMin:0,exitOnProfit:true,autoPartialTp:true,dynamicTp:true,
-    trailing:true,manage:true,allowAdd:false,allowHedge:false};
+    trailing:true,manage:!local,allowAdd:false,allowHedge:false};
   const confirm=authorize(c,account);
   if(confirm===null)return;
   await call("start",{which:account,config:c,confirm});
   runtimeDirty=editScopeOpen=customOpen=false;
-});
+}
+action("hostStart",()=>launchPreset());
+action("paperTrial",()=>launchPreset(true));
 action("start",async()=>{
   if(needV7())return;
   if(!(state.version>=9))throw Error("请先加载新版托管服务");
@@ -838,12 +976,12 @@ action("reconcile",()=>call("reconcile",{which:"live",confirm:prompt("请核对�
 $("autoReview").onchange=()=>{seenSignal="";if($("autoReview").checked)prices()};
 $("mode").onchange=explain;
 $("provider").onchange=()=>{nameProvider();$("aiKey").value="";$("model").value=$("provider").value==="deepseek"?"deepseek-flash":"gpt-4o-mini"};
-$("symbol").onchange=()=>{if(state)syncRuntimePanel(state[which],which==="live");market=null;say("advice","标的已切换，请重新复核");say("replay","");say("rows","");say("price","—");prices()};
+$("symbol").onchange=()=>{if(state)syncRuntimePanel(state[which],which==="live");market=null;$("learnBox").hidden=true;say("advice","标的已切换，请重新复核");say("replay","");say("rows","");say("price","—");prices()};
 for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>{
   if(!state)return;
   which=b.dataset.tab;customOpen=false;runtimeDirty=false;editScopeOpen=false;$("keys").hidden=true;notice();$("duration").value="three";$("manage").checked=$("filter").checked=false;
   document.querySelector(".tabs .active").classList.remove("active");b.classList.add("active");
-  modes();$("mode").value="radar";explain();paint(state);
+  modes();$("mode").value="radar";explain();paint(state);$("learnBox").hidden=true;prices();
 };
 const pair=new URLSearchParams(location.search).get("pair");
 if([...$("symbol").options].some(o=>o.value===pair))$("symbol").value=pair;
