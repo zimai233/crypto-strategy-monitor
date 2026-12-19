@@ -1849,3 +1849,44 @@ summary {
 .liveAsset[aria-current]{background:var(--soft);border-color:var(--green)}
 @media(max-width:900px){.tradGrid{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}}
 @media(max-width:480px){.tradGrid .coin{padding:9px 8px;flex-wrap:wrap}.assetName{display:block;text-align:left;font-size:11px}#switcher{row-gap:12px}}
+
+.assetRail{display:flex;align-items:center;gap:10px;margin:6px 0 10px}
+.assetRail #switcher{position:relative;display:flex;flex:1;min-width:0;gap:5px;margin:0;overflow-x:auto;scrollbar-width:thin;padding:3px 0}
+.assetRail .coin{display:inline-flex;flex:1 0 auto;align-items:center;justify-content:center;gap:5px;white-space:nowrap;font-size:12px;border-radius:8px;padding:6px 8px;min-height:34px}
+.assetRail .coin small{font-size:11px;color:var(--sub);font-weight:500}
+.assetRail .coin>.liveCount{position:static;padding:0 3px;line-height:15px}
+#quickAdd{padding:7px 10px;font-size:12px;white-space:nowrap;min-height:34px}
+#venue{margin-top:6px}
+#venue a{font-size:12px;padding:4px 9px}
+#moduleNav{display:flex;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;margin-bottom:8px}
+#moduleNav button{flex-shrink:0}
+#panels #panel-pair:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;padding:12px 16px}
+#panel-pair h3{display:none}
+#panels #panel-pair .pairDesk{margin:0;padding:5px 0;gap:2px;border:0;min-width:0;font-size:12px}
+#panel-pair .pairGoto{font-size:13px}
+#panel-pair .pairDesk small{font-size:11px}
+@media(max-width:1150px){.assetRail .coin:not(.active) small{display:none}}
+@media(max-width:790px){
+ #venue small{display:none}
+ #panels #panel-pair:not([hidden]){grid-template-columns:1fr;gap:4px}
+ #panel-pair .pairDesk svg{display:none}
+ .assetRail{gap:6px;margin:3px 0 6px}
+ #quickAdd{padding:6px 8px}
+ #moduleNav{gap:14px}
+}
+
+#portfolio:not(:has(.book,.orderGrid,.ticket))>.portfolioTitle:only-of-type{margin-bottom:0}
+#portfolio:has(>.portfolioTitle+small:last-child){padding-block:2px;margin-bottom:3px}
+#portfolio>.portfolioTitle+small:last-child{display:none}
+#portfolio:has(>.portfolioTitle+small:last-child) button{min-height:28px;padding-block:2px}
+#moduleNav{scrollbar-width:none}
+#moduleNav::-webkit-scrollbar{display:none}
+#moduleNav button{white-space:nowrap}
+@media(max-width:790px){
+ .assetRail #switcher{scrollbar-width:none}
+ .assetRail #switcher::-webkit-scrollbar{display:none}
+ #moduleNav{gap:12px;margin-bottom:4px}
+ #moduleNav button{font-size:12px}
+ #portfolio:has(>.portfolioTitle+small:last-child) .portfolioTitle{margin:0}
+ #modules:has(>#panel-pair[hidden]){padding-block:0;margin-block:0}
+}

@@ -176,23 +176,20 @@ function render() {
     (id==="okx"?"OKX":t("自动 · 币安优先","Auto · Binance"))+'</a>').join("")+'</div><small>'+
     (useOKX?t("OKX 永续 · 独立持仓与提醒，不代表币安成交价","OKX swaps · Separate positions and alerts"):
     t("币安永续 · 备用图不参与信号和持仓","Binance perpetuals · Positions separate by venue"))+'</small>');
-  html(
-    "#switcher",
-    coins.slice(0,4)
-      .map((s) => {
-        const z = market[s];
-        return `<button class="coin ${s === sym ? "active" : ""}" data-do="${s}">${signalBadge(z)}${token(s)}${short(s)}${orders.some((o) => o.sym === s) ? " •" : ""}<small>${num(z?.price)}</small><span class="change ${tone(z?.change)}">${z?.change != null ? pct(z.change) : ""}</span></button>`;
-      })
-      .join("") +
-      `<button class="primary" data-do="add">${icon("plus")}${t("录入持仓", "Position")}</button>`,
-  );
-  html("#tradFi",useOKX?"":'<small>'+t("贵金属与美股 · 币安 USDT 永续","Metals & stocks · Binance USDT perpetuals")+'</small><div class="tradGrid">'+
-    Object.keys(tradFi).map(s=>{
-      const z=market[s];
-      return '<button class="coin '+(s===sym?"active":"")+'" data-do="'+s+'">'+signalBadge(z)+
-        '<span>'+short(s)+' <span class="assetName">'+t(...tradFi[s])+'</span>'+(orders.some(o=>o.sym===s)?" •":"")+'</span>'+
-        '<span class="assetPrice">'+num(z?.price)+'</span></button>';
-    }).join("")+'</div>');
+  const strip=$("#switcher");
+  html("#switcher",coins.map(s=>{
+    const z=market[s], active=s===sym, label=tradFi[s]?t(...tradFi[s]):short(s);
+    const value=fresh(z)?num(z.price):"—";
+    return '<button class="coin '+(active?"active":"")+'" data-do="'+s+'" aria-pressed="'+active+'" title="'+label+' · '+value+'">'+
+      '<span>'+(tradFi[s] && zh?label:short(s))+(orders.some(o=>o.sym===s)?" •":"")+'</span>'+
+      '<small>'+value+'</small>'+signalBadge(z)+'</button>';
+  }).join(""));
+  if(strip.dataset.pair!==sym){
+    strip.dataset.pair=sym;
+    const active=strip.querySelector(".active");
+    if(active) strip.scrollLeft=active.offsetLeft-(strip.clientWidth-active.offsetWidth)/2;
+  }
+  html("#quickAdd",icon("plus")+t("录入持仓","Position"));
   html(
     "footer",
     `<span>${venueName} · ${t("USDT 永续最新成交价，非标记价 · 仅本地提醒，不执行交易", "USDT perpetual last trade, not mark · Local alerts only, no execution")}</span>`,

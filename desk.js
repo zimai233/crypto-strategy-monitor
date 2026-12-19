@@ -377,7 +377,7 @@ function pairDesk() {
     .join("");
 }
 const moduleList = () => [
-  ["pair", t("多币监测", "Pairs")],
+  ["pair", t("多币监测", "Pairs")+(section==="pair"?" −":" +")],
   ["factors", t("多维行情", "Factors")],
   ["calendar", t("行情月历", "Calendar")],
   ["news", t("市场快讯", "News")],
@@ -404,7 +404,7 @@ function renderModules() {
     $("#panels").prepend(duo);
   const show = section
     ? [section]
-    : ["pair", "factors", "calendar", "news"];
+    : ["factors", "calendar", "news"];
   for (const [id, fn] of Object.entries({
     pair: pairDesk,
     factors,
