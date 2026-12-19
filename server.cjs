@@ -64,7 +64,7 @@ function view(){
     const {account,used,...box}=b;
     return {...box,history:b.history.slice(0,30),events:b.events.slice(0,15)};
   };
-  return {ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
+  return {version:3,ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
     limit:state.limit,usage:ai.meter(state),paper:redact(state.paper),live:redact(state.live),busy:[...busy]};
 }
 function overview(m){

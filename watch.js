@@ -75,7 +75,7 @@ function boundaries(o) {
   ];
   if (
     (o.first ||
-      market[o.sym]?.rows?.find((q) => q.id === selected[o.sym])?.mode ===
+      (typeof flexOn!=="function"||!flexOn(o.sym)) && market[o.sym]?.rows?.find((q) => q.id === selected[o.sym])?.mode ===
         "split") &&
     !o.trimmed &&
     !o.halfClosed &&

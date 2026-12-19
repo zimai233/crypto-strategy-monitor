@@ -18,3 +18,8 @@ label{display:grid;gap:4px;margin:6px 0;min-width:0}label input,label select{wid
 .scroll{overflow:auto;max-height:400px}table{width:100%;white-space:nowrap;text-align:left;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid var(--line)}th{position:sticky;top:0;background:var(--panel);color:var(--sub)}td button{min-height:28px;padding:3px 9px}
 details{margin-top:15px}footer{padding:8px 0 40px}#log,#history,#replay{white-space:pre-line;overflow-wrap:anywhere;max-height:240px;overflow:auto}#log,#history{margin-top:12px;color:var(--sub)}
 @media(max-width:600px){.cols{grid-template-columns:1fr;gap:2px}.metrics{grid-template-columns:1fr 1fr}section{padding:13px}.row{gap:6px}#symbol{width:111px;padding:5px}#price{font-size:15px}h1{font-size:21px}button{padding:6px 9px}}
+
+#quickStart,#connectLive{width:100%;padding:14px;font-weight:650}
+#tuning{margin-top:16px}
+#tuning summary{cursor:pointer;padding:10px 0}
+#quickHint{line-height:1.7}

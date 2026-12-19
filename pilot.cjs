@@ -1,16 +1,18 @@
 const {current,eligible,candidates,engine}=require("./market.cjs");
-const defaults={symbol:"BTCUSDT",mode:"best",strategy:"mid_rsi",amount:150,risk:3,duration:"once",filter:false,manage:false};
+const defaults={symbol:"BTCUSDT",mode:"best",strategy:"mid_rsi",amount:150,risk:3,duration:"once",lossLimit:2,filter:false,manage:false};
 const box=()=>({enabled:false,config:{...defaults},history:[],events:[],losses:[],locked:false,used:{},revision:0});
 function settings(o,live,connected){
   const {symbol,mode,strategy,duration}=o;
   if(!["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"].includes(symbol) ||
-     !["best","fixed","pick","smart"].includes(mode)||!["once","1h","4h","24h","always"].includes(duration)||
+     !["radar","best","fixed","pick","smart"].includes(mode)||!["once","three","1h","4h","24h","always"].includes(duration)||
      typeof strategy!=="string"||!/^\w{1,45}$/.test(strategy))throw Error("配置无效");
   if(live && (mode==="smart"||!["BTCUSDT","ETHUSDT"].includes(symbol)))throw Error("实盘禁止纯 AI 或未支持的标的");
   if((mode==="smart"||mode==="pick"||o.manage||o.filter)&&!connected)throw Error("请先配置 AI");
   const amount=Number(o.amount),risk=Number(o.risk);
   if(!(amount>=5&&amount<=(live?500:100000)&&risk>=.1&&risk<=Math.min(live?10:5000,amount*.1)))throw Error("名义金额或风险上限超出范围");
-  return {symbol,mode,strategy,duration,amount,risk,filter:!!o.filter,manage:!!o.manage};
+  const lossLimit=o.lossLimit??2;
+  if(!Number.isInteger(lossLimit)||lossLimit<1||lossLimit>10)throw Error("连亏熔断请填 1–10 的整数");
+  return {symbol,mode,strategy,duration,lossLimit,amount,risk,filter:!!o.filter,manage:!!o.manage};
 }
 function event(b,text){
   b.events.unshift({time:Date.now(),text}); b.events.length=Math.min(b.events.length,60);
@@ -23,6 +25,9 @@ function active(b){
 }
 function arm(b,config){
   if(b.position||b.locked||b.fault||b.enabled)throw Error("请先处理未完仓位、熔断或运行中的任务");
+  b.losses=b.losses.filter(t=>Date.now()-t<86400000);
+  if(b.losses.length>=(config.lossLimit??2))throw Error("当前连亏已达到所选阈值，请等待窗口结束");
+  b.remaining=config.duration==="three"?3:config.duration==="once"?1:null;
   b.config=config;b.note="";b.error=null;b.enabled=true;b.revision++;b.vote=null;b.advice=null;b.lastRequest=0;
   b.until=parseInt(config.duration)?Date.now()+parseInt(config.duration)*3600000:0;
   event(b,"已启动 "+config.symbol+" · "+config.duration);
@@ -36,7 +41,9 @@ function finish(b,receipt){
   b.position=null;b.vote=null;b.lastRequest=0;b.revision++;
   b.losses=receipt.pnl<0?[...b.losses.filter(t=>now-t<86400000),now]:[];
   event(b,receipt.reason+" · "+receipt.pnl.toFixed(3)+" USDT");
-  if(b.losses.length>=2){b.locked=true;disable(b,"24 小时内连续两单亏损，熔断等待手动解锁");}
+  if(b.remaining>0)b.remaining--;
+  if(b.losses.length>=(b.config.lossLimit??2)){b.locked=true;disable(b,"24 小时内连续 "+b.losses.length+" 单亏损，熔断等待手动解锁");}
+  else if(b.config.duration==="three" && b.remaining===0)disable(b,"三单已结束");
   else if(b.config.duration==="once")disable(b,"单笔已结束");
 }
 function paperFill(p,raw,qty){
@@ -112,6 +119,7 @@ function buildRunner({save,snapshot,ask,api,range}){
     const picks=list.filter(q=>b.used[c.symbol+":"+q.id]!==q.end);
     if(!p&&!smart&&!picks.length){b.note="等待符合条件的新信号";return;}
     if(p&&!smart&&!c.manage)return;
+    if(!p&&!smart&&m.context.hot){b.note="高波动，暂停开仓";return;}
     const needs=smart||p||c.filter||c.mode==="pick";
     let answer;
     if(needs){

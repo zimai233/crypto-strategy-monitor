@@ -1896,3 +1896,19 @@ summary {
 .guideChoices button{flex:1 0 auto;padding:7px 9px;font-size:13px}
 .touchInfo{font-size:12px;color:var(--sub)}
 #focus .guideBody{min-height:0}
+
+.levels{margin:12px 0;padding:12px;border:1px solid #8899aa38;border-radius:12px;text-align:left}
+.levelGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0;font-variant-numeric:tabular-nums}
+.levelGrid strong,.levels small{display:block;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.gear input{width:100%;accent-color:#42be9c}
+.gear>div{display:flex;justify-content:space-between;flex-wrap:wrap}
+.gear button{padding:4px;font-size:12px;min-width:0}
+
+.stylePick{margin:10px 0;min-width:0}
+.stylePick .choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;background:#8091a51a;border-radius:12px;padding:4px}
+.stylePick .choices button{padding:7px 1px;min-width:0;border-radius:9px;font-size:13px;line-height:1.35;background:none;color:inherit}
+.stylePick button[aria-pressed=true]{background:#168670;color:white;font-weight:650}
+.stylePick small,.explain small{display:block;line-height:1.6;margin-top:6px}
+.explain{font-size:14px;line-height:1.6;margin:8px 0}
+.explain summary{cursor:pointer;font-weight:550;padding:6px 0}
+.earlySetup{padding:10px 12px;border-left:3px solid #cf982d;background:#e8b02b10;font-size:14px;line-height:1.6}

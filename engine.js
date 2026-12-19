@@ -682,7 +682,7 @@ function backtest(data, days = 7, options = {}) {
         });
         if (q.dir && q.ok && !q.safe) s.filtered = (s.filtered || 0) + 1;
         const variants = s.variants ??= Object.fromEntries(
-          exitModes(q).map(mode => [mode, { n: 0, w: 0, net: 0, peak: 0, dd: 0 }])
+          exitModes(q).map(mode => [mode, { trades: [], n: 0, w: 0, net: 0, peak: 0, dd: 0 }])
         );
         for (const mode in variants)
           advanceTrade(variants[mode], q, bars[i], options, mode);
@@ -693,7 +693,7 @@ function backtest(data, days = 7, options = {}) {
   return stats;
 }
 function exitModes(q) {
-  return q.mult === 2 ? ["fixed", "split", "supertrend"] : ["fixed", "supertrend"];
+  return q.mult > 1 ? ["fixed", "split", "supertrend"] : ["fixed", "supertrend"];
 }
 function advanceTrade(s, q, bar, options, mode) {
   const pos = s.pos,

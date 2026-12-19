@@ -128,3 +128,24 @@ test("protection failure attempts only risk reduction; timeout never resubmits",
   if(failure==="guard")assert.equal(writes[1].args.reduceOnly,"true");
  }
 });
+
+test("radar follows eligible runner-up, never a weak hint",async()=>{
+ const {m,q}=fixture();
+ m.rows=[{...q,id:"leader",score:100,signal:false},q];
+ assert.equal(mk.candidates(m,core.defaults).length,0);
+ const b=setup("radar");await runner(m)(b,false);
+ assert.equal(b.position.strategy,q.id);
+});
+test("three trade cap and user-defined loss latches",()=>{
+ for(const lossLimit of [0,1.5,11,"2"])assert.throws(()=>core.settings({...core.defaults,lossLimit},false,false));
+ for(const lossLimit of [1,3,4]){
+  const b=core.box();
+  core.arm(b,core.settings({...core.defaults,duration:"three",lossLimit},false,false));
+  for(let i=0;i<Math.min(3,lossLimit);i++){
+   assert.ok(b.enabled);
+   b.position={symbol:"BTCUSDT"};core.finish(b,{pnl:-1,reason:"test"});
+  }
+  assert.equal(b.enabled,false);
+  assert.equal(b.locked,lossLimit<=3);
+ }
+});

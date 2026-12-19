@@ -172,7 +172,7 @@ function sizePlan({ equity, riskPct, margin, cap, cost, entry, sl, tp, dir }) {
     riskPct > 100 ||
     margin > equity ||
     !Number.isInteger(cap) ||
-    cap > 125 ||
+    cap > 150 ||
     gap <= 0 ||
     reward <= 0 ||
     ![-1, 1].includes(dir)
@@ -299,4 +299,46 @@ function referenceLevels(bars,price,entry,d,anchor){
   const sl=+(d*stop).toFixed(2), tp=+(d*goal).toFixed(2);
   if(!(sl>0 && tp>0 && [price,entry].every(p=>(p-sl)*d>0 && (tp-p)*d>0))) return null;
   return {sl,tp,capped};
+}
+
+// Style overlays affect manual planning only. Ranked signals stay unchanged.
+function quickExit(style){return style==="careful"||style==="mix"}
+function styleEntry(style,m,q){
+  const c=m.context,d=q?.dir,p=m.price;
+  if(!["bold","mix"].includes(style)||!d||q.signal||q.expired||q.reachedEdge||q.counterLevel!=null||q.noPattern||q.safe===false||
+    !c||c.hot||d!==c.h4||d!==c.h1||!(c.atr>0))return null;
+  const bars=m.data["15m"].bars, b=bars.at(-1), prior=bars.slice(-5,-1);
+  if(prior.length!==4||!b||d*(p-b.o)<=0)return null;
+  const pivot=d>0?Math.max(...prior.map(x=>x.h)):Math.min(...prior.map(x=>x.l));
+  const pull=q.preview?.ready && d*(p-q.preview.level)>0;
+  const line=pull?q.preview.level:pivot;
+  const gap=d*(p-line);
+  const extreme=d>0?b.h:b.l;
+  if(!(gap>0&&gap<=.3*c.atr)||d*(extreme-line)>.3*c.atr||(!pull&&d*(b.o-line)>0))return null;
+  return {dir:d,line,pull,limit:line+d*.3*c.atr};
+}
+function styleLevels(style,v,entry,d){
+  if(!v||!quickExit(style))return v;
+  const risk=d*(entry-v.sl), room=d*(v.tp-entry);
+  if(!(risk>0&&room>0))return v;
+  const tp=+(entry+d*Math.min(room,risk)).toFixed(2);
+  return d*(tp-entry)>0?{...v,tp}:v;
+}
+function styleChange(o,m){
+  const style=o.style;
+  if(!quickExit(style)&&style!=="bold")return null;
+  const d=direction(o), e=o.entry, p=m.price, r=Math.abs(e-(o.origSl??o.sl));
+  if(!r||d*(p-o.sl)<=0||d*(o.tp2-p)<=0||!(m.context?.atr>0))return null;
+  const progress=(p-e)*d/r;
+  const fast=quickExit(style);
+  const buffer=Math.max(.15*m.context.atr,.001*p);
+  let stop=o.sl,goal=o.tp2;
+  const target=+(e+d*r).toFixed(2);
+  // Never move a target behind price or invalidate a custom first exit.
+  if(fast && d*(goal-target)>0 && d*(target-p)>buffer &&
+     !(o.first&&!o.trimmed&&!o.halfClosed&&d*(o.first-target)>=0))goal=target;
+  const locked=progress>=1?Math.floor((progress-.5)*4)/4:0;
+  const hedge=+(e+d*Math.max(.001*e,locked*r)).toFixed(2);
+  if(progress>=(fast ? .55 : 1.5)&&d*(hedge-stop)>0&&d*(p-hedge)>buffer)stop=hedge;
+  return stop===o.sl&&goal===o.tp2?null:{stop,goal};
 }

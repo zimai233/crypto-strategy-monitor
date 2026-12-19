@@ -1,32 +1,34 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI 策略台 · 合约小雷达</title><link href="studio.css" rel="stylesheet"><script defer src="studio.js"></script></head>
+<title>AI 策略台 · 合约小雷达</title><link href="studio.css" rel="stylesheet"><script defer src="studio.js?v=3"></script></head>
 <body><header><div class="wrap row"><a href="index.html">‹ 盯盘</a><strong>AI 策略台</strong><span id="health">连接本机…</span></div></header>
 <main class="wrap">
 <div id="alert" role="alert" hidden></div>
-<div class="row intro"><div><small>BINANCE · USDT 永续</small><h1>策略观察与执行</h1></div><button id="configure">接入与预算</button></div>
+<div class="row intro"><div><small>BINANCE · USDT 永续</small><h1>模拟与实盘跟单</h1></div><button id="configure">连接 AI</button></div>
 <section id="keys" hidden>
-<h2>本地连接</h2>
-<p>密钥仅在当前后端进程内存中使用，重启需重新填写。无需在聊天窗口或 GitHub 输入密钥。仅在自己的可信电脑使用。</p>
-<div class="cols">
-<div><h3>模型服务</h3>
+<h2 id="providerTitle">连接 DeepSeek</h2>
+<p>观察和模拟只需这一把密钥。仅在本机填写，后端重启后需重新输入。</p>
+<label><span id="keyLabel">DeepSeek 密钥（API Key）</span><input id="aiKey" type="password" autocomplete="off" placeholder="粘贴完整密钥"></label>
+<div class="actions"><button id="saveAI" class="accent">保存密钥</button><button id="testAI">测试连接</button></div>
+<p id="keyResult" role="status">测试会用当前行情做一次 AI 复核，可能产生少量费用，不会下单。</p>
+<details><summary>高级设置 · 更换模型或调整每日额度</summary>
 <label>服务商<select id="provider"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option></select></label>
 <label>模型名称<input id="model" value="deepseek-flash"></label>
-<label>模型 API Key<input id="aiKey" type="password" autocomplete="off"></label>
+
 <label>每日调用上限（UTC 日，全部模式合计）<input id="budget" type="number" value="40" min="1" max="300"></label>
-<button id="saveAI" class="accent">保存模型连接</button>
-<p>选支持 JSON 输出的模型。保存后点“AI 复核”验证，按服务商账单计费。每次最多输出 220 tokens。</p></div>
-<div><h3>币安实盘 · 可选</h3>
+<p>使用支持 JSON 的模型，修改时需要重新输入对应服务商的密钥。</p>
+<button id="clear">清除全部密钥</button></details>
+<details id="exchangeKeys" hidden><summary>币安实盘专用 · 观察和模拟无需填写</summary>
 <p>使用独立账户的 HMAC 密钥，只开读取和合约交易权限，禁用提现，限制 IP。模拟和观察无需填写。请勿同时手动交易同一合约。</p>
 <label>API Key<input id="bkey" type="password" autocomplete="off"></label>
 <label>Secret<input id="bsecret" type="password" autocomplete="off"></label>
-<button id="saveBinance">暂存币安密钥</button> <button id="clear">清除全部密钥</button>
-<p>密钥暂存不启动交易。未完成实盘订单时禁止换密钥。</p></div></div></section>
+<button id="saveBinance">暂存币安密钥</button>
+<p>密钥暂存不启动交易。未完成实盘订单时禁止换密钥。</p></details></section>
 <section>
 <div class="row"><select id="symbol" aria-label="分析标的"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option></select>
 <strong id="price">—</strong><button id="review">AI 复核</button></div>
 <p id="local">正在读取币安…</p><div id="advice" class="callout">本地观察不消耗 AI 额度。主动复核不会下单。</div>
-<label class="check"><input type="checkbox" id="autoReview">仅此页可见时，新信号自动复核 · 只观察</label>
+<label class="check"><input type="checkbox" id="autoReview">仅此页可见时，新信号或顺势回踩自动复核 · 只观察</label>
 <div class="row"><small id="cost"></small><small id="updated"></small></div></section>
 <div class="tabs"><button data-tab="paper" class="active">模拟盘 <span id="ps"></span></button><button data-tab="live">实盘 <span id="ls"></span></button></div>
 <section>
@@ -35,18 +37,23 @@
 <p id="activeCfg"></p><div id="pos"></div><p id="last"></p>
 <div id="runControls" class="actions" hidden>
 <button id="stop">停止新开仓与 AI 干预</button><button id="settle">模拟平仓</button><button id="unlock">手动解除熔断</button><button id="reconcile">核对实盘异常</button></div>
+<p id="legacy" hidden>本机服务仍在运行旧版本。保留原跟单模式，熔断固定为 2 笔。请在任务结束且没有持仓时重启本地服务，再启动新版跟单。重启后需重新填写密钥。</p>
 <div id="setup" hidden>
+<div id="quick"><button class="accent" id="quickStart">一键模拟跟单</button><p id="quickHint"></p></div>
+<button id="connectLive" hidden>连接币安 · 填写 API Key 和 Secret</button>
+<details id="tuning"><summary>跟单设置 · 策略、金额、时长及熔断</summary>
 <div class="cols"><label>决策模式<select id="mode"></select></label>
-<label>授权时长<select id="duration"><option value="once">做完一单停止</option><option value="1h">1 小时</option><option value="4h">4 小时</option><option value="24h">24 小时</option><option value="always">持续运行至手动停止</option></select></label>
+<label>授权时长<select id="duration"><option value="once">做完一单停止</option><option value="three">做完三单停止</option><option value="1h">1 小时</option><option value="4h">4 小时</option><option value="24h">24 小时</option><option value="always">持续运行至手动停止</option></select></label>
 <label>每单名义金额上限 · USDT<input type="number" id="amount" value="150"></label>
-<label>单笔预估亏损上限 · USDT<input type="number" id="risk" value="3"></label></div>
+<label>单笔预估亏损上限 · USDT<input type="number" id="risk" value="3"></label>
+<label>24 小时连续亏损熔断 · 笔<input id="lossLimit" type="number" min="1" max="10" step="1" value="2"></label></div>
 <label id="fixedLabel">固定策略<select id="strategy"></select></label>
 <p id="explain"></p>
 <label class="check"><input id="filter" type="checkbox">AI 过滤入场，未明确放行就跳过</label>
 <label class="check"><input id="manage" type="checkbox">允许 AI 收紧止损、减仓一次（最多一半）</label>
 <p id="constraints">止损与目标按规则固定。AI 干预需连续两轮同意，保护至少盈利 1R，减半至少 1.2R。不会加仓、反手或放宽止损。</p>
-<div class="actions"><button class="accent" id="start">启动模拟</button><button id="sampleLong">演练做多</button><button id="sampleShort">演练做空</button></div>
-<p>24 小时内连续两笔净亏损即锁定，各账户独立计数，需手动解锁并重新启动。到期停止新开仓与 AI 干预，不强平。一次只持有一笔。</p>
+<div class="actions"><button class="accent" id="start">按设置启动模拟</button><button id="sampleLong">演练做多</button><button id="sampleShort">演练做空</button></div>
+<p>达到设定连亏笔数即锁定，各账户独立计数，需手动解锁并重新启动。到期停止新开仓与 AI 干预，不强平。一次只持有一笔。自动跟单使用固定止盈。</p></details>
 </div>
 <details><summary>执行日志与已平仓记录</summary><div id="log"></div><div id="history"></div></details>
 </section>

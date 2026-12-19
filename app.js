@@ -8,7 +8,7 @@ const $ = (s) => document.querySelector(s),
   market = {},
   system = matchMedia("(prefers-color-scheme: dark)");
 const venueName=useOKX?"OKX":"Binance";
-const venueKey=k=>useOKX && /^(vp_pinned_orders|vp_trade_reviews|pulse_selected|pulse_modes_|perps_)/.test(k)?"okx_"+k:k;
+const venueKey=k=>useOKX && /^(vp_pinned_orders|vp_trade_reviews|pulse_selected|pulse_modes_|pulse_flex_|pulse_style_|perps_)/.test(k)?"okx_"+k:k;
 const read = (key, fallback) => {
   try {
     return JSON.parse(localStorage[venueKey(key)]) ?? fallback;
@@ -138,7 +138,9 @@ function html(sel, str) {
     const active = el.contains(document.activeElement)
       ? document.activeElement.dataset
       : null;
+    const opened=new Set(Array.from(el.querySelectorAll("details[data-keep][open]"),d=>d.dataset.keep));
     el.innerHTML = str;
+    for(const d of el.querySelectorAll("details[data-keep]"))if(opened.has(d.dataset.keep))d.open=true;
     el._prev = str;
     if (active?.do)
       Array.from(el.querySelectorAll("button"))
@@ -240,7 +242,7 @@ function render() {
     } else if ($("#panels").parentElement !== $("#modules"))
       $("#modules").append($("#panels"));
     html("#extra", active ? entry : "");
-    html("#focus", active ? orderPager(active) + holding(active, m) : entry);
+    html("#focus", (active ? orderPager(active) + holding(active, m) : entry) + levelsPanel(m,active,true));
     drawMarket(m);
   }
   if (!m?.ready || !ok) {
@@ -324,14 +326,15 @@ async function reviewAI(held){
 }
 function decision(m, active) {
   const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
-    hit = valid(q, m), note = entryNote(q,m);
-  return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? `<span class="${tone(q.dir)}">${entrySide(q)}</span>` : note?.title ?? (q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal"))}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
- <strong class="entryInstruction">${hit ? t("先核对"+(q.dir>0?"做多":"做空")+"计划，价格离开 "+num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q))+" 就跳过。","Review the "+(q.dir>0?"long":"short")+" plan. Skip outside "+num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q))+".") : t("先不按该策略开仓，等 "+time(q.end+intervals[q.tf])+" 收盘后再核对。","Wait for the "+time(q.end+intervals[q.tf])+" close before reconsidering this setup.")}</strong>
+    hit = valid(q, m), note = entryNote(q,m), early=!hit&&earlyPlan(m,q), levels=hit&&styleLevels(styleFor(),referenceLevels(m.data[q.tf].bars.slice(0,-1),m.price,m.price,q.dir,q),m.price,q.dir);
+  return `${stylePicker()}<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? `<span class="${tone(q.dir)}">${entrySide(q)}</span>` : early?t("提前观察 · ","Early setup · ")+side(q.dir):note?.title ?? (q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal"))}</div><p>${strategyIntro(q)}</p></div>
+ <strong class="entryInstruction">${hit ? t("先核对"+(q.dir>0?"做多":"做空")+"计划，价格离开 "+num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q))+" 就跳过。","Review the "+(q.dir>0?"long":"short")+" plan. Skip outside "+num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q))+".") : early?t("短线已满足提前条件，正式策略还在等收盘。","Early conditions met. The strategy still needs a close."):t("先不按该策略开仓，等 "+time(q.end+intervals[q.tf])+" 收盘后再核对。","Wait for the "+time(q.end+intervals[q.tf])+" close before reconsidering this setup.")}</strong>
+ ${early?'<div class="earlySetup">'+t("提前试算区 ","Early zone ")+num(Math.min(early.line,early.limit))+" – "+num(Math.max(early.line,early.limit))+" · "+t("离开即失效，可能假突破。","Invalid outside. False breaks possible.")+button("earlyPlan",q.id,t("查看提前计划","Review early plan"),"outline")+'</div>':""}
  <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.preview?.level ?? q.level)}</b></div><div style="text-align:right"><small>${t("收盘方向", "Close bias")} · ${frameLabel(q)}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${detail(t("退出方式", "Exit method"), exitLabel(q))}
- ${hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 试算目标", "Stop / preview TP"), num(q.sl) + " / " + num(referenceLevels(m.data[q.tf].bars.slice(0,-1),m.price,m.price,q.dir,q)?.tp ?? q.tp)) : entryDistance(q,m)}
- ${hit ? detail(t("入场区间","Entry zone"),num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q)))+detail(t("最晚有效至","Expires by"),time(entryDeadline(q))) : detail(q.tf+t(" 入场确认", " entry check"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
+ ${early ? detail(t("提前止损 / 止盈","Early SL / TP"),num(early.sl)+" / "+num(early.tp)) : hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 试算目标", "Stop / preview TP"), num(q.sl) + " / " + num(levels?.tp ?? q.tp)) : entryDistance(q,m)}
+ ${hit ? detail(t("入场区间","Entry zone"),num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q)))+detail(t("最晚有效至","Expires by"),time(entryDeadline(q))) : detail(q.tf+t(" 正式确认", " entry check"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
  ${aiReviewButton()}<div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
 }
 // Reference candles never enter market[], strategy scans or position watches.
@@ -549,15 +552,27 @@ function edit(i = -1, q) {
     short(sym) +
       " · " +
       (o ? t("调整持仓", "Edit position") : t("录入持仓", "Track position")),
-    `<form><div class="two"><label>${t("方向", "Direction")}<select name="dir"><option value="LONG">${side(1)}</option><option value="SHORT" ${dir === "SHORT" ? "selected" : ""}>${side(-1)}</option></select></label>${field("lev", t("杠杆倍数", "Leverage"), o?.lev || 1)}</div>
+    `${levelsPanel(m,o)}<form><div class="two"><label>${t("方向", "Direction")}<select name="dir"><option value="LONG">${side(1)}</option><option value="SHORT" ${dir === "SHORT" ? "selected" : ""}>${side(-1)}</option></select></label>${field("lev", t("杠杆倍数", "Leverage"), o?.unlevered?0:o?.lev ?? 20)}</div>
+ <div class="gear"><input type="range" min="0" max="150" step="1" id="gear" aria-label="Leverage">
+ <div>${[0,5,10,20,50,100,150].map(n=>'<button type="button" data-gear="'+n+'">'+n+'×</button>').join("")}</div></div>
+ <small>${t("0 表示不加杠杆，按 1× 记账。仅本地登记，不修改交易所杠杆。","0 means unleveraged (1×). Local tracking only.")}</small>
  ${field("entry", t("实际入场价", "Entry price"), entry)}
+ ${!o?'<button type="button" id="quote">'+t("取最新市价","Use latest price")+'</button><label>'+t("自定义数量（选填，自动换算保证金）","Quantity (optional, converts to margin)")+' · '+short(sym)+'<input name="customQty" type="number" step="any" min="0.00000001"></label>':""}
  ${q?.id?`<small id="planLive" data-id="${q.id}" data-end="${q.end}">${t("仅登记实际成交，原信号最晚至 ","Record fills only. Signal expiry ")}${time(q.deadline)}</small>`:""}
  <div class="two">${marginField(o)}${tierField(o)}</div><div class="two">${field("sl", t("止损", "Stop"), o?.sl ?? q?.sl.toFixed(2))}${field("tp", t("目标价", "Target"), o?.tp2 ?? q?.tp.toFixed(2))}</div>
+ ${!o?'<details><summary>'+t("补录已移动止损的持仓","Import a position with adjusted stop")+'</summary><label>'+t("开仓时的原始止损（用于计算初始风险）","Original stop for initial risk")+'<input type="number" name="initialStop" min="0.00000001" step="any"></label></details>':""}
  <label>${t("分批止盈参考价（选填，默认 1R 或目标中点）", "TP1 reference (optional, defaults to 1R or midpoint)")}<input type="number" name="first" step="any" min="0.00000001" value="${o?.first ?? ""}"></label>
  <button type="button" id="calc" class="outline">${t("用 "+(q?.tf||setup(m)?.tf||"1h")+" 结构和波动估算止损止盈", "Estimate levels from swings and ATR · "+(q?.tf||setup(m)?.tf||"1h")+" ATR")}</button>
  ${q?.id && q.id !== selected[sym] ? "<small>" + t("保存将同步切换该币种的监测策略，保留已有止损和目标。", "Saving also switches the pair strategy. Existing levels stay unchanged.") + "</small>" : ""}<div id="initial"></div><small>${t("仅在本页面运行且行情可用时提醒。请自行在交易所设置止损。", "Alerts require a running page and live data. Set stops on the exchange.")}</small><div id="err" class="down" role="alert"></div>${submit(t("保存并盯盘", "Save and monitor"))}</form>`,
   );
   const f = $("form").elements;
+  Object.assign(f.lev,{min:"0",max:"150",step:"1"});
+  const slider=$("#gear");
+  slider.value=f.lev.value;
+  const gear=n=>{f.lev.value=n;f.lev.dispatchEvent(new Event("input",{bubbles:true}))};
+  slider.oninput=()=>gear(slider.value);
+  document.querySelectorAll("[data-gear]").forEach(el=>el.onclick=()=>gear(el.dataset.gear));
+  f.lev.oninput=()=>slider.value=f.lev.value;
   if (o) {
     for (const k of ["dir", "entry", "sl", "tp"]) f[k].disabled = true;
     $("#calc").hidden = true;
@@ -566,7 +581,22 @@ function edit(i = -1, q) {
       "For older orders enter cumulative opening and add-on margin before reductions.",
     );
   } else {
-    $("form").oninput = entryPreview;
+    let custom=false;
+    $("#quote").onclick=()=>{
+      if(!fresh(m)||!current(m))return $("#err").textContent=message(m);
+      f.entry.value=m.price;
+      f.entry.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    $("form").oninput = ({target})=>{
+      if(target===f.stake)f.customQty.value="";
+      if(+f.customQty.value>0)f.stake.value=+f.customQty.value*+f.entry.value/(+f.lev.value||1);
+      if(target===f.sl||target===f.tp)custom=true;
+      if(!custom&&(target===f.entry||target===f.dir)){
+        f.sl.value=f.tp.value="";
+        if(+f.entry.value>0)$("#calc").click();
+      }
+      entryPreview();
+    };
     entryPreview();
   }
   $("#calc").onclick = () => {
@@ -575,9 +605,9 @@ function edit(i = -1, q) {
     const e = +f.entry.value,
       d = f.dir.value === "LONG" ? 1 : -1,
       row=setup(m),
-      anchor=q?.dir===d ? q : row?.dir===d && valid(row,m) ? row : null,
+      anchor=q?.id && q.dir===d && valid(q,m) ? q : !flexOn(sym) && row?.dir===d && valid(row,m) ? row : null,
       bars=m.data[q?.tf||row?.tf||"1h"].bars.slice(0,-1),
-      levels=current(m) && referenceLevels(bars,m.price,e,d,anchor);
+      levels=current(m) && styleLevels(styleFor(),referenceLevels(bars,m.price,e,d,anchor),e,d);
     if (!levels) return $("#err").textContent=t("现价或成交价已越过参考边界，请核对实际止损和目标，不自动外推。","Outside reference levels. Check actual stop and target.");
     if (e > 0) {
       f.sl.value = levels.sl;
@@ -586,27 +616,28 @@ function edit(i = -1, q) {
       entryPreview();
     }
   };
+  if(!o&&!q&&entry&&m.ready&&current(m))$("#calc").click();
   $("form").onsubmit = (e) => {
     e.preventDefault();
     const entry = +f.entry.value,
       sl = +f.sl.value,
       tp2 = +f.tp.value,
-      lev = +f.lev.value,
+      lev = +f.lev.value || 1,
       dir = f.dir.value,
       d = dir === "LONG" ? 1 : -1;
     if (
-      lev < 1 ||
-      lev > 125 ||
+      +f.lev.value < 0 ||
+      lev > 150 ||
       !Number.isInteger(lev) ||
       (tp2 - entry) * d <= 0 ||
       (tp2 - sl) * d <= 0 ||
-      (!o && (entry - sl) * d <= 0)
+      (!o && (entry - (+f.initialStop.value || sl)) * d <= 0)
     )
       return ($("#err").textContent = t(
-        "请检查止损和目标方向，杠杆为 1–125 的整数",
-        "Check stop and target direction. Leverage must be 1–125.",
+        "请检查止损和目标方向。已移保本请补填原始止损，杠杆为 0–150 的整数",
+        "Check stop and target direction. Leverage must be 0–150.",
       ));
-    const origSl = o && o.entry === entry && o.dir === dir ? o.origSl : sl,
+    const origSl = o && o.entry === entry && o.dir === dir ? o.origSl : (+f.initialStop.value || sl),
       r = Math.abs(entry - origSl);
     const first = +f.first.value;
     if (first && ((first - entry) * d <= 0 || (tp2 - first) * d <= 0))
@@ -622,7 +653,8 @@ function edit(i = -1, q) {
       entry,
       sl,
       tp2,
-      lev,
+      style:o?styleFor(o):styleFor(),
+      lev, unlevered:+f.lev.value===0,
       origSl,
       tp1: entry + d * r,
       tp15: entry + d * 1.5 * r,
@@ -637,7 +669,9 @@ function edit(i = -1, q) {
         return ($("#err").textContent = t("请输入有效保证金","Enter valid margin"));
       }
     }
-    if (q?.id && q.dir===d && m.rows?.some(row=>row.id===q.id && row.end===q.end && valid(row,m) && inWindow(row,entry)) && selected[sym] !== q.id) {
+    if (q?.id && q.dir===d && m.rows?.some(row=>row.id===q.id && row.end===q.end && valid(row,m) && inWindow(row,entry)) && (selected[sym] !== q.id || q.mode)) {
+      save("pulse_flex_"+sym,false);
+      applyExit(q.id,q.mode);
       const old = selected[sym];
       selected[sym] = q.id;
       save("pulse_selected", selected);
@@ -664,7 +698,7 @@ function finish(i) {
     m = market[o.sym];
   modal(
     identity(o) + " · " + t("平仓复盘", "Close"),
-    `<form>${mainHit(o) ? "<small>" + hitText(mainHit(o)) + " · " + num(mainHit(o).level) + "</small>" : ""}${field("exitPrice", t("实际平仓价", "Actual exit price"), !mainHit(o) && fresh(m) ? m.price : "")}<label>${t("平仓原因", "Reason")}<select name="reason">${["manual", "target", "stop"].map((k, i) => '<option value="' + k + '" ' + (mainHit(o)?.kind === k ? "selected" : "") + ">" + [t("手动平仓", "Manual"), t("止盈成交", "Take profit"), t("止损成交", "Stopped")][i] + "</option>").join("")}</select></label><small>${t("将移入复盘记录，不会在交易所平仓。", "Moves to journal without placing a trade.")}</small>${submit(t("确认已平仓", "Confirm full exit"))}</form>`,
+    `${levelsPanel(m,o)}<form>${mainHit(o) ? "<small>" + hitText(mainHit(o)) + " · " + num(mainHit(o).level) + "</small>" : ""}${field("exitPrice", t("平仓价（预填仅供参考，请核对成交）", "Exit price (verify fill)"), fresh(m) ? m.price : mainHit(o)?.level ?? "")}<label>${t("平仓原因", "Reason")}<select name="reason">${["manual", "target", "stop"].map((k, i) => '<option value="' + k + '" ' + (mainHit(o)?.kind === k ? "selected" : "") + ">" + [t("手动平仓", "Manual"), t("止盈成交", "Take profit"), t("止损成交", "Stopped")][i] + "</option>").join("")}</select></label><small>${t("将移入复盘记录，不会在交易所平仓。", "Moves to journal without placing a trade.")}</small>${submit(t("确认已平仓", "Confirm full exit"))}</form>`,
   );
   const exitField = $("form").elements.exitPrice;
   const result = document.createElement("div");
@@ -826,17 +860,19 @@ function rule(q) {
   if (!q) return toast(t("策略已更新，请重新查看","Strategy updated. Reopen details."));
   const m = market[sym],
     days = page === "lab" ? rankDays : 7,
-    s = periodStats(m, days)?.[q.id];
+    s = periodStats(m, days)?.[q.id]?.variants?.[q.mode];
   modal(
     q.original ? (zh ? q.original.zh : q.original.en) : name(q),
-    `<div class="strip details"><div id="liveRule" data-key="${q.id}" data-end="${q.end}" data-pair="${sym}">${liveRuleStatus(q,m)}</div><p>${q.rule[zh ? 0 : 1]}</p>${detail(t("参考位", "Reference"), num(q.level))}</div>
- ${regimeNote(m, q)}${modeEditor(q)}
+    `<div class="strip details"><div id="liveRule" data-key="${q.id}" data-end="${q.end}" data-pair="${sym}">${liveRuleStatus(q,m)}</div><p>${strategyIntro(q)}</p></div>
+ ${modeEditor(q)}
+ <details class="explain"><summary>${t("具体条件、失效时间和风险","Conditions, expiry and risk")}</summary>
+ <p>${q.rule[zh ? 0 : 1]}</p>${detail(t("参考位", "Reference"), num(q.level))}${regimeNote(m,q)}
  <small>${riskRule(q)}${t("收盘确认，止损在最近 3 根极值外 0.2%。偏离达 0.35R 或 0.5% 即失效。15m、1h、4h 信号分别保留 3、10、15 分钟。", "Confirm on close. Stop 0.2% beyond three-bar extreme. Expires at 0.35R or 0.5% drift, or after 3/10/15 min for 15m/1h/4h.")}</small>
- <h3>${days}${t(" 天模拟", "-day simulation")}</h3><div class="metrics">${metric(t("已结束", "Closed"), s?.n || 0)}${metric(t("胜率", "Win rate"), s?.n ? pct((100 * s.w) / s.n).replace("+", "") : "—")}${metric(t("净 R", "Net R"), s?.n ? num(s.net) : "—")}</div>
+ </details><h3>${days}${t(" 天模拟", "-day simulation")}</h3><div class="metrics">${metric(t("已结束", "Closed"), s?.n || 0)}${metric(t("胜率", "Win rate"), s?.n ? pct((100 * s.w) / s.n).replace("+", "") : "—")}${metric(t("净 R", "Net R"), s?.n ? num(s.net) : "—")}</div>
  <small>${t("双边合计成本 0.1%，不含滑点。历史模拟不代表未来表现。", "0.1% round trip, no slippage. Past simulations do not predict returns.")}</small>
  ${tradeBreakdown(s)}
- ${button("plan", q.id, t("试算入场、杠杆与仓位", "Plan entry, leverage and size"))}
- <button class="primary" data-do="choose" data-id="${q.id}">${orders.some((o) => o.sym === sym) ? t("切换该币种策略，保留止损和目标", "Switch for pair, keep stops and targets") : t("用此策略盯盘", "Monitor this strategy")}</button>`,
+ ${button("plan", q.id+"|"+q.mode, t("试算入场、杠杆与仓位", "Plan entry, leverage and size"))}
+ <button class="primary" data-do="choose" data-mode="${q.mode}" data-id="${q.id}">${orders.some((o) => o.sym === sym) ? t("切换该币种策略，保留止损和目标", "Switch for pair, keep stops and targets") : t("用此策略盯盘", "Monitor this strategy")}</button>`,
   );
 }
 document.addEventListener("click", (e) => {
@@ -844,6 +880,30 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const { do: k, id } = b.dataset,
     m = market[sym];
+  if(k==="style"){
+    const [scope,value]=id.split("|");
+    if(!["base","bold","careful","mix"].includes(value))return;
+    if(scope==="new")save("pulse_style_"+sym,JSON.stringify(value));
+    else{
+      const o=orders[+scope];
+      if(!o||o!==currentOrder())return;
+      o.style=value;
+      save("vp_pinned_orders",orders);
+    }
+    render();return;
+  }
+  if(k==="earlyPlan"){
+    const q=setup(m),v=q?.id===id&&earlyPlan(m,q);
+    if(!v)return toast(t("提前条件已失效，请重新观察。","Early setup expired."));
+    edit(-1,v);
+    const label=document.createElement("p");
+    label.className="earlySetup";
+    label.textContent=t("未收盘的提前计划，仅登记实际成交。不会自动下单。","Unconfirmed early setup. Record actual fills only.");
+    $("form").prepend(label);
+    return;
+  }
+  if(k==="autoAssist"){assist.enabled=!assist.enabled;assist.key="";assist.msg="";render();return;}
+  if(k==="flex"){save("pulse_flex_"+sym,!flexOn(sym));render();return;}
   if(k==="liveAsset" && coins.includes(id)){
     sym=id;
     page="lab";
@@ -871,7 +931,7 @@ document.addEventListener("click", (e) => {
     render();
     return openPlan(selected[sym]);
   }
-  if (k === "exitMode") return setExit(id);
+  if (k === "variant" || k === "exitMode") return setExit(id);
   if (k === "close") return $("dialog").close();
   if (k === "stepOrder") return stepOrder(+id);
   if (k === "selectOrder") return chooseOrder(orders[+id]);
@@ -982,7 +1042,7 @@ document.addEventListener("click", (e) => {
   if (k === "manage") return manage(+id);
   if (["roll", "cut", "be", "trail", "buffer", "protect"].includes(k))
     return changeTrade(+id, k);
-  if (k === "plan") return openPlan(id);
+  if (k === "plan") return openPlan(...id.split("|"));
   if (k === "add") return edit();
   if (k === "edit") return edit(+id);
   if (k === "end") return finish(+id);
@@ -993,6 +1053,8 @@ document.addEventListener("click", (e) => {
   }
   if (k === "rule") return rule(m.rows.find((q) => q.id === id));
   if (k === "choose") {
+    save("pulse_flex_"+sym,false);
+    applyExit(id,b.dataset.mode);
     const previous = selected[sym];
     selected[sym] = id;
     chartKey = "";
@@ -1635,4 +1697,109 @@ function previewRetest(data,q){
 
 function pollHeadlines(){
   if(page==="home" && !document.hidden) renderModules();
+}
+
+function flexOn(s){return read("pulse_flex_"+s,false)===true}
+function pulseHint(m){
+  const closed=m.data["15m"].bars.slice(0,-1), bars=closed.slice(-13,-1), b=closed.at(-1);
+  if(bars.length!==12)return null;
+  const high=Math.max(...bars.map(x=>x.h)),low=Math.min(...bars.map(x=>x.l));
+  const width=b.h-b.l,p=m.price,c=m.context;
+  if(!(width>0)||b.h>high&&b.l<low)return null;
+  if(width>=calcATR(closed) && p>low&&p<high){
+    if(b.h>high&&b.c<high&&b.h-Math.max(b.o,b.c)>=width*.45&&p>b.l)
+      return {dir:-1,level:high,edge:b.l,wick:true};
+    if(b.l<low&&b.c>low&&Math.min(b.o,b.c)-b.l>=width*.45&&p<b.h)
+      return {dir:1,level:low,edge:b.h,wick:true};
+  }
+  const d=c.h4;
+  if(Math.abs(d)===1&&d===c.h1&&b.l<=c.ema&&b.h>=c.ema&&d*(b.c-c.ema)>0&&
+     d*(p-c.ema)>0&&Math.abs(p-c.ema)<c.atr*.6&&d*(p-(d>0?b.h:b.l))<0)
+    return {dir:d,level:c.ema,edge:d>0?b.h:b.l};
+}
+function levelsPanel(m,o,controls=false){
+  const flex=flexOn(sym);
+  const nav=controls?'<div class="row">'+button("flex","",flex?t("灵活提醒 · 开","Flexible · on"):t("仅策略 · 切换灵活","Strict · enable hints"),"outline")+button("module","studio",t("AI 策略台 ↗","AI studio ↗"),"text")+'</div>':"";
+  if(!m?.ready||!fresh(m)||!current(m)||!m.context)return nav;
+  const c=m.context,p=m.price,bars=m.data["1h"].bars.slice(0,-1);
+  const gap=v=>num(v)+" · "+pct((v/p-1)*100);
+  const tile=(label,value)=>'<div><small>'+label+'</small><strong>'+value+'</strong></div>';
+  const sim=d=>{
+    const v=styleLevels(styleFor(),referenceLevels(bars,p,p,d,null),p,d);
+    return tile(side(d)+t("试算 · 止损 / 目标"," est. · SL / TP"),v?num(v.sl)+" / "+num(v.tp):"—");
+  };
+  const hint=flex&&pulseHint(m);
+  let note="";
+  if(flex&&controls){
+    const strong=setup(m)&&valid(setup(m),m);
+    note=strong?t("已触发正式信号，以策略卡为准。","Active signal takes priority."):
+      !hint?t("弱提醒 · 等待 15m 长影线收回区间，或顺势回踩均线。","Watching 15m rejection or trend retest."):
+      t("弱提醒 · ","Watch · ")+(hint.wick?t("15m 假突破","15m rejection"):t("顺势回踩","Trend retest"))+" · "+
+      (o&&direction(o)!==hint.dir?t("与持仓相反，核对止损","Against position, check SL"):side(hint.dir))+
+      t("，观察能否"," · watch for ")+(hint.dir>0?t("站上 ","break above "):t("跌破 ","break below "))+num(hint.edge)+
+      t("，反穿 "," · invalid across ")+num(hint.level)+t(" 失效。仅观察。"," · watch only.");
+  }
+  const ai=controls&&aiReviewButton()?eventReview(m,o,hint):"";
+  return '<section class="levels">'+nav+'<div class="levelGrid">'+tile(t("20h 支撑参考","20h low"),gap(c.low))+tile(t("20h 压力参考","20h high"),gap(c.high))+
+    (o?tile(t("当前止损","Stop"),gap(o.sl))+tile(t("当前目标","Target"),gap(o.tp2)):sim(1)+sim(-1))+
+    '</div>'+(note?'<small>'+note+'</small>':"")+ai+'</section>';
+}
+
+// Session-only opt-in. A review never modifies the order or the rule engine.
+var assist;
+function eventReview(m,o,hint){
+  assist??={enabled:false,next:0,key:""};
+  const toggle=button("autoAssist","",assist.enabled?t("自动复核 · 已开","Auto review · on"):t("开启 AI 事件复核 · 消耗额度","Enable AI event review · uses quota"),"text");
+  if(!assist.enabled)return toggle;
+  const q=setup(m), d=o?direction(o):0;
+  const manual=o?{dir:d,entry:o.entry,stop:o.sl,tp:o.tp2,risk:Math.abs(o.entry-(o.origSl||o.sl)),half:!!(o.halfClosed||o.trimmed)}:null;
+  const phase=o?position(o,m,true).state:"";
+  const event=o?[manual,phase,m.context.h1,m.context.h4,hint?.dir]:
+    q&&valid(q,m)?[q.id,q.end]:hint?[hint.dir,m.data["15m"].bars.at(-2).t]:null;
+  const key=JSON.stringify([sym,event]),now=Date.now();
+  if(event&&!document.hidden&&assist.key!==key&&now>=assist.next){
+    assist.key=key;assist.next=now+120000;assist.until=now+16000;
+    assist.msg=t("AI 复核中，继续按本地提示观察。","Reviewing. Local guidance remains active.");
+    fetch("/pilot",{method:"POST",headers:{"Content-Type":"application/json","X-Radar":"1"},
+      body:JSON.stringify({cmd:"observe",symbol:sym,manual,entryOnly:!o}),signal:AbortSignal.timeout(16000)})
+      .then(r=>r.json()).then(v=>{
+        if(key!==assist.key)return;
+        const a=v.advice;
+        assist.msg=a?[time(a.at),a.id,a.reason,a.watch].filter(Boolean).join(" · "):v.error||v.fallback||v.local;
+        assist.until=Date.now()+60000;
+      }).catch(()=>{if(key===assist.key)assist.msg=t("复核超时，沿用本地提示。","Timeout. Local guidance continues.")});
+  }
+  return toggle+"<small>"+(key===assist.key&&now<assist.until?esc(assist.msg):
+    t("仅本页可见时，信号或持仓状态变化才发送行情与相关点位，不含金额。","Visible tab only. Reviews signal or position changes, excluding size."))+"</small>";
+}
+
+function styleFor(o){
+  return o?o.style||"base":read("pulse_style_"+sym,"base");
+}
+function stylePicker(o){
+  const value=styleFor(o),scope=o?orders.indexOf(o):"new";
+  const items=[
+    ["base",t("原策略","Default"),t("沿用原来的入场和退出规则。","Use existing entry and exit rules.")],
+    ["bold",t("激进","Bold"),o?t("给趋势更多空间，盈利达到初始风险的 1.5 倍后考虑锁利。","Consider locking profit at 1.5× risk."):t("大方向一致时提前看突破或回踩，可能遇到假突破。","Look for early breaks or retests. False breaks possible.")],
+    ["careful",t("保守","Cautious"),o?t("目标收近，较早保护浮盈。","Closer target, earlier protection."):t("等收盘确认，目标更近，盈利后较早保护。","Wait for a close. Take profit sooner.")],
+    ["mix",t("混合","Mixed"),t("提前看入场机会，止盈和保护按保守型。","Early setups with a closer target and earlier protection.")]
+  ];
+  return '<div class="stylePick"><small>'+ (o?t("本单风格","This position"):t("开仓风格","New entries"))+
+    '</small><div class="choices">'+items.map(([id,label])=>'<button type="button" data-do="style" data-id="'+scope+'|'+id+'" aria-pressed="'+(id===value)+'">'+label+'</button>').join("")+
+    '</div><small>'+(items.find(x=>x[0]===value)||items[0])[2]+(o?t(" 仅建议，不改挂单。"," Advice only."):"")+'</small>'+
+    (value==="base"?"":'<details class="explain" data-keep="style-'+sym+'-'+scope+'"><summary>'+t("风格如何影响价格？","How does this work?")+'</summary>'+
+      (value!=="careful"?t("1 小时和 4 小时同向、波动正常时，提前观察 15 分钟突破或回踩，越过试算区就放弃。","Watch early breaks or retests only in aligned, normal-volatility conditions. Skip outside the zone."):"")+
+      (quickExit(value)?t("例如开仓 100、止损 96，做多时目标最多看 104，涨到 102.2 后开始检查能否保护利润。实际会给波动留空间。","Example long at 100, stop 96. Cap target at 104 and review protection from 102.2, leaving room for volatility."):
+      t("保留原目标，浮盈达到初始风险的 1.5 倍时检查锁利。","Keep the target and check profit protection at 1.5 times the initial risk."))+
+      t("不会自动放宽止损，也不计入策略回测。","No automatic widening of stops. Excluded from backtests.")+'</details>')+'</div>';
+}
+function earlyPlan(m,q){
+  if(!m?.ready||!fresh(m)||!current(m))return null;
+  const style=styleFor(),v=styleEntry(style,m,q);
+  if(!v)return null;
+  const entry=m.price,bars=m.data["15m"].bars.slice(0,-1);
+  const plan=styleLevels(style,referenceLevels(bars,entry,entry,v.dir,null),entry,v.dir);
+  if(!plan||Math.abs(plan.sl-entry)/entry<.002||Math.abs(plan.sl-entry)/entry>.035||
+    Math.abs(plan.tp-entry)<Math.abs(plan.sl-entry)*.95)return null;
+  return {...v,...plan,tf:"15m",entry};
 }

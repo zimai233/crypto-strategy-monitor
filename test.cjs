@@ -751,3 +751,77 @@ test("instruction uses exact long and short levels, protects stop and defers TP 
     assert.equal(ui.guideChoice(o,m,"stop",plan,hit,100+d,true).kind,"end");
   }
 });
+
+test("exit rows carry separate metrics, trades and active mode",()=>{
+ const s=fs.readFileSync(__dirname+"/rank.js","utf8");
+ vm.runInNewContext(s.slice(s.indexOf("function exitRows"),s.indexOf("function setExit")),ctx);
+ const q={id:"q",mode:"split",mult:1.5};
+ const rows=ctx.exitRows([q],{q:{variants:{fixed:{net:4,trades:[1]},split:{net:-1,trades:[2]}}}});
+ assert.equal(rows.length,3);assert.equal(rows[0].variant.net,4);assert.equal(rows[1].variant.net,-1);
+ assert.equal(rows[1].activeMode,q.mode);assert.equal(rows[2].variant.n,0);
+});
+test("flex rejection is closed-candle only and expires on recross",()=>{
+ const src=fs.readFileSync(__dirname+"/app.js","utf8");
+ vm.runInNewContext(src.slice(src.indexOf("function pulseHint"),src.indexOf("function levelsPanel")),ctx);
+ const bars=Array.from({length:25},()=>({o:100,l:98,h:102,c:100}));
+ const m={context:{},price:100,data:{"15m":{bars}}};
+ bars.at(-1).h=110;
+ assert.ok(!ctx.pulseHint(m));
+ bars.push({o:100,h:101,l:99,c:100});
+ assert.equal(ctx.pulseHint(m).dir,-1);
+ m.price=103;assert.ok(!ctx.pulseHint(m));
+ m.price=100;Object.assign(bars.at(-2),{h:101,l:90});
+ assert.equal(ctx.pulseHint(m).dir,1);
+});
+
+test("manual styles: symmetric entries, quick exits and protection, never widen",()=>{
+ for(const d of [1,-1]){
+  const o={style:"careful",dir:d>0?"LONG":"SHORT",entry:100,sl:100-4*d,tp2:100+8*d,origSl:100-4*d};
+  const m={price:100+2.5*d,context:{atr:1}};
+  const v=ctx.styleChange(o,m);
+  assert.equal(v.goal,100+4*d);
+  assert.ok(d*(v.stop-o.entry)>0&&d*(m.price-v.stop)>0);
+  assert.equal(ctx.styleChange({...o,sl:v.stop,tp2:v.goal},m),null);
+  assert.equal(ctx.styleChange({...o,style:"base"},m),null);
+  assert.equal(ctx.styleChange({...o,style:"bold"},m),null);
+  assert.equal(ctx.styleChange({...o,style:"mix",first:100+5*d},m).goal,o.tp2);
+  m.price=100+5*d;
+  assert.equal(ctx.styleChange(o,m).goal,o.tp2);
+  assert.equal(ctx.styleChange({...o,sl:100+3.5*d},m),null);
+  m.price=o.tp2;assert.equal(ctx.styleChange(o,m),null);
+  m.price=o.sl;assert.equal(ctx.styleChange(o,m),null);
+  const levels={sl:o.sl,tp:o.tp2};
+  assert.equal(ctx.styleLevels("mix",levels,100,d).tp,100+4*d);
+  assert.equal(ctx.styleLevels("bold",levels,100,d).tp,o.tp2);
+  assert.equal(ctx.styleLevels("careful",{sl:o.sl,tp:100+d},100,d).tp,100+d);
+  assert.equal(levels.tp,o.tp2);
+ }
+});
+test("early watch requires alignment, no invalidation, no chase or formal signal",()=>{
+ for(const dir of [1,-1]){
+  const bars=Array.from({length:5},()=>({o:100,h:101,l:99}));
+  const m={price:100+dir*1.1,context:{atr:1,h1:dir,h4:dir},data:{"15m":{bars}}};
+  const q={dir,safe:true};
+  assert.equal(ctx.styleEntry("base",m,q),null);
+  assert.equal(ctx.styleEntry("careful",m,q),null);
+  assert.equal(ctx.styleEntry("mix",m,q).dir,dir);
+  assert.equal(ctx.styleEntry("bold",m,q).line,100+dir);
+  for(const patch of [{safe:false},{counterLevel:102},{expired:true},{signal:true},{noPattern:true}])
+    assert.equal(ctx.styleEntry("bold",m,{...q,...patch}),null);
+  m.context.h1=-dir;assert.equal(ctx.styleEntry("mix",m,q),null);
+  m.context.h1=dir;m.context.hot=true;assert.equal(ctx.styleEntry("mix",m,q),null);
+  m.context.hot=false;bars.at(-1)[dir>0?"h":"l"]=100+dir*1.6;
+  assert.equal(ctx.styleEntry("mix",m,q),null);
+ }
+});
+test("every base strategy has a plain-language explanation in both languages",()=>{
+ const rank=fs.readFileSync(__dirname+"/rank.js","utf8");
+ const engine=fs.readFileSync(__dirname+"/engine.js","utf8");
+ const ids=[...engine.matchAll(/\badd\(\s*"([a-z0-9_]+)"/g)].map(m=>m[1]);
+ assert.ok(ids.length>=26);
+ for(const zh of [true,false]){
+  const ui={zh};
+  vm.runInNewContext(rank.slice(rank.indexOf("function strategyIntro"),rank.indexOf("function modeEditor")),ui);
+  for(const id of ids)assert.ok(ui.strategyIntro({id}).length>10,id);
+ }
+});

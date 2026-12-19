@@ -15,7 +15,7 @@ function periodStats(m, days) {
   if (rankCache.has(key)) return rankCache.get(key);
   if (running?.key !== key) {
     running?.worker.terminate();
-    const worker = new Worker("./history-worker.js?v=34");
+    const worker = new Worker("./history-worker.js?v=38");
     const job = (running = { key, worker, progress: 0 });
     function reply(data) {
       if (running !== job) return;
@@ -136,7 +136,7 @@ function ranking(m) {
     );
   const sort = full ? sortBy : "score";
   const score = (q) => {
-    const s = stats[q.id];
+    const s = q.variant;
     if (!s?.n) return -Infinity;
     return sort === "score"
       ? compositeScore(s)
@@ -146,8 +146,8 @@ function ranking(m) {
           ? -s.dd
           : s[sort];
   };
-  const rows = [...m.rows].sort(
-    (a, b) => score(b) - score(a) || stats[b.id].n - stats[a.id].n,
+  const rows = exitRows(m.rows,stats).sort(
+    (a, b) => score(b) - score(a) || b.variant.n - a.variant.n,
   );
   const heading = (k, label, cls = "") =>
     `<button class="${cls}" data-do="sort" data-id="${k}">${label}${sort === k ? (k === "draw" ? " ↑" : " ↓") : ""}</button>`;
@@ -162,10 +162,10 @@ function ranking(m) {
     rows
       .slice(0, full ? rows.length : 3)
       .map((q, i) => {
-        const s = stats[q.id],
-          active = selected[sym] === q.id,
+        const s = q.variant,
+          active = selected[sym] === q.id && q.mode===q.activeMode,
           isTop = i === 0 && !q.experimental && s.n >= 5 && s.net > 0 && sort === "score";
-        return `<button class="ranking line ${active ? "active" : ""}" data-do="rule" data-id="${q.id}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${q.experimental ? t(" · 试验"," · Trial") : ""}${active ? `<span class="badge active-strat">✓ ${t("当前使用", "Active")}</span>` : ""}${isTop ? `<span class="badge ok">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${frameLabel(q)} · ${exitLabel(q)}${valid(q, m) ? `<span class="signalSide ${tone(q.dir)}"> · ${entrySide(q)}</span>` : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small>${full ? exitSummary(q,s) : ""}</strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
+        return `<button class="ranking line ${active ? "active" : ""}" data-do="variant" data-id="${q.id}|${q.mode}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${q.experimental ? t(" · 试验"," · Trial") : ""}${active ? `<span class="badge active-strat">✓ ${t("当前使用", "Active")}</span>` : ""}${isTop ? `<span class="badge ok">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${frameLabel(q)} · ${exitLabel(q)}${valid(q, m) ? `<span class="signalSide ${tone(q.dir)}"> · ${entrySide(q)}</span>` : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small></strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
       })
       .join("") +
     `<small class="method">${t("默认按「综合评分（净收益 × 胜率 − 回撤惩罚，兼顾开单样本数）」排序，也可点击表头按净R/胜率/回撤切换 · 收盘模拟，止损优先，往返成本 0.1%。", "Sorted by composite score (net R, win rate, drawdown & sample size); tap headers to sort by Net R, Win%, or Max DD. Close entry, stop first, 0.1% round trip.")}</small>`
@@ -192,7 +192,7 @@ function exitLabel(q) {
     ? t("分批止盈", "Scale out")
     : q.mode === "supertrend"
       ? t("超级趋势跟踪", "ST trail")
-      : t("固定 ", "Fixed ") + q.mult + "R";
+      : t("懒人止盈 · 固定 ", "Fixed ") + q.mult + "R";
 }
 function exitDetails(q) {
   if (q.mode === "split")
@@ -201,12 +201,12 @@ function exitDetails(q) {
         prefs().closePct +
         "%，余仓移保本（缓冲 " +
         prefs().beBufferPct +
-        "%，上限 1R），2R 退出。",
+        "%，上限 1R），"+q.mult+"R 退出。",
       "Take " +
         prefs().closePct +
         "% at 1R, stop to entry + " +
         prefs().beBufferPct +
-        "% buffer (max 1R), exit rest at 2R.",
+        "% buffer (max 1R), exit rest at "+q.mult+"R.",
     );
   if (q.mode === "supertrend")
     return t(
@@ -232,22 +232,55 @@ function resetStats() {
   running = null;
   rankCache.clear();
 }
+function strategyIntro(q){
+  const items={
+    mid_rsi:["先看大方向，等价格回到均线附近再转强或转弱。用涨跌力度过滤追高和追空。","Follow the trend after a pullback. Momentum filters out stretched entries."],
+    short_aligned:["几条均线指向同一边时，等价格回踩再跟上，减少追价。","Wait for a dip or bounce in an aligned trend to avoid chasing."],
+    gold_pit:["大趋势没变，短线却走过头时，等价格转回来再跟随。","Look for a short-term reversal back into the main trend."],
+    fake_2b:["价格冲出近期高低点又收回来，说明突破没站稳。关注反方向的机会。","Watch for a reversal when price breaks out but closes back inside."],
+    vwma:["成交多的价位权重更大。等放量穿过这条均线，确认买卖力量发生变化。","A high-volume cross of the volume-weighted average can signal a shift in control."],
+    lab_wick:["放量冲到区间边缘又被拉回，长影线说明这个价位遭到明显反击。","A long wick on heavy volume shows rejection at a range edge."],
+    lab_drive:["上一小时已有方向，短线又放量突破，寻找第二波延续。","Look for another leg when a high-volume break follows a strong hour."],
+    supertrend_4h1h:["等短周期的趋势转到与大周期一致，减少逆势操作。","Wait for the faster trend to turn in line with the slower one."],
+    volume:["价格冲出区间时还要有更多人成交，用成交量过滤缺少跟进的突破。","Require extra volume behind a breakout to filter weak moves."],
+    vegas_tunnel:["等价格退回两条长期均线附近，确认守住边界再顺势跟进。","Wait for price to bounce off the band between two long averages."],
+    turtle_donchian:["先看长期方向，再等价格走出近期区间。适合单边行情，横盘时容易来回止损。","Follow a range break in the long-term direction. Choppy markets can cause repeated losses."],
+    st_ema_pullback:["两个趋势指标同向后再等回踩，少追一段已经跑远的行情。","Wait for a pullback after two trend signals agree."],
+    macd_zero:["大方向明确时，等短线动力重新转向，尝试跟上趋势的下一段。","Watch for momentum to turn back toward the broader trend."],
+    ema9_21_cross:["短期均价穿过较慢的均价，说明近期走势在变。只跟大方向一致的变化。","A fast average crosses a slower one in the direction of the main trend."],
+    boll_rev:["价格冲出常见波动范围又收回，寻找回归区间的机会。强趋势时容易过早逆势。","Look for a return inside the band after an extreme move. Strong trends can keep running."],
+    night_owl:["只在北京时间夜间观察，等涨跌过快后出现反向收盘，再看回调机会。","Look for a reversal candle after an extreme move during Beijing overnight hours."],
+    mid_fixed15:["等价格回到均线后重新顺势走，避免在一波行情末尾追进去。","Wait for a trend to resume near its average instead of chasing."],
+    mid_aligned:["多条均线方向一致时，等短暂回调结束再跟随，适合趋势清楚的行情。","Trade pullbacks when several averages point the same way."],
+    breakout:["价格收在近期区间之外，才考虑顺势跟进，过滤只刺一下就回来的行情。","A close outside the range filters brief spikes."],
+    inside:["波动先缩小，再向大趋势方向走出小区间，寻找行情重新启动的时机。","Watch for a trend to resume after a narrow pause."],
+    lab_squeeze:["波动先收窄，随后放量扩张，寻找盘整结束后的方向。","Watch for volume and volatility to expand after a quiet stretch."],
+    lab_range:["大方向不明确时，等价格从箱体边缘折返。真正突破时要小心。","Look for turns at range edges in a flat market. Beware of a real breakout."],
+    lab_retest:["突破后先不追，等价格回来测试原来的边界，守住再考虑。","Wait for a broken boundary to hold on a retest."],
+    lab_day:["看过去一天的方向，等价格重新穿过均线、动力恢复，再观察趋势延续。","Follow the daily direction after price reclaims its average and momentum returns."],
+    swing50:["大趋势一致时等更深的回调，给价格留出波动空间，机会相对少。","Wait for a deeper pullback within a clear trend. Signals can be less frequent."],
+    swing_channel:["大方向一致，再等放量走出近期通道，寻找持续性更强的波段。","Look for a volume-backed channel break in an established trend."],
+  };
+  return (items[q.baseId||q.id.replace(/^h4_/,"")]||q.rule)[zh?0:1];
+}
 function modeEditor(q) {
   const modes = exitModes(q);
-  return `<div class="details"><small>${t("退出方式 · 修改后同步回测", "Exit method · applies to simulation")}</small><div class="seg exitChoices">${modes.map((k) => button("exitMode", q.id + "|" + k, exitLabel({ ...q, mode: k }), k === q.mode ? "active" : "")).join("")}</div><small>${exitDetails(q)}</small></div>`;
+  return `<div class="details"><small>${t("退出方式 · 确认使用后生效", "Exit method · preview")}</small><div class="seg exitChoices">${modes.map((k) => button("exitMode", q.id + "|" + k, exitLabel({ ...q, mode: k }), k === q.mode ? "active" : "")).join("")}</div><small>${q.mode==="fixed"?t("到目标一次退出。","Exit at the target."):q.mode==="split"?t("先落袋一部分，剩余仓位继续跟随。","Take some profit and keep the rest open."):t("随趋势调整保护价，趋势反转时退出。","Trail the stop and exit on a reversal.")}</small><details class="explain"><summary>${t("止盈细则","Exit details")}</summary><small>${exitDetails(q)}</small></details></div>`;
 }
-function setExit(value) {
-  const [id, mode] = value.split("|");
-  const m = market[sym],
-    q = m.rows.find((a) => a.id === id);
-  if (!q || !["fixed", "split", "supertrend"].includes(mode)) return;
-  save("pulse_modes_" + sym, { ...simulationOptions().modes, [id]: mode });
-  q.mode = mode;
+function exitRows(rows,stats){
+  return rows.flatMap(q=>exitModes(q).map(mode=>({...q,activeMode:q.mode,mode,
+    variant:stats[q.id]?.variants?.[mode]||{n:0,w:0,net:0,dd:0,trades:[]}})));
+}
+function setExit(value){
+  const [id,mode]=value.split("|"), q=market[sym].rows.find(a=>a.id===id);
+  if(q && exitModes(q).includes(mode)) rule({...q,mode});
+}
+function applyExit(id,mode){
+  const q=market[sym].rows.find(a=>a.id===id);
+  if(!q||!exitModes(q).includes(mode)||q.mode===mode)return;
+  save("pulse_modes_"+sym,{...simulationOptions().modes,[id]:mode});
+  q.mode=mode;
   resetStats();
-  $("dialog").close();
-  render();
-  if (page !== "lab" || (!chosenRange && rankDays <= 7)) rule(q);
-  else toast(t("已同步，重算历史表现", "Updated. Recalculating history."));
 }
 function tradeReason(x) {
   return {
