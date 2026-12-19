@@ -15,7 +15,7 @@ function periodStats(m, days) {
   if (rankCache.has(key)) return rankCache.get(key);
   if (running?.key !== key) {
     running?.worker.terminate();
-    const worker = new Worker("./history-worker.js?v=26");
+    const worker = new Worker("./history-worker.js?v=34");
     const job = (running = { key, worker, progress: 0 });
     function reply(data) {
       if (running !== job) return;
@@ -25,7 +25,7 @@ function periodStats(m, days) {
         running = null;
         if (rankCache.size > 6) rankCache.delete(rankCache.keys().next().value);
       } else if (data.error) {
-        job.failed = true;
+        job.failed = data.error;
         worker.terminate();
       } else job.progress = data.progress;
       if (page === "lab") render();
@@ -33,7 +33,7 @@ function periodStats(m, days) {
     worker.onmessage = (e) => reply(e.data);
     worker.onerror = () => reply({ error: true });
     worker.postMessage({
-      symbol: sym,
+      symbol: sym, useOKX,
       options: simulationOptions(),
       days,
       cutoff: rankCutoff(m),
@@ -88,7 +88,7 @@ function alternativeSignals(m,stats,days) {
       t("胜率 ","Win ")+num(100*s.w/s.n,1)+"% · "+s.n+t("笔"," trades")+
       " · "+(s.net>0?"+":"")+num(s.net,2)+"R"+(s.n<5?t(" · 样本少"," · Small sample"):"");
     return '<button class="signalOption" data-do="rule" data-id="'+q.id+'">'+
-      '<span class="signalSide '+tone(q.dir)+'">'+side(q.dir)+'</span>'+
+      '<span class="signalSide '+tone(q.dir)+'">'+entrySide(q)+'</span>'+
       '<span class="signalName">'+name(q)+(q.experimental?t(" · 试验"," · Trial"):"")+
       ' <small>'+q.tf+' · '+time(q.end)+t(" 确认"," close")+'</small></span>'+
       '<small class="signalStats">'+info+'</small>'+icon("right")+'</button>';
@@ -97,6 +97,26 @@ function alternativeSignals(m,stats,days) {
     t("其他已确认信号","Other live signals")+' · '+candidates.length+
     '</span><small>'+t("回测 ","Backtest ")+period+'</small>'+toggle+'</div>'+list+'</section>';
 }
+function signalBadge(m){
+  if(!m?.ready || !fresh(m) || !current(m)) return "";
+  let long=0,shortCount=0;
+  for(const q of m.rows||[]){
+    if(!valid(q,m)) continue;
+    if(q.dir===1) long++;
+    if(q.dir===-1) shortCount++;
+  }
+  if(!long && !shortCount) return "";
+  const label=(long?t("多 ","L ")+long:"")+(long && shortCount?" · ":"")+(shortCount?t("空 ","S ")+shortCount:"");
+  return '<span class="liveCount" title="'+t("有效入场信号","Live entries")+'">'+
+    '<span class="'+(long && shortCount?"":long?"up":"down")+'">'+label+'</span></span>';
+}
+function liveAssets(){
+  const links=coins.map(s=>{
+    const badge=signalBadge(market[s]);
+    return badge?'<button class="liveAsset" data-do="liveAsset" data-id="'+s+'"'+(sym===s?' aria-current="true"':'')+'>'+short(s)+badge+'</button>':"";
+  }).join("");
+  return links?'<div class="liveAssets"><small>'+t("可入场信号 · 策略数","Live entries · Strategies")+'</small>'+links+'</div>':"";
+}
 function ranking(m) {
   const full = page === "lab",
     days = full ? rankDays : 7,
@@ -104,13 +124,13 @@ function ranking(m) {
   const controls = full
     ? `<div class="seg">${[1, 7, 30, 90, 365].map((n) => button("period", n, n === 1 ? "24h" : n + "D", !chosenRange && days === n ? "active" : "")).join("")}</div>`
     : button("lab", 0, t("全部策略", "All strategies") + " ›", "text");
-  const head = `<div class="row rankTitle"><h2>${t("策略排行榜", "Strategy rankings")} <small>${short(sym)} · ${days}D</small></h2>${controls}</div>${full ? `<div class="row rankActions">${button("sort", "score", t("综合排序", "Composite") + (sortBy === "score" ? " ↓" : ""), sortBy === "score" ? "active" : "text")}${button("catalog", 0, t("策略目录 · 搜索原名", "Find strategy"), "text")}${button("dateRange", 0, chosenRange?.label || t("自定义日期", "Custom dates"), "text")}</div>` : ""}`;
+  const head = liveAssets()+`<div class="row rankTitle"><h2>${t("策略排行榜", "Strategy rankings")} <small>${short(sym)} · ${days}D</small></h2>${controls}</div>${full ? `<div class="row rankActions">${button("sort", "score", t("综合排序", "Composite") + (sortBy === "score" ? " ↓" : ""), sortBy === "score" ? "active" : "text")}${button("catalog", 0, t("策略目录 · 搜索原名", "Find strategy"), "text")}${button("dateRange", 0, chosenRange?.label || t("自定义日期", "Custom dates"), "text")}</div>` : ""}`;
   const liveStrip=alternativeSignals(m,stats,days);
   if (!stats)
     return (
       head + liveStrip +
       (running.failed
-        ? `<div class="empty">${t("历史数据不完整，未生成排名", "Incomplete history. Ranking unavailable.")}${button("rankRetry", 0, t("重试", "Retry"))}</div>`
+        ? `<div class="empty">${String(running.failed).includes("429")?t("请求频率受限，请稍后重试","Rate limited. Retry later."):t("历史数据不完整，未生成排名", "Incomplete history. Ranking unavailable.")}${button("rankRetry", 0, t("重试", "Retry"))}</div>`
         : `<div class="empty">${t("正在加载历史行情", "Loading history")} · ${Math.floor(100 * running.progress)}%</div>`)
     );
   const sort = full ? sortBy : "score";
@@ -144,7 +164,7 @@ function ranking(m) {
         const s = stats[q.id],
           active = selected[sym] === q.id,
           isTop = i === 0 && !q.experimental && s.n >= 5 && s.net > 0 && sort === "score";
-        return `<button class="ranking line ${active ? "active" : ""}" data-do="rule" data-id="${q.id}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${q.experimental ? t(" · 试验"," · Trial") : ""}${active ? `<span class="badge active-strat">✓ ${t("当前使用", "Active")}</span>` : ""}${isTop ? `<span class="badge ok">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${frameLabel(q)} · ${exitLabel(q)}${valid(q, m) ? `<span class="signalSide ${tone(q.dir)}"> · ${side(q.dir)}${t("已确认"," confirmed")}</span>` : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small>${full ? exitSummary(q,s) : ""}</strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
+        return `<button class="ranking line ${active ? "active" : ""}" data-do="rule" data-id="${q.id}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${q.experimental ? t(" · 试验"," · Trial") : ""}${active ? `<span class="badge active-strat">✓ ${t("当前使用", "Active")}</span>` : ""}${isTop ? `<span class="badge ok">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${frameLabel(q)} · ${exitLabel(q)}${valid(q, m) ? `<span class="signalSide ${tone(q.dir)}"> · ${entrySide(q)}</span>` : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small>${full ? exitSummary(q,s) : ""}</strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
       })
       .join("") +
     `<small class="method">${t("默认按「综合评分（净收益 × 胜率 − 回撤惩罚，兼顾开单样本数）」排序，也可点击表头按净R/胜率/回撤切换 · 收盘模拟，止损优先，往返成本 0.1%。", "Sorted by composite score (net R, win rate, drawdown & sample size); tap headers to sort by Net R, Win%, or Max DD. Close entry, stop first, 0.1% round trip.")}</small>`

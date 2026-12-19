@@ -99,7 +99,8 @@ function planFor(o, m, q, pauseRoll = false) {
     x = exposure(o, m.price),
     d = direction(o);
   const follow = q?.mode === "supertrend";
-  const reversed = q?.dir === -d || c.h4 === -d || (follow && q.stDir === -d);
+  const opposed = q?.dir === -d || c.h4 === -d || c.h1 === -d || (follow && q.stDir === -d);
+  const reversed = c.h4 === -d && c.h1 === -d && (q?.dir === -d || (follow && q.stDir === -d));
   const aligned = q?.dir === d && c.h4 === d && c.h1 === d;
   const r = x.budget ? x.total / x.budget : 0;
   const buffer = c.atr * (c.hot ? 2 : 1.5);
@@ -110,7 +111,7 @@ function planFor(o, m, q, pauseRoll = false) {
     (m.price - trail) * d > 0;
   const near = (m.price - o.sl) * d < 0.65 * c.atr;
   const rollSetup =
-    aligned && !reversed &&
+    aligned && !opposed &&
     !c.hot &&
     r >= 1 &&
     !near &&
@@ -124,12 +125,12 @@ function planFor(o, m, q, pauseRoll = false) {
       ? "stop"
       : (m.price - o.tp2) * d >= 0
         ? "target"
-        : reversed
-          ? "reverse"
-          : near
+        : near
             ? "near"
             : x.atRisk > x.budget + 1e-8
               ? "over"
+              : reversed && !canTrail && !(r>=1 && !protectedStop && d*(m.price-o.entry)>0)
+                ? "reverse"
               : c.hot
                 ? "volatile"
                 : roll
@@ -150,6 +151,7 @@ function planFor(o, m, q, pauseRoll = false) {
     trail,
     buffer,
     reversed,
+    opposed,
     aligned,
     r,
     follow,
@@ -279,4 +281,22 @@ function steadyPlan(order, raw, sample, strategy) {
   return {...raw, state:memory.shown, previous:memory.previous, previousTrail:memory.previousTrail,
     roll:memory.shown==="roll" && raw.roll,
     confirming:memory.shown!==state};
+}
+
+// Levels are anchored to the setup or market, never projected from a late fill.
+function referenceLevels(bars,price,entry,d,anchor){
+  if(!(entry>0 && price>0 && bars?.length>=20 && [1,-1].includes(d))) return null;
+  const atr=calcATR(bars);
+  if(!(atr>0)) return null;
+  const edge=(n,sign)=>Math.max(...bars.slice(-n).map(b=>sign>0?b.h:-b.l));
+  const base=d*(anchor?.entry ?? price);
+  const support=-edge(3,-d)-.2*atr;
+  const stop=anchor ? d*anchor.sl : Math.max(support,base-1.5*atr);
+  const ceiling=edge(20,d);
+  const target=anchor ? d*anchor.tp : base+Math.min(2*(base-stop),2*atr);
+  const capped=ceiling>base && ceiling<target && anchor?.mode!=="supertrend";
+  const goal=capped?ceiling:target;
+  const sl=+(d*stop).toFixed(2), tp=+(d*goal).toFixed(2);
+  if(!(sl>0 && tp>0 && [price,entry].every(p=>(p-sl)*d>0 && (tp-p)*d>0))) return null;
+  return {sl,tp,capped};
 }

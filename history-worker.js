@@ -1,5 +1,5 @@
-importScripts("engine.js?v=26");
-self.onmessage = async ({ data: { symbol, days, cutoff, options } }) => {
+importScripts("engine.js?v=33","okx.js?v=34");
+self.onmessage = async ({ data: { symbol, days, cutoff, options, useOKX } }) => {
   try {
     const data = {},
       jobs = [];
@@ -20,9 +20,14 @@ self.onmessage = async ({ data: { symbol, days, cutoff, options } }) => {
             endTime +
             "&limit=" +
             n;
-          const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
-          if (!r.ok) throw Error("HTTP " + r.status);
-          const rows = parseK(await r.json());
+          let rows;
+          if(useOKX){
+            rows=parseK(await swapCandles(symbol,tf,n,endTime));
+          } else {
+            const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+            if (!r.ok) throw Error("HTTP " + r.status);
+            rows = parseK(await r.json());
+          }
           if (
             rows.length !== n ||
             rows.some(
@@ -35,12 +40,13 @@ self.onmessage = async ({ data: { symbol, days, cutoff, options } }) => {
       }
       data[tf] = bars;
     }
+    const total=jobs.length;
     let done = 0;
     await Promise.all(
-      Array.from({ length: 4 }, async () => {
+      Array.from({ length: useOKX?2:4 }, async () => {
         while (jobs.length) {
           await jobs.shift()();
-          postMessage({ progress: ++done / (done + jobs.length + 3) });
+          postMessage({ progress: ++done / total });
         }
       }),
     );

@@ -214,7 +214,7 @@ function indicators(bars) {
   };
 }
 const scanFrames = ["4h","1h","15m"];
-const pairDefaults = { BTCUSDT:"h4_mid_aligned", ETHUSDT:"inside", SOLUSDT:"h4_mid_aligned", BNBUSDT:"h4_mid_aligned" };
+const pairDefaults = { XAUUSDT:"h4_mid_aligned", XAGUSDT:"h4_mid_aligned", NVDAUSDT:"h4_mid_aligned", TSLAUSDT:"h4_mid_aligned", BTCUSDT:"h4_mid_aligned", ETHUSDT:"inside", SOLUSDT:"h4_mid_aligned", BNBUSDT:"h4_mid_aligned" };
 const slowRules = new Set(["mid_rsi","mid_aligned","macd_zero","inside"]);
 function frameLabel(q) {
   return q.tf==="4h" ? "4h" : (q.tf==="15m" ? "1h → 15m" : "4h → 1h");

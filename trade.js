@@ -53,8 +53,8 @@ function guidance(state) {
       "No adjustment triggered. Watch stop and target.",
     ),
     reverse: t(
-      "当前策略或 4h 趋势反向，优先复核减仓和退出。",
-      "Strategy or 4h bias opposes the trade. Review an exit or reduction.",
+      "策略、1h 和 4h 均与持仓相反，暂停加仓，核对保护价。",
+      "Strategy, 1h and 4h oppose the position. Pause adds and review protection.",
     ),
     volatile: t(
       "波动放大，原止损可能偏紧。先核算风险，暂停加仓提示。",
@@ -85,7 +85,7 @@ function managementText(state, plan) {
     );
   if (plan?.follow && state === "reverse")
     return t(
-      "超级趋势或大周期已反向，请核对退出条件。",
+      "超级趋势与多周期方向冲突，复核保护价。",
       "Supertrend or higher timeframe reversed. Check exit conditions.",
     );
   return guidance(state);
@@ -123,7 +123,7 @@ function outlook(m) {
  ${detail("1h ATR(14) · " + t("较 24h 前", "vs 24h ago"), num(c.atr) + " · " + pct((c.atrRatio - 1) * 100))}
  ${detail("1h EMA20 / RSI", num(c.ema) + " / " + num(c.rsi, 1))}</div>
  <div class="details">${detail(name(q), signalText(q, m))}<p>${q.rule[zh ? 0 : 1]}</p>
- ${valid(q, m) ? detail(t("入场 / 止损 / 目标", "Entry / stop / target"), [q.entry, q.sl, q.tp].map((n) => num(n)).join(" / ")) : `<small>${t("等待", "Wait for ")} ${q.tf} ${t("收盘确认。观察价不是挂单价。", "close. The watch level is not an order.")}</small>`}</div>
+ ${valid(q, m) ? detail(t("原策略入场 / 止损 / 目标", "Original entry / stop / target"), [q.entry, q.sl, q.tp].map((n) => num(n)).join(" / ")) : `<small>${t("等待", "Wait for ")} ${q.tf} ${t("收盘确认。观察价不是挂单价。", "close. The watch level is not an order.")}</small>`}</div>
  <small>${riskRule(q)}${exitDetails(q)}</small>
  ${button("pick", 0, t("查看其他策略", "Compare strategies"))}`,
   );
@@ -434,6 +434,7 @@ function entryPreview() {
     c = m?.ready && fresh(m) ? m.context : null;
   $("#initial").innerHTML =
     `<div class="strip details">${detail(t("风险 / 潜在收益", "Risk / reward"), "1 : " + num(profit / r))}
+ ${profit<r ? '<small class="down">'+t("目标剩余空间小于止损距离，请核对实际成交。","Less upside than risk. Verify fill.")+"</small>" : ""}
  ${detail(t("止损估算", "Loss at stop"), (q ? num(q * r, 4) + " USDT · " : "") + pct((-100 * l * r) / e))}
  ${c ? detail(t("止损宽度", "Stop gap"), num(r / c.atr) + " ATR") : ""}
  ${c && c.h4 === -d ? '<small class="down">' + t("与 4h 趋势相反", "Against 4h trend") + "</small>" : ""}
@@ -447,23 +448,23 @@ function openPlan(id) {
   if (!q || !fresh(m) || !m.ready || !current(m)) return toast(message(m));
   const live = valid(q, m),
     dir = q.dir || 1;
-  const entry = +(live ? q.entry : entryNote(q,m) ? m.price : q.level).toFixed(2);
+  const entry = +(live || q.signal || entryNote(q,m) ? m.price : q.level).toFixed(2);
   const s = read("pulse_budget", {}),
     custom = !!s.equity;
   const base = m.data[q.tf].bars.slice(0, -1);
   const width = 1.5 * calcATR(base);
-  const stop = live ? +q.sl.toFixed(2) : +(entry - dir * width).toFixed(2);
-  const tp = live
-    ? +q.tp.toFixed(2)
-    : +(entry + dir * q.mult * width).toFixed(2);
+  const levels=referenceLevels(base,entry,entry,dir,live?q:null);
+  const stop=levels?.sl ?? (live?+q.sl.toFixed(2):+(entry-dir*width).toFixed(2));
+  const tp=levels?.tp ?? (live?+q.tp.toFixed(2):+(entry+dir*q.mult*width).toFixed(2));
   modal(
     name(q) + " · " + t("开仓计划", "Entry plan"),
     `
  <div class="strip details">
- ${detail(q.tf + " · " + side(q.dir), live ? t("信号已确认", "Confirmed") : t("仅试算，尚无有效信号", "Illustration only · No valid signal"))}
+ ${detail(q.tf + " · " + side(q.dir), live ? `<span id="planLive" data-id="${q.id}" data-end="${q.end}" class="${tone(dir)}">${entrySide(q)} · ${time(entryDeadline(q))}</span>` : t("仅试算，尚无有效信号", "Illustration only · No valid signal"))}
  <small>${q.rule[zh ? 0 : 1]}</small><small>${exitDetails(q)}</small>${regimeNote(m, q)}
- ${detail(live ? t("确认收盘价", "Signal close") : entryNote(q,m) ? t("现价试算","Last price example") : t("参考位", "Reference"), num(entry))}
- <small>${live ? t("止损在最近 3 根极值外 0.2%，偏离 0.5R 失效。", "Stop 0.2% beyond 3-bar extreme. Expires at 0.5R drift.") : t("等待收盘确认。试算用上方价格和 1.5 ATR，实际信号将重新定价。", "Await close. Example uses shown price and 1.5 ATR. A real trigger recalculates levels.")}</small></div>
+ ${detail(live ? t("试算现价", "Last at preview") : entryNote(q,m) ? t("现价试算","Last price example") : t("参考位", "Reference"), num(entry))}
+ <small>${live ? t("保留信号止损，偏离 0.35R 或 0.5% 即失效。", "Original stop. Expires at 0.35R or 0.5% drift.") : t("等待收盘确认。试算参考近期高低点和 ATR，实际信号将重新定价。", "Await close. Example uses recent swings and ATR. A real trigger recalculates levels.")}</small></div>
+ ${levels?.capped?detail(t("近 20 根边界 · 试算目标","20-bar boundary · Scenario TP"),num(tp))+"<small>"+t("仅调整试算，回测仍按原策略。","Preview only. Backtest uses original rules.")+"</small>":""}
  <form>
  <div class="two"><label>${t("模拟方向", "Scenario")}<select name="dir"><option value="1">${side(1)}</option><option value="-1" ${dir < 0 ? "selected" : ""}>${side(-1)}</option></select></label>${field("entry", t("入场价", "Entry"), entry)}
  ${field("sl", t("止损", "Stop"), stop)}${field("tp", t("目标", "Target"), tp)}</div>
@@ -500,6 +501,7 @@ function openPlan(id) {
     const a = params(),
       v = sizePlan(a);
     $("#planStatus").textContent =
+      live && (!inWindow(q,a.entry) || a.dir!==q.dir) ? t("已偏离信号，仅登记实际成交。","Outside signal. Record actual fills only.") :
       a.dir !== q.dir || a.entry !== entry || a.sl !== stop || a.tp !== tp
         ? t(
             "自定义情景，已偏离原策略。",
@@ -524,15 +526,16 @@ function openPlan(id) {
       `<div class="row"><h2>${v.lev}× · ${+v.qty.toFixed(8)} ${short(sym)}</h2><small>${t("试算", "Estimate")}</small></div>
  ${detail(t("名义价值 / 保证金", "Notional / margin"), num(v.notional) + " / " + num(v.margin))}
  ${detail(q.mode === "supertrend" ? t("止损 / 参考盈亏", "Loss / reference P&L") : t("止损亏损 / 目标盈亏", "Stop loss / target P&L"), num(-v.loss) + " / " + num(reward) + " USDT")}
+ ${reward<v.loss ? '<small class="down">'+t("剩余净收益低于止损风险，注意入场过晚。","Net reward below risk. Check for late entry.")+"</small>" : ""}
  ${detail(t("账户风险 / 盈亏比", "Account risk / reward:risk"), num((v.loss / a.equity) * 100) + "% · " + num(reward / v.loss) + " : 1")}
  <small>${v.limited ? t("已按上限缩小仓位。", "Size reduced to fit limits. ") : ""}${t("试算取满足预算的最低整数杠杆。", "Lowest integer leverage within budget.")}</small>`;
     return v;
   }
   f.dir.onchange = () => {
-    const d = +f.dir.value,
-      e = +f.entry.value;
-    f.sl.value = (e - d * width).toFixed(2);
-    f.tp.value = (e + d * width * q.mult).toFixed(2);
+    const d = +f.dir.value, e = +f.entry.value;
+    const changed=referenceLevels(base,m.price,e,d,live && d===q.dir?q:null);
+    f.sl.value = changed?.sl ?? "";
+    f.tp.value = changed?.tp ?? "";
     preview();
   };
   $("form").oninput = preview;
@@ -547,23 +550,17 @@ function openPlan(id) {
         localStorage.removeItem("pulse_budget");
       } catch {}
     const latest=m.rows?.find(a=>a.id===id);
-    if (live &&
+    const stale = live &&
       (!fresh(m) ||
         !m.ready ||
         latest?.end !== q.end || latest.dir !== q.dir || latest.entry !== q.entry ||
         !valid(latest, m) ||
-        !current(m))
-    ) {
-      $("#planStatus").textContent = t(
-        "原信号已过期，请重新评估。",
-        "Signal expired. Review the current market.",
-      );
-      return;
-    }
-    edit(-1, { entry, sl, tp, dir, tf:q.tf, id:live?id:null });
+        !current(m));
+    const matched=live && !stale && dir===q.dir && inWindow(q,entry);
+    edit(-1, { entry, sl, tp, dir, tf:q.tf, id:matched?id:null, end:q.end, deadline:entryDeadline(q) });
     const fields = $("form").elements;
 
-    if (!live) {
+    if (!matched) {
       const warning = document.createElement("strong");
       warning.textContent=t("模拟参数，未产生有效信号。仅按交易所实际成交登记。","Scenario only. No valid signal. Record exchange fills only.");
       $("form").prepend(warning);
@@ -672,14 +669,15 @@ function actionGuide(o,m,i,ok,state,plan) {
     body = t("先核对交易所成交，再更新持仓记录。","Verify fills before updating the position.");
     if (!["stop","target"].includes(hit?.kind))
       preview = button("end",i,t("记录平仓","Record exit"),"text");
-  } else if (risk) {
+  } else if (risk && !due) {
     preview = state==="volatile" ? button("protect",i,t("复核止盈止损","Review SL / TP"),"text")
       : button("cut",i,t("预览减仓","Review trim"),"text");
-    if (state==="reverse") preview += button("end",i,t("记录平仓","Record exit"),"text");
+    if (state==="reverse") preview += button("protect",i,t("复核保护价","Review levels"),"text");
     if (due) next = t("分批价已触及，先核对成交 · ","TP1 touched. Verify fills · ") + num(first);
   } else if (due) {
     title = t("分批止盈价已触及 · ","TP1 touched · ") + num(first);
     body = t("先核对成交和现价，避免重复减仓。","Check fills and current price before trimming.");
+    if(risk) next=managementText(state,plan);
     preview = button(plan?.protectedStop ? "cut" : "halfBE",i,trim,"text");
   } else if (!plan) {
     title = t("等待行情同步","Waiting for data");
@@ -712,10 +710,27 @@ function actionGuide(o,m,i,ok,state,plan) {
         "<small class=\"rollRule\">"+t("需盈利 ≥1R 且风险达标","≥1R and risk checks required")+"</small>" :
       t("当前回踩区与盈利、目标空间要求不重合","No qualifying retest zone"));
   }
+  if(!urgent && plan && !due && state==="watch" && !plan.opposed){
+    const d=direction(o), c=m.context;
+    const barrier=d>0?c.high:c.low;
+    if((barrier-m.price)*d>0 && (o.tp2-barrier)*d>0){
+      body+=t(" · 目标前先看近 20 小时"," · Before target, watch 20h ")+
+        (d>0?t("高点 ","high "):t("低点 ","low "))+num(barrier);
+    }
+  }
+  if(!urgent && plan && !due && (plan.opposed || state==="near" || state==="over")){
+    const c=m.context, d=direction(o);
+    if(state==="watch" && plan.opposed) title=t("方向分歧 · 暂停加仓","Mixed bias · Pause adds");
+    const recover=d*(m.price-c.ema)<0;
+    next=t("距止损 ","Stop gap ")+num(Math.abs(m.price-o.sl))+" USDT · "+
+      (state==="near" ? t("脱离警戒参考 ","Warning clears near ")+num(o.sl+d*.85*c.atr) :
+      recover ? t("观察是否收回 1h EMA20 ","Watch recovery to 1h EMA20 ")+num(c.ema) :
+      t("观察 1h 收盘能否守住 EMA20 ","Watch 1h close vs EMA20 ")+num(c.ema));
+  }
   const targetHit = (state==="target" || hit?.kind==="target") && state!=="stop" && hit?.kind!=="stop";
   const level = first || o.tp2;
   const forecast = targetHit ? stepMeter(o,m.price,o.tp2,true) :
-    urgent || risk ? "" : due ? stepMeter(o,m.price,first,true) : !plan ? "" :
+    urgent ? "" : due ? stepMeter(o,m.price,first,true) : !plan ? "" :
     '<div class="nextLevel"><b>'+t("下一步 · ","Next · ")+
     (first ? t("分批止盈","TP1") : t("核对目标成交","Check target"))+'</b>'+
     '<div class="pricePairs"><div><small>'+t("触发价","Level")+'</small><b>'+num(level)+'</b></div>'+

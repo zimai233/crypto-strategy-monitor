@@ -369,12 +369,12 @@ window.addEventListener(
   { passive: true },
 );
 window.addEventListener("storage", (e) => {
-  if (e.key?.startsWith("perps_watch_") && e.newValue) {
-    const uid = e.key.slice(12);
+  if (e.key?.startsWith(venueKey("perps_watch_")) && e.newValue) {
+    const uid = e.key.slice(venueKey("perps_watch_").length);
     watches.set(uid, JSON.parse(e.newValue));
     render();
   }
-  if (e.key === "perps_alerts") {
+  if (e.key === venueKey("perps_alerts")) {
     alerts = read("perps_alerts", []);
     unread = true;
     render();

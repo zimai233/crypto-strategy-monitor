@@ -265,7 +265,7 @@ function factors() {
     a.depth?.[side]?.slice(0, 30).reduce((v, b) => v + Number(b[1]), 0);
   const bid = vol("bids") / (vol("bids") + vol("asks"));
   const recent = a.k1.slice(-7, -1),
-    flow = recent.reduce((v, b) => v + (2 * b.tbv - b.v) * b.c, 0);
+    flow = useOKX || recent.some(b=>!Number.isFinite(b.tbv)) ? NaN : recent.reduce((v, b) => v + (2 * b.tbv - b.v) * b.c, 0);
   const rsi = m.data["15m"].r.at(-2),
     items = headlines();
   const sentiment = items?.length
@@ -372,7 +372,7 @@ function pairDesk() {
         lo = Math.min(...c),
         span = Math.max(...c) - lo || 1;
       return `<div class="pairDesk"><div class="row"><button class="pairGoto" data-do="${s}">${short(s)} · ${num(m.price)} · ${q.tf}</button><svg width="90" height="30" viewBox="0 0 96 30"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="${c.map((v, i) => 2 * i + "," + (28 - ((v - lo) / span) * 26)).join(" ")}"/></svg>${button("pairPlan", s, t("开仓计划", "Plan"), "text")}</div>
- ${detail(name(q), signalText(q, m) + " · " + side(q.dir))}<small>${t("观察位", "Reference")} ${num(q.level)} · ${t("已触发", "Signals")} · ${rows.map((a) => name(a)).join(" / ") || "—"}</small></div>`;
+ ${detail(name(q), signalText(q, m) + " · " + side(q.dir))}<small>${t("观察位", "Reference")} ${num(q.level)} · ${t("已触发", "Signals")} · ${rows.map((a) => entrySide(a)+" · "+name(a)).join(" / ") || "—"}</small></div>`;
     })
     .join("");
 }

@@ -1,10 +1,17 @@
+const useOKX=new URLSearchParams(location.search).get("source")==="okx";
+const tradFi={
+  XAUUSDT:["黄金","Gold"], XAGUSDT:["白银","Silver"],
+  NVDAUSDT:["英伟达","NVIDIA"], TSLAUSDT:["特斯拉","Tesla"]
+};
 const $ = (s) => document.querySelector(s),
-  coins = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"],
+  coins = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", ...(useOKX?[]:Object.keys(tradFi))],
   market = {},
   system = matchMedia("(prefers-color-scheme: dark)");
+const venueName=useOKX?"OKX":"Binance";
+const venueKey=k=>useOKX && /^(vp_pinned_orders|vp_trade_reviews|pulse_selected|pulse_modes_|perps_)/.test(k)?"okx_"+k:k;
 const read = (key, fallback) => {
   try {
-    return JSON.parse(localStorage[key]) ?? fallback;
+    return JSON.parse(localStorage[venueKey(key)]) ?? fallback;
   } catch {
     return fallback;
   }
@@ -18,7 +25,7 @@ const pref = (k) => {
 };
 function save(k, v) {
   try {
-    localStorage[k] = typeof v === "string" ? v : JSON.stringify(v);
+    localStorage[venueKey(k)] = typeof v === "string" ? v : JSON.stringify(v);
   } catch {
     toast(t("无法保存到此浏览器", "Storage unavailable"));
   }
@@ -64,7 +71,7 @@ const t = (cn, en) => (zh ? cn : en),
       : d < 0
         ? t("看空", "Short")
         : t("中性", "Neutral"),
-  short = (s) => s.slice(0, 3),
+  short = (s) => s.replace(/USDT$/,""),
   time = (n) =>
     new Date(n).toLocaleTimeString("en-GB", {
       hour: "2-digit",
@@ -86,12 +93,12 @@ const paths = {
 };
 const icon = (k) =>
   `<svg class="icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`;
-const token = (s) => s===coins[2] || s===coins[3] ? '<span class="token" style="background:'+(s===coins[2]?'#7653cf':'#986900')+'">'+s[0]+'</span>' :
+const token = (s) => tradFi[s] ? "" : s===coins[2] || s===coins[3] ? '<span class="token" style="background:'+(s===coins[2]?'#7653cf':'#986900')+'">'+s[0]+'</span>' :
   s === coins[0]
     ? '<span class="token">₿</span>'
     : '<span class="token eth"><svg width="70%" viewBox="0 0 20 26"><path fill="#fff" d="M10 0 2 13l8 5 8-5z M2 15l8 11 8-11-8 5z"/><path fill="#c7d5ff" d="M10 0v18l8-5z M10 20v6l8-11z"/></svg></span>';
 window.addEventListener("storage", (ev) => {
-  if (ev.key?.startsWith("pulse_modes_") || ev.key === "vp_trade_prefs") {
+  if (ev.key?.startsWith(venueKey("pulse_modes_")) || ev.key === "vp_trade_prefs") {
     resetStats();
     for (const [s, m] of Object.entries(market)) {
       const modes = simulationOptions(s).modes;
@@ -101,7 +108,7 @@ window.addEventListener("storage", (ev) => {
     render();
   }
   if (
-    ["vp_pinned_orders", "vp_trade_reviews", "pulse_selected"].includes(ev.key)
+    ["vp_pinned_orders", "vp_trade_reviews", "pulse_selected"].map(venueKey).includes(ev.key)
   ) {
     orders = read("vp_pinned_orders", []);
     reviews = read("vp_trade_reviews", []);
@@ -162,21 +169,33 @@ function render() {
   );
   html(
     ".tools",
-    `<span class="status ${ok ? "online" : ""}">${ok ? t("行情在线", "Live") : m?.loading ? t("连接中", "Connecting") : t("已暂停", "Paused")}</span><button data-do="alerts" aria-label="${t("提醒", "Alerts")}" class="${unread ? "dot" : ""}">${icon("bell")}</button><button data-do="settings" aria-label="${t("设置", "Settings")}">${icon("settings")}</button>`,
+    `<span class="status ${referenceChart(m)||useOKX?"alternate":ok && m.ready ? "online" : ""}">${chartSource(m)}</span><button data-do="alerts" aria-label="${t("提醒", "Alerts")}" class="${unread ? "dot" : ""}">${icon("bell")}</button><button data-do="settings" aria-label="${t("设置", "Settings")}">${icon("settings")}</button>`,
   );
+  html("#venue",'<div class="seg">'+["binance","okx"].map(id=>
+    '<a href="?source='+id+'&amp;pair='+sym+'" '+((id==="okx")===useOKX?'aria-current="true"':'')+'>'+
+    (id==="okx"?"OKX":t("自动 · 币安优先","Auto · Binance"))+'</a>').join("")+'</div><small>'+
+    (useOKX?t("OKX 永续 · 独立持仓与提醒，不代表币安成交价","OKX swaps · Separate positions and alerts"):
+    t("币安永续 · 备用图不参与信号和持仓","Binance perpetuals · Positions separate by venue"))+'</small>');
   html(
     "#switcher",
-    coins
+    coins.slice(0,4)
       .map((s) => {
         const z = market[s];
-        return `<button class="coin ${s === sym ? "active" : ""}" data-do="${s}">${token(s)}${short(s)}${orders.some((o) => o.sym === s) ? " •" : ""}<small>${num(z?.price)}</small><span class="change ${tone(z?.change)}">${z?.change != null ? pct(z.change) : ""}</span></button>`;
+        return `<button class="coin ${s === sym ? "active" : ""}" data-do="${s}">${signalBadge(z)}${token(s)}${short(s)}${orders.some((o) => o.sym === s) ? " •" : ""}<small>${num(z?.price)}</small><span class="change ${tone(z?.change)}">${z?.change != null ? pct(z.change) : ""}</span></button>`;
       })
       .join("") +
       `<button class="primary" data-do="add">${icon("plus")}${t("录入持仓", "Position")}</button>`,
   );
+  html("#tradFi",useOKX?"":'<small>'+t("贵金属与美股 · 币安 USDT 永续","Metals & stocks · Binance USDT perpetuals")+'</small><div class="tradGrid">'+
+    Object.keys(tradFi).map(s=>{
+      const z=market[s];
+      return '<button class="coin '+(s===sym?"active":"")+'" data-do="'+s+'">'+signalBadge(z)+
+        '<span>'+short(s)+' <span class="assetName">'+t(...tradFi[s])+'</span>'+(orders.some(o=>o.sym===s)?" •":"")+'</span>'+
+        '<span class="assetPrice">'+num(z?.price)+'</span></button>';
+    }).join("")+'</div>');
   html(
     "footer",
-    `<span>Binance · ${t("USDT 永续最新成交价，非标记价 · 仅本地提醒，不执行交易", "USDT perpetual last trade, not mark · Local alerts only, no execution")}</span>`,
+    `<span>${venueName} · ${t("USDT 永续最新成交价，非标记价 · 仅本地提醒，不执行交易", "USDT perpetual last trade, not mark · Local alerts only, no execution")}</span>`,
   );
   const container = $("#content");
   if (container.dataset.page !== page) {
@@ -243,36 +262,100 @@ const esc = (v) =>
     .replaceAll(">", "&gt;");
 const gap = (q, m) => Math.abs(m.price - q.level) / m.price;
 const valid = (q, m) =>
-  !!q?.signal && m.ready && fresh(m) && current(m) && Math.abs(m.price - q.entry) < 0.5 * q.risk && !q.expired;
+  !!q?.signal && m.ready && fresh(m) && current(m) && inWindow(q,m.price) && !q.expired;
 const signalText = (q, m) =>
   valid(q, m)
-    ? t("收盘已确认", "Confirmed close")
+    ? entrySide(q)
     : entryNote(q,m)?.title ?? (q.signal
       ? t("已失效", "Expired")
       : t("等待确认", "Waiting"));
 const message = (m) =>
   m?.loading
     ? t("正在同步行情…", "Syncing market…")
-    : m?.missing ? m.missing+t(" 历史K线"," history · ")+m.reason+t("，自动重试中 · 暂停信号"," · Retrying, signals paused")
-    : t("币安永续行情不可用或延迟，信号已暂停", "Data delayed · Signals paused");
+    : m?.missing ? historyIssue(m)
+    : venueName+t(" 永续行情不可用或延迟，信号已暂停", "Data delayed · Signals paused");
+function historyIssue(m){
+  const reason={
+    "451":t("服务地区受限 (HTTP 451)","Region restricted (HTTP 451)"),
+    "403":t("访问被拒绝 (HTTP 403)","Access denied (HTTP 403)"),
+    "429":t("请求受限 (HTTP 429)","Rate limited (HTTP 429)"),
+    "418":t("请求受限 (HTTP 418)","Rate limited (HTTP 418)"),
+    clock:t("周期与设备时间不符","Check device clock"),
+    gap:t("数据不连续","Incomplete candles"),
+    TimeoutError:t("请求超时","Timed out"),
+    network:t("浏览器无法读取响应，可能是网络或地区限制","No readable response. Network or regional restrictions possible")
+  }[m.reason];
+  return m.missing+t(" 历史 K 线 · "," history · ")+reason+
+    (m.retryAt===Infinity?t(" · 已停止重试"," · Retries stopped"):t(" · 下次重试 "," · Retry at ")+time(m.retryAt))+
+    t(" · 信号暂停"," · Signals paused");
+}
+function retryHistory(m,codes){
+  m.reason=["451","403","418","429","clock","gap","TimeoutError"].find(c=>codes.includes(c))||"network";
+  m.failures=(m.failures||0)+1;
+  m.retryAt=["451","403"].includes(m.reason)?Infinity:
+    Date.now()+(["429","418"].includes(m.reason)?120000:Math.min(300000,15000*2**Math.min(m.failures-1,5)));
+}
 const empty = (msg, retry) =>
-  `<div class="empty">${msg}${retry && !market[sym]?.loading ? `<button class="outline" data-do="reload">${t("重新连接", "Reconnect")}</button>` : ""}</div>`;
+  `<div class="empty">${msg}${retry && !useOKX && market[sym]?.missing && !market[sym]?.loading ? '<a class="text" target="_blank" rel="noopener noreferrer" href="'+api+'klines?symbol='+sym+'&amp;interval=1h&amp;limit=1">'+t("检查币安接口响应","Inspect Binance response")+' ↗</a>':""}${retry && !market[sym]?.loading ? `<button class="outline" data-do="reload">${t("重新连接", "Reconnect")}</button>` : ""}</div>`;
 const metric = (a, b) => `<div><small>${a}</small><b>${b}</b></div>`;
 const detail = (a, b) =>
   `<div class="row"><small>${a}</small><b>${b}</b></div>`;
 function decision(m, active) {
   const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
     hit = valid(q, m), note = entryNote(q,m);
-  return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? side(q.dir) + t(" · 收盘已确认", " · Confirmed") : note?.title ?? (q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal"))}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
+  return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? `<span class="${tone(q.dir)}">${entrySide(q)}</span>` : note?.title ?? (q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal"))}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
  <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.preview?.level ?? q.level)}</b></div><div style="text-align:right"><small>${t("收盘方向", "Close bias")} · ${frameLabel(q)}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${detail(t("退出方式", "Exit method"), exitLabel(q))}
- ${hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 目标", "Stop / target"), num(q.sl) + " / " + num(q.tp)) : entryDistance(q,m)}
- ${detail(q.tf+t(" 入场确认", " entry check"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
+ ${hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 试算目标", "Stop / preview TP"), num(q.sl) + " / " + num(referenceLevels(m.data[q.tf].bars.slice(0,-1),m.price,m.price,q.dir,q)?.tp ?? q.tp)) : entryDistance(q,m)}
+ ${hit ? detail(t("入场区间","Entry zone"),num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q)))+detail(t("最晚有效至","Expires by"),time(entryDeadline(q))) : detail(q.tf+t(" 入场确认", " entry check"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
  <div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
 }
+// Reference candles never enter market[], strategy scans or position watches.
+function referenceChart(m){
+  if(useOKX || !m || (m.ready && fresh(m) && current(m))) return null;
+  const ref=m.reference;
+  return ref && fresh(ref) && current(ref)?ref:null;
+}
+function chartSource(m){
+  const ref=referenceChart(m);
+  if(ref) return ref.spot?t("币安现货参考","Binance spot"):t("OKX 备用图","OKX chart");
+  if(fresh(m) && m.ready && current(m)) return useOKX?t("OKX 永续","OKX swaps"):t("币安永续","Binance live");
+  if(fresh(m)) return useOKX?t("OKX 仅报价","OKX quotes"):t("币安仅报价","BN quotes");
+  return m?.loading?t("连接中","Connecting"):t("已断开","Offline");
+}
+async function refreshReference(s,m){
+  if(useOKX || tradFi[s] || m.refLoading || (m.ready && fresh(m) && current(m)) || Date.now()-(m.lastRef||0)<20000) return;
+  m.refLoading=true;
+  m.lastRef=Date.now();
+  try {
+    for(const spot of [false,true]){
+      try {
+        const data={};
+        await Promise.all(Object.entries(intervals).map(async ([k,ms])=>{
+          const raw=spot?await get("https://data-api.binance.vision/api/v3/klines?symbol="+s+"&interval="+k+"&limit=120"):
+            await swapCandles(s,k,120);
+          const bars=parseK(raw);
+          if(!completeBars(bars,ms,120)) throw Error("gap");
+          data[k]={bars};
+        }));
+        if(!current({data})) continue;
+        const bars=data["15m"].bars, price=bars.at(-1).c;
+        if(!(m.ready && fresh(m) && current(m))) m.reference={
+          spot,data,price,at:m.lastRef,change:(price/bars.at(-97).c-1)*100
+        };
+        break;
+      } catch { /* Try the next independent chart source. */ }
+    }
+  } finally {
+    m.refLoading=false;
+    if(s===sym && page==="home") render();
+  }
+}
 function drawMarket(m) {
-  if (!m?.data || (!m.ready && fresh(m))) {
+  const ref=referenceChart(m);
+  if(ref) m=ref;
+  if (!ref && (!m?.data || (!m.ready && fresh(m)))) {
     html("#market", pendingQuote(sym,m));
     return;
   }
@@ -284,7 +367,7 @@ function drawMarket(m) {
   const bars = m.data["15m"].bars.slice(-96);
   html(
     "#market",
-    `<div class="row"><div class="pair">${token(sym)}${short(sym)}<small>/ USDT</small></div><div class="seg">${Object.keys(
+    `${ref?'<small class="sourceWarning">'+chartSource(market[sym])+t(" · 仅供看图，每 20 秒刷新，不用于币安信号或持仓"," · Chart only, 20s refresh. Excluded from Binance signals and positions.")+"</small>":""}<div class="row"><div class="pair">${token(sym)}${short(sym)}<small>${tradFi[sym]?t(...tradFi[sym])+t(" · 永续"," · Perp"):"/ USDT"}</small></div><div class="seg">${Object.keys(
       intervals,
     )
       .map(
@@ -304,7 +387,7 @@ function drawMarket(m) {
 }
 function chart() {
   const el = $("#plot"),
-    m = market[sym];
+    ref = referenceChart(market[sym]), m = ref || market[sym];
   if (!el || !m?.data) return;
   if (
     el.querySelector("#tip:not([hidden])") &&
@@ -319,7 +402,7 @@ function chart() {
     H = el.clientHeight,
     w = W - 73,
     h = H - 66;
-  const tracked = currentOrder();
+  const tracked = ref ? null : currentOrder();
   const stamp = [
     tf, sym, W,
     H,
@@ -445,9 +528,10 @@ function edit(i = -1, q) {
       (o ? t("调整持仓", "Edit position") : t("录入持仓", "Track position")),
     `<form><div class="two"><label>${t("方向", "Direction")}<select name="dir"><option value="LONG">${side(1)}</option><option value="SHORT" ${dir === "SHORT" ? "selected" : ""}>${side(-1)}</option></select></label>${field("lev", t("杠杆倍数", "Leverage"), o?.lev || 1)}</div>
  ${field("entry", t("实际入场价", "Entry price"), entry)}
+ ${q?.id?`<small id="planLive" data-id="${q.id}" data-end="${q.end}">${t("仅登记实际成交，原信号最晚至 ","Record fills only. Signal expiry ")}${time(q.deadline)}</small>`:""}
  <div class="two">${marginField(o)}${tierField(o)}</div><div class="two">${field("sl", t("止损", "Stop"), o?.sl ?? q?.sl.toFixed(2))}${field("tp", t("目标价", "Target"), o?.tp2 ?? q?.tp.toFixed(2))}</div>
  <label>${t("分批止盈参考价（选填，默认 1R 或目标中点）", "TP1 reference (optional, defaults to 1R or midpoint)")}<input type="number" name="first" step="any" min="0.00000001" value="${o?.first ?? ""}"></label>
- <button type="button" id="calc" class="outline">${t("用 "+(q?.tf||setup(m)?.tf||"1h")+" ATR 估算止损和 2R 目标", "Estimate stop and 2R target with "+(q?.tf||setup(m)?.tf||"1h")+" ATR")}</button>
+ <button type="button" id="calc" class="outline">${t("用 "+(q?.tf||setup(m)?.tf||"1h")+" 结构和波动估算止损止盈", "Estimate levels from swings and ATR · "+(q?.tf||setup(m)?.tf||"1h")+" ATR")}</button>
  ${q?.id && q.id !== selected[sym] ? "<small>" + t("保存将同步切换该币种的监测策略，保留已有止损和目标。", "Saving also switches the pair strategy. Existing levels stay unchanged.") + "</small>" : ""}<div id="initial"></div><small>${t("仅在本页面运行且行情可用时提醒。请自行在交易所设置止损。", "Alerts require a running page and live data. Set stops on the exchange.")}</small><div id="err" class="down" role="alert"></div>${submit(t("保存并盯盘", "Save and monitor"))}</form>`,
   );
   const f = $("form").elements;
@@ -467,10 +551,14 @@ function edit(i = -1, q) {
       return ($("#err").textContent = message(market[sym]));
     const e = +f.entry.value,
       d = f.dir.value === "LONG" ? 1 : -1,
-      r = calcATR(market[sym].data[q?.tf||setup(m)?.tf||"1h"].bars.slice(0, -1)) * 1.5;
+      row=setup(m),
+      anchor=q?.dir===d ? q : row?.dir===d && valid(row,m) ? row : null,
+      bars=m.data[q?.tf||row?.tf||"1h"].bars.slice(0,-1),
+      levels=current(m) && referenceLevels(bars,m.price,e,d,anchor);
+    if (!levels) return $("#err").textContent=t("现价或成交价已越过参考边界，请核对实际止损和目标，不自动外推。","Outside reference levels. Check actual stop and target.");
     if (e > 0) {
-      f.sl.value = (e - d * r).toFixed(2);
-      f.tp.value = (e + 2 * d * r).toFixed(2);
+      f.sl.value = levels.sl;
+      f.tp.value = levels.tp;
       $("#err").textContent = "";
       entryPreview();
     }
@@ -526,7 +614,7 @@ function edit(i = -1, q) {
         return ($("#err").textContent = t("请输入有效保证金","Enter valid margin"));
       }
     }
-    if (q?.id && selected[sym] !== q.id) {
+    if (q?.id && q.dir===d && m.rows?.some(row=>row.id===q.id && row.end===q.end && valid(row,m) && inWindow(row,entry)) && selected[sym] !== q.id) {
       const old = selected[sym];
       selected[sym] = q.id;
       save("pulse_selected", selected);
@@ -720,7 +808,7 @@ function rule(q) {
     q.original ? (zh ? q.original.zh : q.original.en) : name(q),
     `<div class="strip details"><div id="liveRule" data-key="${q.id}" data-end="${q.end}" data-pair="${sym}">${liveRuleStatus(q,m)}</div><p>${q.rule[zh ? 0 : 1]}</p>${detail(t("参考位", "Reference"), num(q.level))}</div>
  ${regimeNote(m, q)}${modeEditor(q)}
- <small>${riskRule(q)}${t("收盘确认，止损在最近 3 根极值外 0.2%。偏离入场 0.5R 后信号失效。", "Confirm on close. Stop 0.2% beyond three-bar extreme. Expires at 0.5R drift.")}</small>
+ <small>${riskRule(q)}${t("收盘确认，止损在最近 3 根极值外 0.2%。偏离达 0.35R 或 0.5% 即失效。15m、1h、4h 信号分别保留 3、10、15 分钟。", "Confirm on close. Stop 0.2% beyond three-bar extreme. Expires at 0.35R or 0.5% drift, or after 3/10/15 min for 15m/1h/4h.")}</small>
  <h3>${days}${t(" 天模拟", "-day simulation")}</h3><div class="metrics">${metric(t("已结束", "Closed"), s?.n || 0)}${metric(t("胜率", "Win rate"), s?.n ? pct((100 * s.w) / s.n).replace("+", "") : "—")}${metric(t("净 R", "Net R"), s?.n ? num(s.net) : "—")}</div>
  <small>${t("双边合计成本 0.1%，不含滑点。历史模拟不代表未来表现。", "0.1% round trip, no slippage. Past simulations do not predict returns.")}</small>
  ${tradeBreakdown(s)}
@@ -733,6 +821,14 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const { do: k, id } = b.dataset,
     m = market[sym];
+  if(k==="liveAsset" && coins.includes(id)){
+    sym=id;
+    page="lab";
+    openSignalGroup="lab/"+id;
+    render();
+    $("#list").scrollIntoView({block:"start"});
+    return;
+  }
   if (k === "module") return showModule(id);
   if (k === "month") {
     monthOffset = Math.max(-12, Math.min(0, monthOffset + Number(id)));
@@ -866,6 +962,7 @@ document.addEventListener("click", (e) => {
   if (k === "edit") return edit(+id);
   if (k === "end") return finish(+id);
   if (k === "reload") {
+    market[sym].retryAt=0;
     quote(sym);
     return sync(sym);
   }
@@ -897,6 +994,11 @@ document.addEventListener("click", (e) => {
   if (["choose", "home", "lab", "history"].includes(k)) window.scrollTo(0, 0);
 });
 function alertText(a) {
+  if(a.id && !a.uid){
+    const m=market[a.sym], q=m?.rows?.find(r=>r.id===a.id && r.end===a.end);
+    if(!q || !(a.preview ? m.ready && fresh(m) && current(m) && q.preview?.ready : valid(q,m)))
+      return t("历史提醒 · ","Past alert · ")+formatAlert(a);
+  }
   const held = a.uid && orders.find(o=>o.uid===a.uid);
   if (a.uid && (!held || (held.steps?.at(-1)?.at > a.at && !pending(held).some(h=>h.kind===a.state))))
     return t("历史提醒 · ","Past alert · ")+formatAlert(a);
@@ -1037,6 +1139,7 @@ function monitor(s) {
 }
 const api = "https://fapi.binance.com/fapi/v1/";
 async function get(path) {
+  if(useOKX && (path.startsWith(api)||!path.startsWith("https://"))) return swapRequest(path.replace(api,""));
   const response = await fetch(
     path.startsWith("https://") ? path : api + path,
     {
@@ -1078,7 +1181,7 @@ async function loadFrame(s,k,m){
   }
   if(m.frames[k]?.at(-1).t===start && Date.now()-m.frameAt[k]<30000) return m.frames[k];
   const small=usable && start-old.at(-1).t>=0 && start-old.at(-1).t<4*ms;
-  for(const backup of [false,true]){
+  for(const backup of (tradFi[s] || useOKX ? [false] : [false,true])){
     const limit=small && !backup?6:count;
     const path=backup?"continuousKlines?contractType=PERPETUAL&pair=":"klines?symbol=";
     try {
@@ -1096,7 +1199,7 @@ async function loadFrame(s,k,m){
   }
 }
 function pendingQuote(s,m){
-  if(!fresh(m)) return empty(s.slice(0,3)+" · "+message(m));
+  if(!fresh(m)) return empty(short(s)+" · "+message(m));
   const rows=Object.entries(intervals).map(([k,ms])=>{
     const b=m.liveBars?.[k] || m.frames?.[k]?.at(-1);
     if(!b || b.t!==Math.floor(Date.now()/ms)*ms || (b.at && Date.now()-b.at>30000)) return "";
@@ -1114,7 +1217,7 @@ async function sync(s) {
     const data = {};
     m.frames ??= {};
     m.frameAt ??= {};
-    const failures=[];
+    const failures=[], codes=[];
     await Promise.all(Object.keys(intervals).map(async k=>{
       try {
         const bars=await loadFrame(s,k,m);
@@ -1124,25 +1227,25 @@ async function sync(s) {
       } catch(e){
         failures.push(k);
         console.warn(s,k,e.message);
-        m.reason=["403","418","429","451"].includes(e.message)?"HTTP "+e.message:
-          e.message==="clock"?t("周期时间不符","Clock mismatch"):
-          e.message==="gap"?t("数据不连续","Incomplete bars"):
-          t("连接失败","Connection failed");
+        codes.push(e.message,e.name);
       }
     }));
-    m.missing=failures.join(" / ");
+    m.missing=Object.keys(intervals).filter(k=>failures.includes(k)).join(" / ");
+    if(failures.length) retryHistory(m,codes);
     if(failures.length) throw Error("Incomplete candles");
     if(!current({data})) throw Error("Rollover");
     m.reason="";
+    m.retryAt=0;
+    m.failures=0;
     m.data = data;
     m.context = contextFor(data);
     m.preview = false;
     try {
-      localStorage["perps_cache_" + s] = JSON.stringify(
+      localStorage[venueKey("perps_cache_" + s)] = JSON.stringify(
         Object.fromEntries(
           Object.entries(data).map(([tf, a]) => [
             tf,
-            a.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]),
+            a.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v,null,null,null,b.tbv]),
           ]),
         ),
       );
@@ -1151,12 +1254,13 @@ async function sync(s) {
       scan(data, k, data[k].bars.length - 2, simulationOptions(s)),
     );
     m.ready = true;
+    m.reference=null;
     m.stats = null;
     m.daily = null;
     if (!m.rows.some(row=>row.id===selected[s])) {
       selected[s] = pairDefaults[s];
     }
-    if (!m.at || m.at < m.try) {
+    if ((!m.at || m.at < m.try) && Date.now()-m.try<35000) {
       m.price = data["15m"].bars.at(-1).c;
       m.at = m.try;
     }
@@ -1166,6 +1270,7 @@ async function sync(s) {
     m.ready = false;
   } finally {
     m.loading = false;
+    if(!m.ready && s===sym) refreshReference(s,m);
     render();
   }
 }
@@ -1184,7 +1289,13 @@ function update(s) {
       : (m.price / m.data["15m"].bars.at(-97).c - 1) * 100;
   }
   monitor(s);
-  render();
+  // Coalesce repaints only. Every price update still runs the risk checks.
+  scheduleMarketPaint();
+}
+let paintTimer;
+function scheduleMarketPaint(){
+  if(paintTimer) return;
+  paintTimer=setTimeout(()=>{paintTimer=null;render()},160);
 }
 async function quote(s) {
   const m = market[s];
@@ -1209,6 +1320,7 @@ async function quote(s) {
   }
 }
 function stream() {
+  if(useOKX) return swapStream();
   const ws = new WebSocket(
     "wss://fstream.binance.com/market/stream?streams="+coins.flatMap(s=>[s.toLowerCase()+"@miniTicker",...["1m",...Object.keys(intervals)].map(k=>s.toLowerCase()+"@kline_"+k)]).join("/"),
   );
@@ -1220,7 +1332,7 @@ function stream() {
       const k=q.k, ms=intervals[k.i];
       if(!(Math.abs(Date.now()-q.E)<20000)) return;
       m.liveBars ??= {};
-      const bar={t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,at:q.E};
+      const bar={t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,tbv:+k.V,at:q.E};
       if(!completeBars([bar],ms,1)) return;
       if(k.x){
         m.closedBars ??= {};
@@ -1231,7 +1343,7 @@ function stream() {
       return;
     }
     if (q.k) {
-      if (m && Math.abs(Date.now() - q.E) < 20000) {
+      if (m && Math.abs(Date.now() - q.E) < 20000 && +q.k.l>0 && +q.k.h>=+q.k.l) {
         for (const o of orders.filter((o) => o.sym === q.s))
           checkTouches(o, +q.k.l, +q.k.h, q.k.t, true);
         if(m.ready && current(m)) for(const [frame,a] of Object.entries(m.data)){
@@ -1249,7 +1361,7 @@ function stream() {
       }
       return;
     }
-    if (!m || Math.abs(Date.now() - q.E) > 20000 || q.E < m.at || !(+q.c > 0))
+    if (!m || !(Math.abs(Date.now() - q.E) < 20000) || q.E < m.at || !(+q.c > 0))
       return;
     m.price = +q.c;
     m.at = q.E;
@@ -1268,34 +1380,52 @@ function countdown(ms) {
   );
 }
 function tick() {
+  const badge=$("#planLive");
+  if(badge){
+    const m=market[sym], q=m.rows?.find(r=>r.id===badge.dataset.id);
+    if(!valid(q,m) || q.end!==+badge.dataset.end){
+      badge.textContent=t("原信号已失效，仅供试算","Expired · Simulation only");
+      badge.className="down";
+      const submit=badge.closest("dialog")?.querySelector("form button.primary");
+      if(submit) submit.textContent=t("仅登记实际成交","Record actual fill only");
+    }
+  }
   const q = market[sym]?.rows?.find((q) => q.id === selected[sym]);
   if (q && $("#timer"))
     $("#timer").textContent = countdown(q.end + intervals[q.tf] - Date.now());
 }
+if(typeof window!=="undefined") window.addEventListener("online",()=>{
+  for(const s of coins) if(!market[s]?.ready) sync(s);
+});
 function check() {
   for (const s of coins) {
     const m = market[s];
     if (
-      orders.some((o) => o.sym === s) &&
+      m.retryAt!==Infinity && orders.some((o) => o.sym === s) &&
       Date.now() - (m.recheck || 0) > 60000
     ) {
       m.recheck = Date.now();
       recover(s);
+    }
+    if(s===sym && page==="home" && (m.missing || Date.now()-m.try>5500)) refreshReference(s,m);
+    if(m.ready && m.rows?.some(q=>q.signal && !q.timeoutShown && Date.now()>=entryDeadline(q))){
+      for(const q of m.rows) if(q.signal && Date.now()>=entryDeadline(q)) q.timeoutShown=true;
+      render();
     }
     if (!current(m) || !m.ready) {
       if (m.ready) {
         m.ready = false;
         render();
       }
-      if (!m.loading && Date.now() - m.try > (["HTTP 418","HTTP 429"].includes(m.reason)?60000:12000)) sync(s);
+      if (!m.loading && Date.now()>=(m.retryAt || m.try+12000)) sync(s);
     }
     if (!fresh(m) && !m.stale) {
       m.stale = true;
       render();
     }
     if (
-      Date.now() - (m.at || m.try) > 10000 &&
-      Date.now() - (m.lastPoll || 0) > 9000
+      m.retryAt!==Infinity && Date.now() - (m.at || m.try) > (useOKX?4000:10000) &&
+      Date.now() - (m.lastPoll || 0) > (useOKX?4000:9000)
     ) {
       m.lastPoll = Date.now();
       quote(s);
@@ -1326,11 +1456,11 @@ for (const s of coins) {
   } catch {}
 }
 try {
-  activeId = sessionStorage.pulseActive;
+  activeId = sessionStorage[useOKX?"okx_active":"pulseActive"];
 } catch {}
 window.addEventListener("pagehide", () => {
   try {
-    sessionStorage.pulseActive = currentOrder()?.uid || "";
+    sessionStorage[useOKX?"okx_active":"pulseActive"] = currentOrder()?.uid || "";
   } catch {}
 });
 window.addEventListener("pageshow", (e) => {
@@ -1368,6 +1498,17 @@ function entryDistance(q,m) {
 }
 
 // Only the live monitor reads the open candle. The engine confirms on completed bars.
+function entryDeadline(q){
+  return q.end + ({"15m":3,"1h":10,"4h":15}[q.tf]||3)*60000;
+}
+function driftLimit(q){return Math.min(q.risk*.35,q.entry*.005)}
+function inWindow(q,price){
+  const now=Date.now();
+  return now>=q.end && now<entryDeadline(q) && Math.abs(price-q.entry)<driftLimit(q);
+}
+function entrySide(q){
+  return q.dir>0?t("做多信号","Long signal"):t("做空信号","Short signal");
+}
 function refreshEntry(q,m) {
   const bars=m.data[q.tf].bars, live=bars.at(-1);
   if (!live || live.t!==q.end) return;
@@ -1376,7 +1517,14 @@ function refreshEntry(q,m) {
   const pullback=["mid_rsi","mid_fixed15","mid_aligned","short_aligned","swing50",
     "st_ema_pullback","vegas_tunnel","lab_retest"].includes(ruleId);
   const breakout=["volume","turtle_donchian","breakout","swing_channel","inside","lab_drive"].includes(ruleId);
-  if (q.signal && Math.max(live.h-q.entry,q.entry-live.l,Math.abs(m.price-q.entry))>=q.risk*.5)
+  if(q.signal && bars.length>=21 && q.tp && q.mode!=="supertrend"){
+    const edge=Math.max(...bars.slice(-21,-1).map(b=>d>0?b.h:-b.l));
+    if(edge>d*q.entry && edge<d*q.tp && (d>0?live.h:-live.l)>=edge){
+      q.expired=true;
+      q.reachedEdge=d*edge;
+    }
+  }
+  if (q.signal && Math.max(live.h-q.entry,q.entry-live.l,Math.abs(m.price-q.entry))>=driftLimit(q))
     q.expired=true;
   if (!d) return;
   if (!pullback && !breakout) {
@@ -1410,8 +1558,10 @@ function entryNote(q,m) {
     t("已越过前20根收盘K线的","Broke the prior 20 bars’ ")+
     (q.dir<0?t("最高价 ","high "):t("最低价 ","low "))+num(q.counterLevel)+
     t("。回到原位也不沿用旧信号，等本根收盘重新判断。"," · A return does not restore the old signal. Reassess at close."));
+  if(q.reachedEdge) return note(t("参考目标已触及","Reference reached"),t("本轮信号已触及近期边界 ","Already reached ")+num(q.reachedEdge)+t("，等待新信号。"," · Wait for a new signal."));
+  if(q.signal && !q.expired && Date.now()>=entryDeadline(q)) return note(t("已错过入场窗口","Entry window closed"),t("信号已于 ","Expired at ")+time(entryDeadline(q))+t(" 过期，等待新信号。"," · Wait for a new signal."));
   if(q.signal && q.expired) return note(t("信号已失效","Expired"),
-    t("曾偏离信号价至少 0.5R，回到原价也不恢复。等待新信号。","Moved ≥0.5R from entry. Wait for a new signal even if price returns."));
+    t("价格已离开入场区，回到原价也不恢复。等待新信号。","Price left the entry zone. Wait for a new signal even if price returns."));
   if(q.noPattern || q.dir===0) return note(q.noPattern?t("等待内包线","Awaiting inside bar"):t("方向未定","No bias"),
     t("当前没有有效入场方向，参考价仅供观察。","No actionable setup. Reference only."));
   if(q.preview) return q.preview;

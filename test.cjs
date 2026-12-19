@@ -396,9 +396,9 @@ const cards=ui.orderGrid(orders[0]);
 
 test("live touches, counter breaks, refresh and expired signals stay distinct",()=>{
   const src=fs.readFileSync(__dirname+"/app.js","utf8");
-  const ui={t:z=>z,num:String,fresh:m=>m.fresh,current:m=>m.current};
+  const ui={Date:{now:()=>20},t:z=>z,num:String,fresh:m=>m.fresh,current:m=>m.current};
   vm.runInNewContext(src.slice(src.indexOf("const valid ="),src.indexOf("const signalText"))+
-    "this.isValid=valid;"+src.slice(src.indexOf("function refreshEntry")),ui);
+    "this.isValid=valid;"+src.slice(src.indexOf("function entryDeadline")),ui);
   for (const d of [1,-1]) {
     const live={t:20,h:100,l:100};
     const bars=Array.from({length:20},(_,t)=>({t,h:102,l:98})).concat(live);
@@ -503,7 +503,7 @@ test("news language, cache, topic notes and failure fallback",async()=>{
 test("other live signals respect validity, original order and manual selection",()=>{
   const ui={document:{addEventListener(){}},sym:"BTCUSDT",selected:{BTCUSDT:"active"},page:"home",
     valid:(q,m)=>m.live&&q.signal&&!q.expired,t:z=>z,name:q=>q.id,num:String,
-    time:()=>"15:00",icon:()=>"",tone:d=>d>0?"up":"down",side:d=>d>0?"看多":"看空"};
+    entrySide:q=>q.dir>0?"做多信号":"做空信号",time:()=>"15:00",icon:()=>"",tone:d=>d>0?"up":"down",side:d=>d>0?"看多":"看空"};
   vm.runInNewContext(fs.readFileSync(__dirname+"/rank.js","utf8"),ui);
   const m={live:true,rows:["active","expired","weak","strong","waiting"].map(id=>({
     id,tf:"1h",signal:id!=="waiting",expired:id==="expired",dir:id==="weak"?-1:1,experimental:id==="weak"}))};
@@ -513,7 +513,7 @@ test("other live signals respect validity, original order and manual selection",
   assert.match(strip(),/其他已确认信号 · 2.*展开全部.*strong/);
   assert.doesNotMatch(strip(),/data-id="(active|expired|weak|waiting)"/);
   vm.runInNewContext('openSignalGroup="home/BTCUSDT"',ui);
-  assert.match(strip(),/看多.*strong.*看空.*weak.*试验.*样本少/);
+  assert.match(strip(),/做多信号.*strong.*做空信号.*weak.*试验.*样本少/);
   assert.equal(JSON.stringify(m),snapshot);
   assert.equal(ui.selected.BTCUSDT,"active");
   m.live=false;
@@ -562,7 +562,7 @@ test("perpetual data fallback, fresh cache recovery and verified rollover",async
   const src=fs.readFileSync(__dirname+"/app.js","utf8"), ms=900000;
   const now=Math.floor(Date.now()/ms)*ms, paths=[];
   const raw=Array.from({length:900},(_,i)=>[now+(i-899)*ms,10,13,9,12,2]);
-  const ui={intervals:{"15m":ms},parseK:rows=>rows.map(([t,o,h,l,c,v])=>({t,o,h,l,c,v})),
+  const ui={tradFi:{},useOKX:false,intervals:{"15m":ms},parseK:rows=>rows.map(([t,o,h,l,c,v])=>({t,o,h,l,c,v})),
     get:async path=>{paths.push(path);if(path.startsWith("klines?"))throw Error("offline");return raw}};
   vm.runInNewContext(src.slice(src.indexOf("function completeBars"),src.indexOf("function pendingQuote")),ui);
   const m={frames:{},frameAt:{}}, load=()=>ui.loadFrame("BTCUSDT","15m",m);
@@ -585,4 +585,151 @@ test("perpetual data fallback, fresh cache recovery and verified rollover",async
   bars[10].t+=ms;
   m.liveBars["15m"].at=Date.now();
   await assert.rejects(load());
+});
+
+test("entry deadlines, wick invalidation, and an open plan cannot outlive the signal",()=>{
+  const src=fs.readFileSync(__dirname+"/app.js","utf8");
+  const badge={dataset:{id:"x",end:"100"},closest:()=>null};
+  let now=100;
+  const ui={Date:{now:()=>now},sym:"BTC",selected:{BTC:"x"},market:{},t:s=>s,fresh:()=>true,current:()=>true,
+    $:id=>id==="#planLive"?badge:null};
+  vm.runInNewContext(src.slice(src.indexOf("const valid ="),src.indexOf("const signalText"))+
+    src.slice(src.indexOf("function tick()"),src.indexOf("function check()"))+
+    src.slice(src.indexOf("function entryDeadline"))+";this.live=valid",ui);
+  for(const [tf,minutes] of [["15m",3],["1h",10],["4h",15]]) for(const d of [1,-1]){
+    now=100;
+    const row={id:"x",signal:true,dir:d,tf,end:100,entry:100,risk:2,tp:100+d*4};
+    const bars=Array.from({length:20},()=>({h:100.2,l:99.8})).concat({t:100,h:100,l:100});
+    const m=ui.market.BTC={price:100,ready:true,rows:[row],data:{[tf]:{bars}}};
+    assert.ok(ui.live(row,m));
+    assert.equal(ui.live(row,{...m,price:100+d*.5}),false);
+    now+=minutes*60000;
+    assert.equal(ui.live(row,m),false);
+    badge.textContent="";
+    ui.tick();
+    assert.match(badge.textContent,/失效/);
+    now=100;
+    bars.at(-1)[d>0?"h":"l"]=100+d*.2;
+    ui.refreshEntry(row,m);
+    assert.equal(ui.live(row,m),false);
+  }
+});
+test("late fills keep stops and use nearby swing boundaries in either direction",()=>{
+  const bars=Array.from({length:20},()=>({h:103,l:97,c:100}));
+  for(const d of [1,-1]){
+    const anchor={entry:100,sl:100-2*d,tp:100+4*d};
+    const levels=ctx.referenceLevels(bars,100,100+d,d,anchor);
+    assert.equal(levels.sl,anchor.sl);
+    assert.equal(levels.tp,100+3*d);
+    assert.equal(ctx.referenceLevels(bars,100,100+3*d,d,anchor),null);
+  }
+});
+test("mixed bias blocks adds without overriding protection or assuming an exit",()=>{
+  for(const d of [1,-1]){
+    const o={dir:d>0?"LONG":"SHORT",entry:100,sl:100-2*d,tp2:100+6*d,lev:1};
+    const m={price:100,context:{atr:1,ema:100,h4:-d,h1:d}};
+    const q={dir:-d};
+    assert.equal(ctx.planFor(o,m,q).state,"watch");
+    m.context.h1=-d;
+    assert.equal(ctx.planFor(o,m,q).state,"reverse");
+    m.price=100+3*d;
+    assert.equal(ctx.planFor(o,m,q).state,"trail");
+    m.price=o.sl;
+    assert.equal(ctx.planFor(o,m,q).state,"stop");
+  }
+});
+test("TP1 stays visible during confirmed opposing bias",()=>{
+  const src=fs.readFileSync(__dirname+"/trade.js","utf8");
+  const ui={t:s=>s,mainHit:()=>null,boundaries:()=>[["first",102]],direction:()=>1,
+    statusNames:()=>({reverse:"反向"}),managementText:()=>"复核风险",prefs:()=>({closePct:50}),
+    button:k=>k,num:String,stepMeter:()=>""};
+  vm.runInNewContext(src.slice(src.indexOf("function actionGuide"),src.indexOf("function tiers")),ui);
+  const html=ui.actionGuide({tp2:105},{price:102},0,true,"reverse",{});
+  assert.match(html,/分批止盈价已触及/);
+  assert.match(html,/复核风险/);
+});
+
+test("history diagnostics distinguish restricted, opaque and throttled responses",()=>{
+  const src=fs.readFileSync(__dirname+"/app.js","utf8");
+  const ui={Date:{now:()=>1000},t:s=>s,time:String};
+  vm.runInNewContext(src.slice(src.indexOf("function historyIssue"),src.indexOf("const empty =")),ui);
+  const m={missing:"15m / 1h / 4h"};
+  ui.retryHistory(m,["TypeError"]);
+  assert.match(ui.historyIssue(m),/浏览器无法读取/);
+  assert.equal(m.retryAt,16000);
+  ui.retryHistory(m,["TypeError"]);
+  assert.equal(m.retryAt,31000);
+  ui.retryHistory(m,["429"]);
+  assert.equal(m.retryAt,121000);
+  ui.retryHistory(m,["TypeError","451"]);
+  assert.equal(m.retryAt,Infinity);
+  assert.match(ui.historyIssue(m),/地区受限.*已停止重试/);
+});
+
+test("OKX swap candles page backwards, normalize base volume and stay separate",async()=>{
+  const calls=[];
+  const ui={URLSearchParams,AbortSignal,setTimeout,fetch:async url=>{
+    const p=new URL(url).searchParams;
+    assert.equal(p.get("instId"),"ETH-USDT-SWAP");
+    assert.equal(p.get("bar"),"4H");
+    calls.push(p.get("after"));
+    const t=+(p.get("after")||302);
+    return {ok:true,json:async()=>({code:"0",data:Array.from({length:+p.get("limit")},(_,i)=>[t-i-1,10,11,9,10,100,2])})};
+  }};
+  vm.runInNewContext(fs.readFileSync(__dirname+"/okx.js","utf8"),ui);
+  const bars=await ui.swapCandles("ETHUSDT","4h",301);
+  assert.deepEqual(calls,[null,"2"]);
+  assert.equal(bars[0][0],1);
+  assert.equal(bars.at(-1)[0],301);
+  assert.equal(bars[0][5],2);
+});
+test("reference chart only appears while primary history is unavailable",()=>{
+  const src=fs.readFileSync(__dirname+"/app.js","utf8");
+  const ui={fresh:x=>x.live,current:x=>x.current,t:s=>s,useOKX:false};
+  vm.runInNewContext(src.slice(src.indexOf("function referenceChart"),src.indexOf("async function refreshReference")),ui);
+  const m={live:true,current:true,ready:false,reference:{live:true,current:true,spot:false}};
+  assert.equal(ui.chartSource(m),"OKX 备用图");
+  m.reference.spot=true;
+  assert.equal(ui.chartSource(m),"币安现货参考");
+  m.ready=true;
+  assert.equal(ui.referenceChart(m),null);
+  assert.equal(ui.chartSource(m),"币安永续");
+  m.ready=false;
+  m.reference.live=false;
+  assert.equal(ui.referenceChart(m),null);
+});
+
+test("asset badges count only actionable entries and clear on stale data",()=>{
+  const src=fs.readFileSync(__dirname+"/rank.js","utf8");
+  const app=fs.readFileSync(__dirname+"/app.js","utf8");
+  const s="NVDAUSDT",row={dir:1,tf:"1h",entry:100,risk:2,end:100,signal:true};
+  const m={ready:true,fresh:true,price:100,rows:[row,{...row,dir:-1},{...row,expired:true},
+    {...row,end:-999999},{...row,signal:false,preview:{ready:true}}]};
+  const ui={Date:{now:()=>500},coins:[s],sym:s,market:{[s]:m},short:s=>s.slice(0,-4),
+    t:z=>z,fresh:m=>m.fresh,current:()=>true};
+  vm.runInNewContext(app.slice(app.indexOf("const valid ="),app.indexOf("const signalText"))+
+    app.slice(app.indexOf("function entryDeadline"),app.indexOf("function entrySide"))+
+    src.slice(src.indexOf("function signalBadge"),src.indexOf("function ranking")),ui);
+  assert.match(ui.liveAssets(),/NVDAUSDT.*多 1 · 空 1/);
+  m.fresh=false;
+  assert.equal(ui.liveAssets(),"");
+  m.fresh=true;
+  m.price=101;
+  assert.equal(ui.liveAssets(),"");
+});
+
+test("OKX rate limit backs off twice, stops on denial and recovers on success",async()=>{
+  const waits=[];
+  let calls=0,status=429;
+  const ui={URLSearchParams,AbortSignal,setTimeout:(fn,ms)=>{waits.push(ms);fn()},
+    fetch:async()=>{calls++;return status===200?{ok:true,json:async()=>({code:"0",data:[1]})}:{ok:false,status}}};
+  vm.runInNewContext(fs.readFileSync(__dirname+"/okx.js","utf8"),ui);
+  await assert.rejects(ui.okxMarket("ticker",{}),/429/);
+  assert.equal(calls,3);
+  assert.deepEqual(waits,[2500,5000]);
+  status=451;
+  await assert.rejects(ui.okxMarket("ticker",{}),/451/);
+  assert.equal(calls,4);
+  status=200;
+  assert.equal((await ui.okxMarket("ticker",{}))[0],1);
 });

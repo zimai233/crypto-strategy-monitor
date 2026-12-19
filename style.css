@@ -1825,3 +1825,27 @@ summary {
 .pnlAxis .lastTick{width:14px;height:14px;top:-2px;background:white;border:3px solid #354252;box-shadow:0 0 0 1px white}
 #switcher{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto}
 @media(max-width:1150px){#switcher{grid-template-columns:repeat(2,minmax(0,1fr))}#switcher>.primary{grid-column:1/-1;width:100%;margin:0}}
+
+#venue{margin-top:12px;gap:12px;flex-wrap:wrap}
+#venue a{color:inherit;text-decoration:none;padding:6px 14px;font-weight:600;font-size:13px;border-radius:7px}
+#venue [aria-current]{background:var(--ink);color:var(--bg)}
+#venue small{flex:1;text-align:right;min-width:135px}
+
+.tools .status.alternate,.sourceWarning{color:#bc7610;font-weight:650}
+.tools .status.alternate:before{background:#e09730}
+@media(max-width:430px){.tools .status{font-size:10px;gap:3px;white-space:nowrap}.tools .status:before{display:none}header .brand{font-size:0}header .brand svg{width:25px}}
+
+#tradFi:empty{display:none}
+#tradFi{margin:12px 0 16px}
+.tradGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:8px}
+.tradGrid .coin{justify-content:space-between;padding:10px 12px;font-size:13px;gap:4px}
+.assetName,.assetPrice{font-size:12px;font-weight:500}
+.assetName{opacity:.74}
+.coin{position:relative}
+.liveCount{display:inline-flex;align-items:center;white-space:nowrap;font-size:11px;line-height:16px;font-weight:700}
+.coin>.liveCount{position:absolute;right:6px;top:-9px;padding:0 6px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.liveAssets{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:15px}
+.liveAsset{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:16px;font-size:12px;padding:4px 9px}
+.liveAsset[aria-current]{background:var(--soft);border-color:var(--green)}
+@media(max-width:900px){.tradGrid{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}}
+@media(max-width:480px){.tradGrid .coin{padding:9px 8px;flex-wrap:wrap}.assetName{display:block;text-align:left;font-size:11px}#switcher{row-gap:12px}}
