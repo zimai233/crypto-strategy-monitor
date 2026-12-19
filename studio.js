@@ -90,7 +90,7 @@ function buildBudgetNodes(b,live){
     item.append(top,track);
     return item;
   };
-  return [makeBar("总保证金占用",usedMargin,maxM,remM),makeBar("总名义金额占用",usedNotional,maxN,remN)];
+  return [makeBar("已用保证金",usedMargin,maxM,remM)];
 }
 function renderScopeBar(b,live){
   const cfg=b.config||{};
@@ -815,10 +815,10 @@ function runtimeValues(){
   const maxLeverage=+$("maxLeverage").value||10;
   return {
     symbol:list[0],symbols:list,
-    minLeverage,maxLeverage,
+    simpleBudget:true,minLeverage,maxLeverage,
     leverage:+$("leverage").value||Math.round((minLeverage+maxLeverage)/2),
     maxTotalMargin:+$("maxTotalMargin").value||100,
-    maxTotalNotional:+$("maxTotalNotional").value||500,
+    maxTotalNotional:Math.min(which==="live"?500:1000000,(+$("maxTotalMargin").value||100)*maxLeverage),
     maxPositions:+$("maxPositions").value||3,
     riskStyle:selectedStyle,
     maxHoldMin:+$("maxHoldMin").value||0,
@@ -833,7 +833,7 @@ function runtimeValues(){
 function config(){
   const mode=$("mode").value;
   if(mode==="fixed"&&(!$("strategy").value||market?.symbol!==$("symbol").value))throw Error("请确认标的，并选择或沿用一条入场策略");
-  return {...runtimeValues(),mode,strategy:$("strategy").value||"mid_rsi",amount:+$("amount").value,risk:+$("risk").value,
+  return {...runtimeValues(),mode,strategy:$("strategy").value||"mid_rsi",simpleBudget:true,amount:Math.min(which==="live"?500:100000,(+$("maxTotalMargin").value||100)*(+$("maxLeverage").value||1)),risk:Math.max(.1,Math.min(which==="live"?10:5000,Math.min(which==="live"?500:100000,(+$("maxTotalMargin").value||100)*(+$("maxLeverage").value||1))*.01)),
     duration:$("duration").value,lossLimit:+$("lossLimit").value,filter:!$("filter").disabled&&$("filter").checked,manage:!$("manage").disabled&&$("manage").checked};
 }
 function markRuntimeDirty(){

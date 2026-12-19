@@ -788,3 +788,9 @@ test("training changes only dynamic ranking and never bypasses directional filte
  assert.deepEqual(list.map(x=>x.id),["other",q.id]);
  assert.equal(mk.candidates(m,{mode:"fixed",strategy:q.id},[],weights)[0].training,undefined);
 });
+
+test("simple budget derives internal limits and respects live caps",()=>{
+ const c=core.settings({...core.defaults,simpleBudget:true,maxTotalMargin:100,minLeverage:2,maxLeverage:3},true,true);
+ assert.equal(c.amount,300);assert.equal(c.maxTotalNotional,300);assert.equal(c.risk,3);
+ assert.throws(()=>core.settings({...core.defaults,simpleBudget:true,maxTotalMargin:0},false,true));
+});

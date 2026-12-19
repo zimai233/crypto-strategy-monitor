@@ -133,6 +133,13 @@ function exitScratchMode(b,p){
   return true;
 }
 function settings(o,live,connected){
+  if(o.simpleBudget===true){
+    const margin=Number(o.maxTotalMargin),lev=Number(o.maxLeverage??o.leverage);
+    if(!Number.isFinite(margin)||margin<1||margin>(live?500:500000)||!Number.isInteger(lev)||lev<1||lev>(live?3:50))throw Error("保证金或杠杆超出范围");
+    const cap=Math.min(live?500:100000,margin*lev);
+    if(cap<5)throw Error("当前金额和杠杆不足以开仓");
+    o={...o,amount:cap,risk:Math.max(.1,Math.min(live?10:5000,cap*.01)),maxTotalNotional:Math.min(live?500:1000000,margin*lev)};
+  }
   const {mode,strategy,duration}=o;
   const symbols=normalizeSymbols(o,live);
   const symbol=symbols[0];
@@ -470,6 +477,13 @@ function updateRuntimeConfig(b,patch,live){
   if(patch.trailing!==undefined)next.trailing=!!patch.trailing;
   if(patch.allowAdd!==undefined)next.allowAdd=live?false:!!patch.allowAdd;
   if(patch.allowHedge!==undefined)next.allowHedge=live?false:!!patch.allowHedge;
+  if(patch.simpleBudget===true){
+    const cap=Math.min(live?500:100000,next.maxTotalMargin*next.maxLeverage);
+    if(cap<5)throw Error("当前金额和杠杆不足以开仓");
+    next.simpleBudget=true;next.amount=cap;
+    next.risk=Math.max(.1,Math.min(live?10:5000,cap*.01));
+    next.maxTotalNotional=Math.min(live?500:1000000,next.maxTotalMargin*next.maxLeverage);
+  }
   b.config=next;
   event(b,"更新范围配置 · "+next.symbols.join("/")+" · 杠杆 "+next.minLeverage+"–"+next.maxLeverage+"× · 总保证金≤"+next.maxTotalMargin+" · 风格:"+next.riskStyle+(next.maxHoldMin?" · 定时"+next.maxHoldMin+"分":"")+(next.exitOnProfit?" · 失效等回本平":""));
 }
