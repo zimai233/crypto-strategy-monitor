@@ -12,7 +12,8 @@ function settings(o,live,connected){
   if(!(amount>=5&&amount<=(live?500:100000)&&risk>=.1&&risk<=Math.min(live?10:5000,amount*.1)))throw Error("名义金额或风险上限超出范围");
   const lossLimit=o.lossLimit??2;
   if(!Number.isInteger(lossLimit)||lossLimit<1||lossLimit>10)throw Error("连亏熔断请填 1–10 的整数");
-  return {symbol,mode,strategy,duration,lossLimit,amount,risk,filter:!!o.filter,manage:!!o.manage};
+  const review=!!o.review&&!live&&connected&&mode==="radar"&&!o.manage&&!o.filter;
+  return {symbol,mode,strategy,duration,lossLimit,amount,risk,review,filter:!!o.filter,manage:!!o.manage};
 }
 function event(b,text){
   b.events.unshift({time:Date.now(),text}); b.events.length=Math.min(b.events.length,60);
@@ -129,7 +130,7 @@ function buildRunner({save,snapshot,ask,api,range}){
       try{
         answer=await ask(m,p?[]:picks,p,smart,(live?"live":"paper")+":"+c.symbol);
       }catch{
-        b.note="AI 未响应或额度不足，本地风控继续；跳过本次新动作";event(b,b.note);save();return;
+        b.note="AI 暂不可用，本地风控继续；跳过需要 AI 授权的动作";event(b,b.note);save();return;
       }
       if(!allowed()||b.position!==p)return;
       b.advice=answer;b.note=answer.reason;save();
@@ -177,6 +178,21 @@ function buildRunner({save,snapshot,ask,api,range}){
       else{b.position=null;event(b,"限价未成交，不追价");}
     }else paperOpen(b,m,q);
     save();
+    if(!live&&c.review&&b.position&&allowed()){
+      const opened=b.position;
+      b.advice=null;
+      b.note="策略已模拟成交，AI 正在复核";
+      try{
+        const advice=await ask(m,[],opened,false,"review:"+c.symbol);
+        if(!allowed()||b.position!==opened)return;
+        b.advice=advice;
+        b.note="模拟成交后复核 · 仅供参考";
+      }catch{
+        if(!allowed()||b.position!==opened)return;
+        b.note="AI 暂不可用，按本地策略继续模拟";
+      }
+      save();
+    }
   };
 }
 module.exports={defaults,box,settings,active,arm,disable,finish,event,failSafe,buildRunner,permission,paperOpen,paperExit,synthetic};

@@ -1,21 +1,22 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI 策略台 · 合约小雷达</title><link href="studio.css" rel="stylesheet"><script defer src="studio.js?v=3"></script></head>
+<title>AI 策略台 · 合约小雷达</title><link href="studio.css" rel="stylesheet"><script defer src="studio.js?v=4"></script></head>
 <body><header><div class="wrap row"><a href="index.html">‹ 盯盘</a><strong>AI 策略台</strong><span id="health">连接本机…</span></div></header>
 <main class="wrap">
 <div id="alert" role="alert" hidden></div>
 <div class="row intro"><div><small>BINANCE · USDT 永续</small><h1>模拟与实盘跟单</h1></div><button id="configure">连接 AI</button></div>
+<p id="oldAI" hidden>当前是旧版服务。请在任务结束、没有持仓时重启本地服务，才能启用新版 AI 设置。</p>
 <section id="keys" hidden>
 <h2 id="providerTitle">连接 DeepSeek</h2>
 <p>观察和模拟只需这一把密钥。仅在本机填写，后端重启后需重新输入。</p>
 <label><span id="keyLabel">DeepSeek 密钥（API Key）</span><input id="aiKey" type="password" autocomplete="off" placeholder="粘贴完整密钥"></label>
 <div class="actions"><button id="saveAI" class="accent">保存密钥</button><button id="testAI">测试连接</button></div>
 <p id="keyResult" role="status">测试会用当前行情做一次 AI 复核，可能产生少量费用，不会下单。</p>
-<details><summary>高级设置 · 更换模型或调整每日额度</summary>
+<details><summary>高级设置 · 更换模型</summary>
 <label>服务商<select id="provider"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option></select></label>
 <label>模型名称<input id="model" value="deepseek-flash"></label>
 
-<label>每日调用上限（UTC 日，全部模式合计）<input id="budget" type="number" value="40" min="1" max="300"></label>
+<p>按需复核，重复请求会合并。用量只做统计，模型服务商仍会按实际使用计费。</p>
 <p>使用支持 JSON 的模型，修改时需要重新输入对应服务商的密钥。</p>
 <button id="clear">清除全部密钥</button></details>
 <details id="exchangeKeys" hidden><summary>币安实盘专用 · 观察和模拟无需填写</summary>
@@ -27,7 +28,7 @@
 <section>
 <div class="row"><select id="symbol" aria-label="分析标的"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option></select>
 <strong id="price">—</strong><button id="review">AI 复核</button></div>
-<p id="local">正在读取币安…</p><div id="advice" class="callout">本地观察不消耗 AI 额度。主动复核不会下单。</div>
+<p id="local">正在读取币安…</p><div id="advice" class="callout">本地规则持续盯盘。AI 观察建议不会下单。</div>
 <label class="check"><input type="checkbox" id="autoReview">仅此页可见时，新信号或顺势回踩自动复核 · 只观察</label>
 <div class="row"><small id="cost"></small><small id="updated"></small></div></section>
 <div class="tabs"><button data-tab="paper" class="active">模拟盘 <span id="ps"></span></button><button data-tab="live">实盘 <span id="ls"></span></button></div>

@@ -6,7 +6,8 @@ const host="127.0.0.1:8787",origin="http://"+host;
 const dir=path.join(__dirname,".local"),file=path.join(dir,"pilot.json");
 const keys={provider:"deepseek",model:"deepseek-flash"};
 const state=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):
-  {limit:40,paper:pilot.box(),live:pilot.box()};
+  {paper:pilot.box(),live:pilot.box()};
+delete state.limit; // Discard the legacy daily quota.
 function save(){
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   fs.writeFileSync(file+".tmp",JSON.stringify(state),{mode:0o600,flush:true});
@@ -64,8 +65,8 @@ function view(){
     const {account,used,...box}=b;
     return {...box,history:b.history.slice(0,30),events:b.events.slice(0,15)};
   };
-  return {version:3,ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
-    limit:state.limit,usage:ai.meter(state),paper:redact(state.paper),live:redact(state.live),busy:[...busy]};
+  return {version:4,ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
+    usage:ai.meter(state),paper:redact(state.paper),live:redact(state.live),busy:[...busy]};
 }
 function overview(m){
   const rows=m.rows.map(q=>({id:q.id,name:q.zh,dir:q.dir,tf:q.tf,n:q.n,w:q.w,net:q.net,dd:q.dd,
@@ -86,11 +87,10 @@ async function command(o){
     requireThat(!state.live.enabled&&!busy.has("live")&&!busy.has("paper"),"请先停止任务或等待本轮结束");
     if(o.kind==="ai"){
       requireThat(!state.paper.enabled,"请先暂停模拟");
-      requireThat(Object.hasOwn(ai.providers,o.provider)&&/^[a-zA-Z0-9._-]{1,64}$/.test(o.model)&&
-        Number.isInteger(o.limit)&&o.limit>=1&&o.limit<=300,"模型或每日预算不正确");
+      requireThat(Object.hasOwn(ai.providers,o.provider)&&/^[a-zA-Z0-9._-]{1,64}$/.test(o.model),"模型设置不正确");
       requireThat(secureString(o.ai,8,512),"请填写模型密钥");
 
-      Object.assign(keys,{provider:o.provider,model:o.model,ai:o.ai});state.limit=o.limit;
+      Object.assign(keys,{provider:o.provider,model:o.model,ai:o.ai});
       advisor=ai.createAdvisor(state,save);
     }else{
       requireThat(o.kind==="binance"&&secureString(o.key,12,256)&&secureString(o.secret,12,256),"请填写币安 HMAC 密钥对");

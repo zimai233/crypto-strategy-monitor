@@ -1749,7 +1749,7 @@ function levelsPanel(m,o,controls=false){
 var assist;
 function eventReview(m,o,hint){
   assist??={enabled:false,next:0,key:""};
-  const toggle=button("autoAssist","",assist.enabled?t("自动复核 · 已开","Auto review · on"):t("开启 AI 事件复核 · 消耗额度","Enable AI event review · uses quota"),"text");
+  const toggle=button("autoAssist","",assist.enabled?t("自动复核 · 已开","Auto review · on"):t("开启 AI 事件复核 · 按量计费","Enable metered AI reviews"),"text");
   if(!assist.enabled)return toggle;
   const q=setup(m), d=o?direction(o):0;
   const manual=o?{dir:d,entry:o.entry,stop:o.sl,tp:o.tp2,risk:Math.abs(o.entry-(o.origSl||o.sl)),half:!!(o.halfClosed||o.trimmed)}:null;

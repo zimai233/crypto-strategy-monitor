@@ -23,7 +23,8 @@ function meter(state){
   return state.usage;
 }
 function createAdvisor(state,persist,transport=fetch){
-  const cache=new Map(),pending=new Map(),last=new Map();
+  const cache=new Map(),pending=new Map(),last=new Map(),attempts=new Map();
+  let failures=0,retryAt=0;
   return async function ask(keys,m,rows,pos,sandbox,scope){
     const input=compact(m,rows,pos,last.get(scope),sandbox);
     const stamp=[scope,keys.provider,keys.model,Math.floor(m.at/300000),rows.map(q=>q.id+q.end).join(),pos?.opened,pos?.stop,pos?.half,
@@ -32,8 +33,11 @@ function createAdvisor(state,persist,transport=fetch){
     if(pending.has(stamp))return pending.get(stamp);
     if(!keys.ai)throw Error("尚未连接 AI");
     const usage=meter(state);
-    if(usage.calls>=state.limit)throw Error("今日 AI 调用上限已到");
-    if((Date.now()-(last.get(scope)?.at||0))<60000)throw Error("AI 冷却中");
+    const now=Date.now();
+    if(now<retryAt)throw Error("模型暂时不可用，稍后自动恢复复核");
+    const channel=scope.startsWith("watch:")?"watch:"+m.symbol:scope;
+    if(now-(attempts.get(channel)??-Infinity)<60000)throw Error("刚刚已复核，请稍后再试");
+    attempts.set(channel,now);
     const run=async()=>{
       usage.calls++;
       persist();
@@ -48,9 +52,17 @@ function createAdvisor(state,persist,transport=fetch){
       const out={...validate(JSON.parse(result.choices[0].message.content),rows,pos,sandbox),price:m.price,at:Date.now(),symbol:m.symbol};
       cache.set(stamp,out);
       if(cache.size>80)cache.delete(cache.keys().next().value);
-      last.set(scope,out);persist();return out;
+      failures=retryAt=0;
+      last.set(scope,out);
+      if(last.size>80)last.delete(last.keys().next().value);
+      persist();return out;
     };
-    const task=run().finally(()=>pending.delete(stamp));
+    const task=run().catch(error=>{
+      // A failed provider should not receive a retry from every tab on each tick.
+      failures=Math.min(failures+1,5);
+      retryAt=Date.now()+Math.min(900000,60000*2**(failures-1));
+      throw error;
+    }).finally(()=>pending.delete(stamp));
     pending.set(stamp,task);return task;
   };
 }

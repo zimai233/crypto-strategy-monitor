@@ -77,7 +77,7 @@ test("AI permissions require profit and two distinct votes; can't reverse",()=>{
  assert.throws(()=>validate({action:"exit",reason:"sell",watch:""},[],b.position,false));
  assert.throws(()=>validate({action:"allow",id:"other",reason:"x",watch:""},[q],null,false));
 });
-test("compact model protocol omits account secrets, coalesces requests and enforces daily quota",async()=>{
+test("compact model protocol omits account secrets, coalesces requests and ignores legacy daily quotas",async()=>{
  const {q,m}=fixture(),state={limit:1};
  let calls=0;
  const ask=createAdvisor(state,()=>{},async(url,opts)=>{
@@ -89,7 +89,13 @@ test("compact model protocol omits account secrets, coalesces requests and enfor
  const args=[{ai:"PRIVATE_KEY",secret:"PRIVATE_KEY",provider:"deepseek",model:"deepseek-flash"},m,[q],null,false,"paper"];
  const [a]=await Promise.all([ask(...args),ask(...args)]);
  assert.equal(a.qty,undefined);assert.equal(calls,1);assert.equal(state.usage.tokens,110);
- args[5]="watch";await assert.rejects(ask(...args));
+ args[5]="watch";await ask(...args);
+ assert.equal(state.usage.calls,2);
+ state.usage.calls=500;
+ args[5]="watch:BTCUSDT:0";await ask(...args);
+ assert.equal(state.usage.calls,501);
+ args[5]="watch:BTCUSDT:1";await assert.rejects(ask(...args),/刚刚/);
+ assert.equal(calls,3);
 });
 function mockExchange(failure){
  const calls=[];let pos=null;
@@ -148,4 +154,44 @@ test("three trade cap and user-defined loss latches",()=>{
   assert.equal(b.enabled,false);
   assert.equal(b.locked,lossLimit<=3);
  }
+});
+
+test("review only: local rules enter first and an AI failure or exit suggestion cannot trade",async()=>{
+ for(const fail of [true,false]){
+  const {m}=fixture(),b=core.box(),config=core.settings({...core.defaults,mode:"radar",review:true},false,true);
+  core.arm(b,config);let calls=0,entry;
+  const run=runner(m,{ask:async(_m,_rows,p)=>{
+    calls++;entry=b.position?.entry;
+    if(fail)throw Error("offline");
+    return {action:"exit",reason:"test",at:Date.now()};
+  }});
+  await run(b,false);await run(b,false);
+  assert.equal(calls,1);assert.ok(entry);assert.equal(b.position.entry,entry);
+  assert.equal(b.position.stop,98);assert.equal(b.position.tp,104);
+  assert.equal(core.settings(config,true,true).review,false);
+  assert.equal(core.settings(config,false,false).review,false);
+  assert.equal(core.settings({...config,filter:true},false,true).review,false);
+ }
+});
+test("provider errors back off across channels and recover without resetting counters",async t=>{
+ t.mock.timers.enable({apis:["Date"],now:Date.now()});
+ const {m,q}=fixture();let calls=0;
+ const ask=createAdvisor({},()=>{},async()=>{
+  if(++calls<3)return {ok:false,status:429};
+  return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({action:"wait",reason:"pause",watch:"close"})}}]})};
+ });
+ const request=scope=>ask({ai:"mock",provider:"deepseek",model:"test"},m,[q],null,false,scope);
+ await assert.rejects(request("paper"),/429/);
+ await assert.rejects(request("watch"),/暂时/);
+ t.mock.timers.tick(61000);
+ await assert.rejects(request("paper"),/429/);
+ t.mock.timers.tick(61000);
+ await assert.rejects(request("watch"),/暂时/);
+ t.mock.timers.tick(60000);
+ assert.equal((await request("watch")).action,"wait");assert.equal(calls,3);
+});
+test("explicit AI filter still blocks entry when provider is offline",async()=>{
+ const {m}=fixture(),b=setup("radar");b.config.filter=true;
+ await runner(m,{ask:async()=>{throw Error("timeout")}})(b,false);
+ assert.ok(!b.position);assert.match(b.note,/AI/);
 });
