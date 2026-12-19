@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 策略台 · 合约小雷达</title><link href="studio.css" rel="stylesheet"><script defer src="studio.js"></script></head>
+<body><header><div class="wrap row"><a href="index.html">‹ 盯盘</a><strong>AI 策略台</strong><span id="health">连接本机…</span></div></header>
+<main class="wrap">
+<div id="alert" role="alert" hidden></div>
+<div class="row intro"><div><small>BINANCE · USDT 永续</small><h1>策略观察与执行</h1></div><button id="configure">接入与预算</button></div>
+<section id="keys" hidden>
+<h2>本地连接</h2>
+<p>密钥仅在当前后端进程内存中使用，重启需重新填写。无需在聊天窗口或 GitHub 输入密钥。仅在自己的可信电脑使用。</p>
+<div class="cols">
+<div><h3>模型服务</h3>
+<label>服务商<select id="provider"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option></select></label>
+<label>模型名称<input id="model" value="deepseek-flash"></label>
+<label>模型 API Key<input id="aiKey" type="password" autocomplete="off"></label>
+<label>每日调用上限（UTC 日，全部模式合计）<input id="budget" type="number" value="40" min="1" max="300"></label>
+<button id="saveAI" class="accent">保存模型连接</button>
+<p>选支持 JSON 输出的模型。保存后点“AI 复核”验证，按服务商账单计费。每次最多输出 220 tokens。</p></div>
+<div><h3>币安实盘 · 可选</h3>
+<p>使用独立账户的 HMAC 密钥，只开读取和合约交易权限，禁用提现，限制 IP。模拟和观察无需填写。请勿同时手动交易同一合约。</p>
+<label>API Key<input id="bkey" type="password" autocomplete="off"></label>
+<label>Secret<input id="bsecret" type="password" autocomplete="off"></label>
+<button id="saveBinance">暂存币安密钥</button> <button id="clear">清除全部密钥</button>
+<p>密钥暂存不启动交易。未完成实盘订单时禁止换密钥。</p></div></div></section>
+<section>
+<div class="row"><select id="symbol" aria-label="分析标的"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option></select>
+<strong id="price">—</strong><button id="review">AI 复核</button></div>
+<p id="local">正在读取币安…</p><div id="advice" class="callout">本地观察不消耗 AI 额度。主动复核不会下单。</div>
+<label class="check"><input type="checkbox" id="autoReview">仅此页可见时，新信号自动复核 · 只观察</label>
+<div class="row"><small id="cost"></small><small id="updated"></small></div></section>
+<div class="tabs"><button data-tab="paper" class="active">模拟盘 <span id="ps"></span></button><button data-tab="live">实盘 <span id="ls"></span></button></div>
+<section>
+<div class="row"><h2 id="title"></h2><strong id="status"></strong></div>
+<div id="banner" class="callout"></div><div id="summary" class="metrics"></div>
+<p id="activeCfg"></p><div id="pos"></div><p id="last"></p>
+<div id="runControls" class="actions" hidden>
+<button id="stop">停止新开仓与 AI 干预</button><button id="settle">模拟平仓</button><button id="unlock">手动解除熔断</button><button id="reconcile">核对实盘异常</button></div>
+<div id="setup" hidden>
+<div class="cols"><label>决策模式<select id="mode"></select></label>
+<label>授权时长<select id="duration"><option value="once">做完一单停止</option><option value="1h">1 小时</option><option value="4h">4 小时</option><option value="24h">24 小时</option><option value="always">持续运行至手动停止</option></select></label>
+<label>每单名义金额上限 · USDT<input type="number" id="amount" value="150"></label>
+<label>单笔预估亏损上限 · USDT<input type="number" id="risk" value="3"></label></div>
+<label id="fixedLabel">固定策略<select id="strategy"></select></label>
+<p id="explain"></p>
+<label class="check"><input id="filter" type="checkbox">AI 过滤入场，未明确放行就跳过</label>
+<label class="check"><input id="manage" type="checkbox">允许 AI 收紧止损、减仓一次（最多一半）</label>
+<p id="constraints">止损与目标按规则固定。AI 干预需连续两轮同意，保护至少盈利 1R，减半至少 1.2R。不会加仓、反手或放宽止损。</p>
+<div class="actions"><button class="accent" id="start">启动模拟</button><button id="sampleLong">演练做多</button><button id="sampleShort">演练做空</button></div>
+<p>24 小时内连续两笔净亏损即锁定，各账户独立计数，需手动解锁并重新启动。到期停止新开仓与 AI 干预，不强平。一次只持有一笔。</p>
+</div>
+<details><summary>执行日志与已平仓记录</summary><div id="log"></div><div id="history"></div></details>
+</section>
+<section><div class="row"><h2>候选策略</h2><small>近 7 天 · 固定止盈止损</small></div>
+<p>排除实验策略。择优要求至少 5 笔已平仓、净 R 为正，结合胜率下界与最大回撤排序。R 表示初始止损风险。历史回放不包含 AI、实盘滑点或实时入场过滤。</p>
+<div class="scroll"><table><thead><tr><th>策略</th><th>信号</th><th>胜 / 总</th><th>净 R</th><th>回撤 R</th><th>历史</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="replay"></div></section>
+<footer>本机服务 · 127.0.0.1:8787 · 关网页不停止任务。进程退出、断电、系统睡眠会中断监控。请始终在交易所核对真实订单。</footer>
+</main></body></html>

@@ -378,10 +378,11 @@ function pairDesk() {
 }
 const moduleList = () => [
   ["pair", t("多币监测", "Pairs")+(section==="pair"?" −":" +")],
+  ["studio", t("AI · 模拟盘", "AI studio")],
   ["factors", t("多维行情", "Factors")],
   ["calendar", t("行情月历", "Calendar")],
   ["news", t("市场快讯", "News")],
-  ["simulation", t("模拟盘", "Simulator")],
+  ["simulation", t("历史回测", "Backtest")],
   ["size", t("仓位计算", "Sizing")],
 ];
 function renderModules() {
@@ -426,6 +427,11 @@ function showModule(id) {
     const m = market[sym];
     if (!m?.ready || !fresh(m)) return toast(message(m));
     return openPlan(selected[sym]);
+  }
+  if(id==="studio"){
+    const symbol=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"].includes(sym)?sym:"BTCUSDT";
+    window.open("http://127.0.0.1:8787/studio.html?pair="+symbol,"_blank","noopener,noreferrer");
+    return;
   }
   if (id === "simulation") {
     page = "lab";

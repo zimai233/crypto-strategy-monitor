@@ -1890,3 +1890,9 @@ summary {
  #portfolio:has(>.portfolioTitle+small:last-child) .portfolioTitle{margin:0}
  #modules:has(>#panel-pair[hidden]){padding-block:0;margin-block:0}
 }
+
+.instruction{font-size:17px;line-height:1.55;overflow-wrap:anywhere}
+.guideChoices{display:flex;flex-wrap:wrap;gap:6px}
+.guideChoices button{flex:1 0 auto;padding:7px 9px;font-size:13px}
+.touchInfo{font-size:12px;color:var(--sub)}
+#focus .guideBody{min-height:0}

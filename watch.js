@@ -55,7 +55,7 @@ const targetName = (k) =>
       : t("止损", "Stop loss");
 const hitText = (h) =>
   h.kind === "early"
-    ? t("提前检查移动止盈", "Review take profit")
+    ? t("止盈进度预警", "Review take profit")
     : h.kind === "urgent"
       ? t("临近止盈，请核对挂单", "Near target · Check order")
       : targetName(h.kind) + t("已触及", " touched");
@@ -148,11 +148,15 @@ function resolveHits(o, action) {
 }
 function renewWatch(old, next, kind) {
   const w = watch(old);
+  delete w.skipped;
   const resized = kind === "roll" || kind === "cut";
   const newTarget = next.tp2 !== old.tp2 || next.entry !== old.entry;
   if (resized) w.pauseRoll = true;
   if (newTarget || resized || next.sl !== old.sl) {
-    if (newTarget) w.stage = 0;
+    if(newTarget){
+      const m=market[next.sym];
+      w.stage=fresh(m)?progressFor(next,m.price)?.stage||0:0;
+    }
     for (const lead of pending(old).filter(isLead)) lead.ack = Date.now();
   }
   if (kind === "cut") {
@@ -308,18 +312,16 @@ function pendingList() {
                 )
                 .join(
                   "",
-                )}<div class="two">${button("selectOrder", i, t("查看持仓", "View"))}${button("end", i, t("记录平仓", "Record exit"))}</div></div>`
+                )}<div class="two">${button("selectOrder", i, t("查看持仓", "View"))}${button("end", i, t("我已平仓", "Closed position"))}</div></div>`
             : "",
         )
         .join(""),
   );
 }
-function hitPanel(o, i) {
-  const hits = pending(o);
-  if (!hits.length) return "";
-  if (isLead(mainHit(o))) return leadPanel(o, i, mainHit(o));
-  return `<div class="hitBox details">${hits.map((h) => `<div class="row"><strong>${hitText(h)} · ${num(h.level)}</strong><small>${time(h.at)}${h.range ? " · 1m" : ""}</small></div>`).join("")}<small>${t("永续触价，请核对交易所成交。", "Perpetual touched. Check exchange fills.")}</small>
- <div class="actions">${mainHit(o).kind==="first" ? "" : button("end", i, t("记录平仓", "Record exit")) + button("cut", i, t("部分成交", "Partial"))}${button("ack", i, t("仍持有", "Still open"))}</div></div>`;
+function hitPanel(o,i){
+  const hits=pending(o);
+  if(!hits.length)return "";
+  return '<small class="touchInfo">'+hits.map(h=>hitText(h)+" · "+num(h.level)+" · "+time(h.at)+(h.range?" (1m)":"")).join(" / ")+'</small>';
 }
 function toolbox() {
   const v = prefs(),
@@ -418,16 +420,7 @@ function priority(o) {
   );
 }
 const isLead = (h) => ["early", "urgent"].includes(h.kind);
-function leadPanel(o, i, h) {
-  const m = market[o.sym],
-    ok = fresh(m),
-    p = ok ? progressFor(o, m.price) : null;
-  return `<div class="hitBox details"><h3>${hitText(h)}</h3>
- ${detail(t("记录的止盈价", "TP level"), num(o.tp2))}
- ${detail(t("现价 / 剩余距离", "Price / gap"), p ? num(m.price) + " / " + num(p.remaining) + " USDT" : "—")}
- <small>${t("若要继续持有，请先在交易所核对止盈挂单。只改本地记录无法阻止成交。", "To stay open, check the exchange TP order first. Local edits cannot prevent a fill.")}</small>
- <div class="two">${button("moveTP", i, t("预览移动止盈", "Review TP"), "primary")}${button("seen", i, t("保留原目标", "Keep target"))}</div></div>`;
-}
+
 function moveTP(i) {
   const o = orders[i],
     m = market[o.sym],

@@ -124,7 +124,8 @@ function ranking(m) {
   const controls = full
     ? `<div class="seg">${[1, 7, 30, 90, 365].map((n) => button("period", n, n === 1 ? "24h" : n + "D", !chosenRange && days === n ? "active" : "")).join("")}</div>`
     : button("lab", 0, t("全部策略", "All strategies") + " ›", "text");
-  const head = liveAssets()+`<div class="row rankTitle"><h2>${t("策略排行榜", "Strategy rankings")} <small>${short(sym)} · ${days}D</small></h2>${controls}</div>${full ? `<div class="row rankActions">${button("sort", "score", t("综合排序", "Composite") + (sortBy === "score" ? " ↓" : ""), sortBy === "score" ? "active" : "text")}${button("catalog", 0, t("策略目录 · 搜索原名", "Find strategy"), "text")}${button("dateRange", 0, chosenRange?.label || t("自定义日期", "Custom dates"), "text")}</div>` : ""}`;
+  const studio=full?button("module","studio",t("AI 策略台 · 模拟盘","AI studio · Paper"),"text"):"";
+  const head = studio+liveAssets()+`<div class="row rankTitle"><h2>${t("策略排行榜", "Strategy rankings")} <small>${short(sym)} · ${days}D</small></h2>${controls}</div>${full ? `<div class="row rankActions">${button("sort", "score", t("综合排序", "Composite") + (sortBy === "score" ? " ↓" : ""), sortBy === "score" ? "active" : "text")}${button("catalog", 0, t("策略目录 · 搜索原名", "Find strategy"), "text")}${button("dateRange", 0, chosenRange?.label || t("自定义日期", "Custom dates"), "text")}</div>` : ""}`;
   const liveStrip=alternativeSignals(m,stats,days);
   if (!stats)
     return (

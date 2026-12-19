@@ -224,7 +224,7 @@ test("exit variants keep independent positions and explain zero closes", () => {
 
 test("entry distance and action priorities in both directions",()=>{
   const ui = {t:z=>z,num:String,detail:(a,b)=>a+b,gap:(q,m)=>Math.abs(q.level-m.price)/m.price,
-    prefs:()=>({closePct:50,rollPct:20}), mainHit:o=>o.hit, isLead:()=>false,
+    watch:()=>({}),prefs:()=>({closePct:50,rollPct:20}), mainHit:o=>o.hit, isLead:()=>false,
     boundaries:o=>o.first?[["first",o.first]]:[]};
   const readFile = file=>fs.readFileSync(__dirname+"/"+file,"utf8");
   const app = readFile("app.js");
@@ -238,9 +238,9 @@ test("entry distance and action priorities in both directions",()=>{
     const m={price:100,context:{ema:100+1.5*d,atr:1}};
     const view=(state="watch",roll=false)=>ui.actionGuide(o,m,0,true,state,{aligned:true,roll},"");
     assert.doesNotMatch(view(),/data-do=/);
-    assert.match(view("stop"),/data-do="end"/);
-    assert.match(view("trail"),/data-do="trail"/);
-    assert.match(view("volatile"),/data-do="protect"/);
+    assert.match(view("stop"),/立即核对.*我已操作/);
+    assert.match(ui.actionGuide(o,m,0,true,"trail",{trail:100-d*.5}),/把止损从.*我已操作/);
+    assert.match(view("volatile"),/暂停加仓.*我不操作/);
     assert.match(view(),/分批止盈.*还差 .*1 USDT.*50%/);
     m.price=100-d*.5;
     assert.match(view(),/aria-valuenow="0"/);
@@ -335,7 +335,7 @@ for(const d of [1,-1]) {
     const w={hits:[{kind:"first"},{kind:"early"},{kind:"stop"}],stage:1,armed:{}};
     const o={uid:"x",dir:d>0?"LONG":"SHORT",sym:"ETH",entry:100,qty:1,lev:5,
       sl:100-2*d,tp2:100+10*d,budget:2,first:100+2*d};
-    const ui={direction:vm.runInNewContext('direction',ctx),watches:new Map([["x",w]]),save(){},watchKey:()=>"",isLead:h=>h.kind==="early"};
+    const ui={market:{},fresh:()=>false,direction:vm.runInNewContext('direction',ctx),watches:new Map([["x",w]]),save(){},watchKey:()=>"",isLead:h=>h.kind==="early"};
     const src=fs.readFileSync(__dirname+"/watch.js","utf8");
     vm.runInNewContext(src.slice(src.indexOf("const watch ="),src.indexOf("async function recover"))+
       "\nthis.levels=boundaries;this.pendingHits=pending;",ui);
@@ -640,10 +640,10 @@ test("mixed bias blocks adds without overriding protection or assuming an exit",
 });
 test("TP1 stays visible during confirmed opposing bias",()=>{
   const src=fs.readFileSync(__dirname+"/trade.js","utf8");
-  const ui={t:s=>s,mainHit:()=>null,boundaries:()=>[["first",102]],direction:()=>1,
+  const ui={t:s=>s,watch:()=>({}),mainHit:()=>null,boundaries:()=>[["first",102]],direction:()=>1,
     statusNames:()=>({reverse:"反向"}),managementText:()=>"复核风险",prefs:()=>({closePct:50}),
     button:k=>k,num:String,stepMeter:()=>""};
-  vm.runInNewContext(src.slice(src.indexOf("function actionGuide"),src.indexOf("function tiers")),ui);
+  vm.runInNewContext(src.slice(src.indexOf("const guideActions"),src.indexOf("function tiers")),ui);
   const html=ui.actionGuide({tp2:105},{price:102},0,true,"reverse",{});
   assert.match(html,/分批止盈价已触及/);
   assert.match(html,/复核风险/);
@@ -732,4 +732,22 @@ test("OKX rate limit backs off twice, stops on denial and recovers on success",a
   assert.equal(calls,4);
   status=200;
   assert.equal((await ui.okxMarket("ticker",{}))[0],1);
+});
+
+test("instruction uses exact long and short levels, protects stop and defers TP extensions",()=>{
+  const ui={t:s=>s,num:String,prefs:()=>({closePct:50,rollPct:20,beBufferPct:.1}),progressFor:()=>({stage:1}),isLead:h=>h.kind==="early"};
+  vm.runInNewContext(["risk.js","trade.js"].map(f=>fs.readFileSync(__dirname+"/"+f,"utf8")).join("\n"),ui);
+  for(const d of [1,-1]){
+    const o={dir:d===1?"LONG":"SHORT",entry:100,sl:100+d,tp2:100+5*d};
+    const m={price:100+4*d,context:{atr:2}};
+    const plan={aligned:true,protectedStop:true};
+    const hit={kind:"early"};
+    const a=ui.guideChoice(o,m,"watch",plan,hit);
+    assert.equal(a.goal,100+6*d);
+    assert.ok(a.text.includes(String(a.goal)));
+    assert.equal(ui.guideChoice(o,m,"watch",{...plan,opposed:true},hit).kind,"check");
+    assert.equal(ui.guideChoice(o,m,"trail",{...plan,trail:100+2*d},hit).stop,100+2*d);
+    assert.equal(ui.guideChoice(o,m,"watch",plan,hit,100+d,true).kind,"cut");
+    assert.equal(ui.guideChoice(o,m,"stop",plan,hit,100+d,true).kind,"end");
+  }
 });

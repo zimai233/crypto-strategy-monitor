@@ -297,16 +297,42 @@ const empty = (msg, retry) =>
 const metric = (a, b) => `<div><small>${a}</small><b>${b}</b></div>`;
 const detail = (a, b) =>
   `<div class="row"><small>${a}</small><b>${b}</b></div>`;
+function aiReviewButton(position=false){
+  if(useOKX || tradFi[sym] || location.origin!=="http://127.0.0.1:8787")return "";
+  return button(position?"reviewPosition":"reviewEntry",0,
+    position?t("AI 复核持仓","AI position review"):t("AI 复核入场","AI entry review"),"text");
+}
+async function reviewAI(held){
+  const m=market[sym];
+  if(!aiReviewButton()||!fresh(m)||!m.ready||!current(m))return toast(message(m));
+  const order=held?currentOrder():null;
+  if(held&&!order)return;
+  const manual=order?{dir:direction(order),entry:order.entry,stop:order.sl,tp:order.tp2,
+    risk:Math.abs(order.entry-(order.origSl||order.sl)),half:!!(order.halfClosed||order.trimmed)}:null;
+  const local=order?managementText(position(order,m).state,position(order,m).plan):signalText(setup(m),m);
+  modal(short(sym)+" · AI",'<p>'+esc(local)+'</p><div id="aiReply"></div><p><small>'+
+    t("只复核本次快照，不执行委托。将向已配置的模型发送行情和必要价位，不含仓位金额。","Snapshot review only. Sends market and price levels, not account size.")+
+    '</small></p>'+button("module","studio",t("打开 AI 策略台","Open studio")));
+  const target=$("#aiReply");
+  target.textContent=t("复核中…","Reviewing…");
+  try{
+    const response=await fetch("/pilot",{method:"POST",headers:{"Content-Type":"application/json","X-Radar":"1"},
+      body:JSON.stringify({cmd:"observe",symbol:sym,manual,entryOnly:!held}),signal:AbortSignal.timeout(16000)});
+    const result=await response.json(),a=result.advice;
+    target.textContent=a?[time(a.at),a.id,a.reason,a.watch].filter(Boolean).join(" · "):result.error||result.fallback||result.local;
+  }catch{target.textContent=t("AI 暂不可用，保留本地引导。","AI unavailable. Use local guidance.")}
+}
 function decision(m, active) {
   const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
     hit = valid(q, m), note = entryNote(q,m);
   return `<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? `<span class="${tone(q.dir)}">${entrySide(q)}</span>` : note?.title ?? (q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal"))}</div><p>${q.id === "mid_rsi" && q.dir ? t("1h 回踩 EMA20 后收" + (q.dir > 0 ? "阳并站上" : "阴并跌回均线下方") + "，RSI " + (q.dir > 0 ? "35–58" : "42–65"), "1h EMA20 retest, " + (q.dir > 0 ? "bullish close above, RSI 35–58" : "bearish close below, RSI 42–65")) : q.rule[zh ? 0 : 1]}</p></div>
+ <strong class="entryInstruction">${hit ? t("先核对"+(q.dir>0?"做多":"做空")+"计划，价格离开 "+num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q))+" 就跳过。","Review the "+(q.dir>0?"long":"short")+" plan. Skip outside "+num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q))+".") : t("先不按该策略开仓，等 "+time(q.end+intervals[q.tf])+" 收盘后再核对。","Wait for the "+time(q.end+intervals[q.tf])+" close before reconsidering this setup.")}</strong>
  <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.preview?.level ?? q.level)}</b></div><div style="text-align:right"><small>${t("收盘方向", "Close bias")} · ${frameLabel(q)}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${detail(t("退出方式", "Exit method"), exitLabel(q))}
  ${hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 试算目标", "Stop / preview TP"), num(q.sl) + " / " + num(referenceLevels(m.data[q.tf].bars.slice(0,-1),m.price,m.price,q.dir,q)?.tp ?? q.tp)) : entryDistance(q,m)}
  ${hit ? detail(t("入场区间","Entry zone"),num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q)))+detail(t("最晚有效至","Expires by"),time(entryDeadline(q))) : detail(q.tf+t(" 入场确认", " entry check"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
- <div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
+ ${aiReviewButton()}<div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
 }
 // Reference candles never enter market[], strategy scans or position watches.
 function referenceChart(m){
@@ -638,7 +664,7 @@ function finish(i) {
     m = market[o.sym];
   modal(
     identity(o) + " · " + t("平仓复盘", "Close"),
-    `<form>${mainHit(o) ? "<small>" + hitText(mainHit(o)) + " · " + num(mainHit(o).level) + "</small>" : ""}${field("exitPrice", t("实际平仓价", "Actual exit price"), !mainHit(o) && fresh(m) ? m.price : "")}<label>${t("平仓原因", "Reason")}<select name="reason">${["manual", "target", "stop"].map((k, i) => '<option value="' + k + '" ' + (mainHit(o)?.kind === k ? "selected" : "") + ">" + [t("手动平仓", "Manual"), t("止盈成交", "Take profit"), t("止损成交", "Stopped")][i] + "</option>").join("")}</select></label><small>${t("将移入复盘记录，不会在交易所平仓。", "Moves to journal without placing a trade.")}</small>${submit(t("确认并记录", "Save to journal"))}</form>`,
+    `<form>${mainHit(o) ? "<small>" + hitText(mainHit(o)) + " · " + num(mainHit(o).level) + "</small>" : ""}${field("exitPrice", t("实际平仓价", "Actual exit price"), !mainHit(o) && fresh(m) ? m.price : "")}<label>${t("平仓原因", "Reason")}<select name="reason">${["manual", "target", "stop"].map((k, i) => '<option value="' + k + '" ' + (mainHit(o)?.kind === k ? "selected" : "") + ">" + [t("手动平仓", "Manual"), t("止盈成交", "Take profit"), t("止损成交", "Stopped")][i] + "</option>").join("")}</select></label><small>${t("将移入复盘记录，不会在交易所平仓。", "Moves to journal without placing a trade.")}</small>${submit(t("确认已平仓", "Confirm full exit"))}</form>`,
   );
   const exitField = $("form").elements.exitPrice;
   const result = document.createElement("div");
@@ -826,6 +852,7 @@ document.addEventListener("click", (e) => {
     $("#list").scrollIntoView({block:"start"});
     return;
   }
+  if(k==="reviewPosition"||k==="reviewEntry")return reviewAI(k==="reviewPosition");
   if (k === "module") return showModule(id);
   if (k === "month") {
     monthOffset = Math.max(-12, Math.min(0, monthOffset + Number(id)));
@@ -875,6 +902,7 @@ document.addEventListener("click", (e) => {
     compact = !compact;
     return render();
   }
+  if (k === "guideDone" || k === "guideSkip") return answerGuide(+id,k==="guideSkip");
   if (k === "moveTP") return moveTP(+id);
   if (k === "ack" || k === "seen") {
     const o = orders[+id];

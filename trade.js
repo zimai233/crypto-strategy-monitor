@@ -147,7 +147,7 @@ function holding(o, m) {
  ${q ? detail(t("止盈方式","Exit method"),exitLabel(q)) : ""}</div>
  ${latestAdjustment(o)}
  ${progressBar(o, m, i)}
- ${button("manage",i,t("手动操作","Manual actions"))}`;
+ ${aiReviewButton(true)}${button("manage",i,t("手动操作","Manual actions"))}`;
 }
 function manage(i) {
   const o = orders[i],
@@ -165,7 +165,7 @@ function manage(i) {
  ${button("protect", i, t("止盈止损","SL / TP"))}${button("moveTP", i, t("移动止盈","Move TP"))}
  ${button("halfBE", i, t("减仓","Trim ") + prefs().closePct + "% + " + t("移保本","BE"))}${button("be", i, t("移动保本","Breakeven"))}
  </div>
- ${button("end", i, t("记录平仓","Record exit"))}
+ ${button("end", i, t("我已平仓","Closed position"))}
  <div class="details">${detail(t("初始风险 1R", "Initial risk 1R"), money(o, x.budget))}${detail(t("已实现 / 浮动", "Realized / open"), money(o, x.realized) + " / " + (ok ? money(o, exposure(o, m.price).open) : "—"))}
  ${detail(t("止损时总盈亏", "Total at stop"), money(o, x.stop))}</div>
  ${
@@ -249,7 +249,7 @@ function activity(o) {
         .join("") || empty(t("还没有操作记录", "No activity recorded")),
   );
 }
-function changeTrade(i, kind, halfBE = false) {
+function changeTrade(i, kind, halfBE = false, suggestion=null) {
   const o = orders[i],
     m = market[o.sym],
     live = fresh(m),
@@ -277,13 +277,14 @@ function changeTrade(i, kind, halfBE = false) {
         ).toFixed(2)
       : o.sl;
   modal(
-    stepNames()[kind] + " · " + identity(o),
+    (suggestion?t("核对实际操作","Confirm actual action"):stepNames()[kind]) + " · " + identity(o),
     `<form>
- ${size ? `<div class="two">${field("fill", t("实际成交价", "Actual fill"), p)}${field("fraction", t("占当前仓位 %", "% of current size"), kind === "roll" ? prefs().rollPct : prefs().closePct)}</div><div class="seg">${[10, 25, 33, 50, 75].map((v) => `<button type="button" data-pct="${v}">${v}%</button>`).join("")}</div>` : ""}
- <div class="two">${field("stop", t("新止损", "New stop"), stop)}${field("goal", t("目标", "Target"), o.tp2)}</div>
+ ${suggestion?`<p>${suggestion.text}</p><small>${t("下方已预填建议值，请改成你在交易所实际使用的数值。没有改动的项保留原价。","Edit the proposed values to match the exchange. Keep unchanged levels at their original prices.")}</small>`:""}
+ ${size ? `<div class="two">${field("fill", t("实际成交价", "Actual fill"), p)}${field("fraction", t("占当前仓位 %", "% of current size"), suggestion?.pct ?? (kind === "roll" ? prefs().rollPct : prefs().closePct))}</div><div class="seg">${[10, 25, 33, 50, 75].map((v) => `<button type="button" data-pct="${v}">${v}%</button>`).join("")}</div>` : ""}
+ <div class="two">${field("stop", t("实际止损", "Actual stop")+" · "+num(o.sl), suggestion?.stop ?? stop)}${field("goal", t("实际止盈", "Actual TP")+" · "+num(o.tp2), suggestion?.goal ?? o.tp2)}</div>
  <div id="compare" class="strip details"></div><div id="warning" role="alert"></div>
  <small>${t("按填写价格试算，未扣费用。请核实实际成交和止损后再记录，不会向交易所下单。", "Preview before costs. Verify fills and stops before saving. No orders are sent.")}</small>
- ${submit(t("确认本地记录", "Confirm local update"))}</form>`,
+ ${submit(t("确认实际操作", "Confirm actual changes"))}</form>`,
   );
   const f = $("form").elements;
   for (const b of document.querySelectorAll("[data-pct]"))
@@ -406,14 +407,18 @@ function changeTrade(i, kind, halfBE = false) {
       );
       return;
     }
+    if(!size && next.sl===o.sl && next.tp2===o.tp2){$("#warning").textContent=t("价格没有变化，请填写实际调整值或选择我不操作。","Levels unchanged. Edit them or skip.");return;}
     record(next, kind, size ? +f.fill.value : null);
     renewWatch(o, next, kind);
+    if(suggestion && ["trail","profit"].includes(suggestion.key)){
+      watch(next).skipped={key:suggestion.key,at:Date.now(),confirmed:true};remember(next);
+    }
     orders[i] = next;
     save("vp_pinned_orders", orders);
     $("dialog").close();
     monitor(o.sym);
     render();
-    if (!mainHit(next) && (!fresh(m) || position(next,m).state==="watch")) toast(t("已更新本地仓位", "Local position updated"));
+    if (!mainHit(next) && (!fresh(m) || position(next,m).state==="watch")) toast(t("已按实际操作更新持仓", "Local position updated"));
   };
 }
 function entryPreview() {
@@ -655,53 +660,98 @@ function stepMeter(o, price, level, reached) {
   const label = reached ? t("已触价 · 待核对","Touched · Verify fills") : t("从均价到触发价","Entry to trigger");
   return progressWidget(label,percent,"nextTrigger");
 }
+const guideActions=new WeakMap();
+function guideChoice(o,m,state,plan,hit,first,due){
+  const d=direction(o), pc=prefs(), price=m.price;
+  const level=v=>num(v)+" USDT";
+  const safeStop=+(o.entry+d*Math.max(d*(o.sl-o.entry),o.entry*(pc.beBufferPct??.1)/100)).toFixed(2);
+  const stopHit=state==="stop"||hit?.kind==="stop";
+  if(stopHit||state==="target"||hit?.kind==="target"){
+    const name=stopHit?t("止损","stop"):t("止盈","target");
+    return {key:stopHit?"stop":"target",kind:"end",text:t("立即核对交易所的"+name+"单是否已在 "+level(stopHit?o.sl:o.tp2)+" 附近成交。","Check the "+name+" fill near "+level(stopHit?o.sl:o.tp2)+".")};
+  }
+  if(due){
+    const protect=!plan?.protectedStop && d*(price-safeStop)>0;
+    const back=d*(price-first)<0;
+    return {key:"first",kind:"cut",pct:pc.closePct,stop:protect&&!back?safeStop:o.sl,
+      text:back?t("价格已回撤，先核对 "+level(first)+" 的分批成交，不要重复减仓。","Price pulled back. Check the fill at "+level(first)+" before trimming again."):
+        t("若尚未成交，减掉当前仓位的 "+pc.closePct+"%"+(protect?"，再把剩余仓位止损移到 "+level(safeStop):"")+"。",
+          "If unfilled, trim "+pc.closePct+"%"+(protect?" and move the remaining stop to "+level(safeStop):"")+".")};
+  }
+  if(!plan || state==="checking")return null;
+  if(state==="over"){
+    const part=trimToBudget(o,price,o.sl);
+    if(part>0&&part<.99){
+      const pct=Math.ceil(part*1000)/10;
+      return {key:state,kind:"cut",pct,text:t("按现价估算，减掉当前仓位的 "+pct+"% 可回到原风险预算。","At this price trim "+pct+"% to restore the risk budget.")};
+    }
+  }
+  if(["near","reverse","over","volatile"].includes(state))
+    return {key:state,kind:"check",text:t("暂停加仓，核对交易所止损是否仍挂在 "+level(o.sl)+"。","Pause adds and verify the stop at "+level(o.sl)+".")};
+  if(plan.roll)return {key:"roll",kind:"roll",pct:pc.rollPct,text:t("先核算风险，预算允许时按当前仓位的 "+pc.rollPct+"% 加仓。","Check risk first. Add "+pc.rollPct+"% only within budget.")};
+  if(state==="trail"||state==="profit"){
+    const stop=state==="trail"?+Number(plan.trail).toFixed(2):safeStop;
+    if(d*(stop-o.sl)>0 && d*(price-stop)>0)
+      return {key:state,kind:"protect",stop,text:t("把止损从 "+num(o.sl)+" 移到 "+level(stop)+"，止盈不变。","Move stop from "+num(o.sl)+" to "+level(stop)+". Keep TP unchanged.")};
+  }
+  if(hit && isLead(hit)){
+    const goal=+(o.tp2+d*m.context.atr*.5).toFixed(2);
+    const stage=progressFor(o,price)?.stage;
+    if(plan.aligned&&!plan.opposed&&!m.context.hot&&plan.protectedStop&&stage>=1&&goal>0&&d*(goal-o.tp2)>0)
+      return {key:hit.kind,kind:"protect",goal,text:t("若继续跟随趋势，把止盈从 "+num(o.tp2)+" 移到 "+level(goal)+"，止损不变。","To follow the trend, move TP from "+num(o.tp2)+" to "+level(goal)+". Keep stop unchanged.")};
+    return {key:hit.kind,kind:"check",text:t("先不移动止盈，核对 "+level(o.tp2)+" 的止盈单是否仍有效。","Keep TP unchanged and verify the order at "+level(o.tp2)+".")};
+  }
+  return null;
+}
+function answerGuide(i,skip){
+  const o=orders[i],a=o&&guideActions.get(o);
+  if(!a)return toast(t("提示已更新，请重新核对。","Guidance changed. Review again."));
+  if(skip||a.kind==="check"){
+    const w=watch(o);
+    w.skipped={key:a.key,at:Date.now(),confirmed:!skip};
+    for(const h of pending(o))if(h.kind===a.key){h.ack=Date.now();h.action=skip?"skip":"checked";}
+    remember(o);render();
+    return toast(skip?t("已跳过本次提示，仓位不变。","Skipped. Position unchanged."):t("已核对，仓位不变。","Verified. Position unchanged."));
+  }
+  if(a.kind==="end")return finish(i);
+  changeTrade(i,a.kind,false,a);
+}
 function actionGuide(o,m,i,ok,state,plan) {
+  const prior=guideActions.get(o);
+  guideActions.delete(o);
   if (!ok) return '<div class="strip">'+message(m)+'</div>';
-  const hit = mainHit(o);
-  const first = boundaries(o).find(([k])=>k==="first")?.[1];
-  const due = first && (hit?.kind==="first" || direction(o)*(m.price-first)>=0);
-  const urgent = ["stop","target"].includes(state) || ["stop","target"].includes(hit?.kind);
-  const risk = ["near","reverse","over","volatile"].includes(state);
-  let title = statusNames()[state], body = managementText(state,plan), next = "", preview = "";
-  const trim = t("预览减仓 ","Review trim ") + prefs().closePct + "%" + (plan?.protectedStop ? "" : t(" 并移保本"," + breakeven"));
-  if (urgent) {
-    title = hit && ["stop","target"].includes(hit.kind) ? hitText(hit) : title;
-    body = t("先核对交易所成交，再更新持仓记录。","Verify fills before updating the position.");
-    if (!["stop","target"].includes(hit?.kind))
-      preview = button("end",i,t("记录平仓","Record exit"),"text");
-  } else if (risk && !due) {
-    preview = state==="volatile" ? button("protect",i,t("复核止盈止损","Review SL / TP"),"text")
-      : button("cut",i,t("预览减仓","Review trim"),"text");
-    if (state==="reverse") preview += button("protect",i,t("复核保护价","Review levels"),"text");
-    if (due) next = t("分批价已触及，先核对成交 · ","TP1 touched. Verify fills · ") + num(first);
-  } else if (due) {
-    title = t("分批止盈价已触及 · ","TP1 touched · ") + num(first);
-    body = t("先核对成交和现价，避免重复减仓。","Check fills and current price before trimming.");
-    if(risk) next=managementText(state,plan);
-    preview = button(plan?.protectedStop ? "cut" : "halfBE",i,trim,"text");
-  } else if (!plan) {
-    title = t("等待行情同步","Waiting for data");
-    body = t("同步后重新检查调整条件","Rechecking after sync");
-  } else if (hit && !plan.roll) {
-    title = hitText(hit);
-    body = t("核对目标挂单 · ","Check target order · ")+num(o.tp2);
-  } else if (state==="checking") {
-    body = t("上一条 · ","Previous · ") + statusNames()[plan.previous] +
-      (plan.previous==="trail" && Number.isFinite(plan.previousTrail) ? " "+num(plan.previousTrail) : "") +
-      t("（已暂停）"," (paused)");
-    next = t("等待行情稳定，原建议暂不适用。","Waiting for stable conditions. Previous action paused.");
-  } else if (plan.roll) {
-    title = statusNames().roll;
-    body = t("先检查加仓后的风险预算。","Review post-add risk.") +
-      (plan.canTrail ? t(" 可同时复核止损 "," Also review stop ")+num(plan.trail) : "");
-    preview = button("roll",i,t("预览滚仓 ","Review add ")+prefs().rollPct+"%","text");
-  } else {
+  const hit=mainHit(o),first=boundaries(o).find(([k])=>k==="first")?.[1];
+  const due=first && (hit?.kind==="first" || direction(o)*(m.price-first)>=0);
+  let choice=guideChoice(o,m,state,plan,hit,first,due);
+  if(choice?.key==="trail" && prior?.key==="trail" && Date.now()-prior.at<30000 &&
+    direction(o)*(m.price-prior.stop)>0)choice=prior;
+  if(choice)choice.at??=Date.now();
+  const skipped=watch(o)?.skipped;
+  const muted=choice && skipped?.key===choice.key && Date.now()-skipped.at<300000 &&
+    !(hit && hit.at>skipped.at);
+  const urgent=choice?.kind==="end";
+  let title=choice?.text || (plan? t("先不调整，保持止损 "+num(o.sl)+"、止盈 "+num(o.tp2)+"。","Hold. Keep stop "+num(o.sl)+" and TP "+num(o.tp2)+"."):t("等待行情同步，先核对交易所挂单。","Verify exchange orders while syncing."));
+  let body=plan?managementText(state,plan):"",next="",actions="";
+  if(urgent)body=t("全部成交才确认平仓；只成交一部分，请选择「我有别的操作」再减仓。","Confirm a full exit only after a complete fill. Use Other for partial fills.");
+  else if(due)body=t("分批止盈价已触及 · ","TP1 touched · ")+num(first)+t("，先核实成交，避免重复减仓。"," Check fills before acting again.")+(plan?.opposed||state==="reverse"?managementText(state,plan):"");
+  else if(choice?.key==="roll")body=t("预览滚仓 ","Review add ")+choice.pct+"% · "+t("超出风险预算就跳过。","Skip if over budget.");
+  else if(choice?.key==="trail"||choice?.key==="profit")body=t("只修改止损。若实际只移动了一部分，确认时填写实际价格。","Change the stop only. Confirm the actual price used.");
+  else if(choice && hit && isLead(hit))body=t("止盈预警 · 原目标 ","TP alert · Original target ")+num(o.tp2);
+  else if(!choice && state==="checking")body=t("上一条建议已暂停，等条件稳定后再判断。","Previous suggestion paused while conditions settle.");
+  if(choice){
+    if(muted){
+      title=urgent?title:skipped.confirmed?t("按当前止损 "+num(o.sl)+"、止盈 "+num(o.tp2)+" 继续监测。","Monitoring stop "+num(o.sl)+" and target "+num(o.tp2)+"."):t("本次保持原仓位，继续监测。","No change. Monitoring continues.");
+      body=urgent?body:t("已暂缓该提示 5 分钟，新的触价提醒仍会显示。","Paused for 5 minutes. New level alerts remain active.");
+      actions=button("manage",i,t("我有别的操作","Other action"),"text");
+    }else{
+      guideActions.set(o,choice);
+      actions=button("guideDone",i,choice.kind==="check"?t("我已核对","Verified"):t("我已操作","Done"),"primary")+button("guideSkip",i,t("我不操作","Skip"))+button("manage",i,t("我有别的操作","Other action"),"text");
+    }
+  }
+  const trim=t("达到后减仓 ","Trim at level ")+prefs().closePct+"%";
+  if(!choice && plan && state==="watch"){
     const d = direction(o), x = exposure(o,m.price), c = m.context;
     const one = o.entry + d*(x.budget-x.realized)/x.qty;
-    if (state==="watch") { title = t("持有观察","Monitoring"); body = (plan.protectedStop ? t("止损已保护均价 · ","Entry protected · ") : t("止损警戒价 ","Stop at "))+num(o.sl); }
-    if (state==="trail") preview = button("trail",i,t("预览跟踪止损","Review trailing stop"),"text");
-    if (state==="profit") preview = button("be",i,t("预览移保本","Review breakeven"),"text");
-    if (state==="trail") body = t("复核移动止损至 ","Review stop at ")+num(plan.trail);
     const lo = Math.max(d*c.ema-0.8*c.atr,d*one,d*o.sl+0.65*c.atr);
     const hi = Math.min(d*c.ema+0.8*c.atr,d*o.tp2-c.atr);
     next = plan.rollSetup && !plan.roll && !plan.confirming ? t("本轮滚仓提示已收起，等待条件重新触发","Waiting for a new scale-in setup") : t("滚仓 · ","Scale-in · ") + (!plan.aligned ?
@@ -737,10 +787,10 @@ function actionGuide(o,m,i,ok,state,plan) {
     '<div><small>'+t("还差 ","gap ")+'</small><b>'+num(Math.abs(m.price-level))+' USDT</b></div></div>'+
     stepMeter(o,m.price,level,false)+
     (first ? '<div>'+trim+'</div>' : "")+'</div>';
-  return '<div class="strip route"><div class="row"><h3>'+title+'</h3></div>'+
-    '<div class="guideBody">'+body+'</div>'+(due || targetHit ? forecast+preview :
-      '<div class="guideAction">'+preview+'</div>'+forecast)+
-    (next ? '<div>'+next+'</div>' : "")+'</div>';
+  return '<div class="strip route"><h3 class="instruction">'+title+'</h3>'+
+    (body?'<div class="guideBody">'+body+'</div>':"")+
+    (actions?'<div class="guideChoices">'+actions+'</div>':"")+forecast+
+    (next?'<div>'+next+'</div>':"")+'</div>';
 }
 
 function tiers() {
