@@ -1,22 +1,178 @@
-const {current,eligible,candidates,engine}=require("./market.cjs");
-const defaults={symbol:"BTCUSDT",mode:"best",strategy:"mid_rsi",amount:150,risk:3,duration:"once",lossLimit:2,filter:false,manage:false};
-const box=()=>({enabled:false,config:{...defaults},history:[],events:[],losses:[],locked:false,used:{},revision:0});
+const {current,eligible,candidates,engine,adaptiveScore}=require("./market.cjs");
+const ALL_SYMBOLS=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"];
+const LIVE_SYMBOLS=["BTCUSDT","ETHUSDT"];
+const RISK_STYLES=["conservative","normal","aggressive","auto"];
+const STYLE_PROFILES={
+  conservative:{label:"保守",riskMul:0.7,beR:0.8,trailR:1.2,atrBuf:1.0,pctBuf:0.0055,addR:1.2,maxAdds:1},
+  normal:{label:"正常",riskMul:1.0,beR:1.0,trailR:1.5,atrBuf:1.1,pctBuf:0.006,addR:1.0,maxAdds:2},
+  aggressive:{label:"激进",riskMul:1.15,beR:1.2,trailR:1.8,atrBuf:1.3,pctBuf:0.0075,addR:0.8,maxAdds:2}
+};
+const defaults={
+  symbol:"BTCUSDT",symbols:["BTCUSDT"],mode:"best",strategy:"mid_rsi",
+  amount:150,risk:3,leverage:5,minLeverage:1,maxLeverage:10,
+  maxTotalMargin:100,maxTotalNotional:500,maxPositions:3,
+  riskStyle:"normal",trailing:true,allowAdd:true,allowHedge:false,
+  maxHoldMin:0,autoPartialTp:false,cooldownMin:0,exitOnProfit:true,
+  duration:"once",lossLimit:2,filter:false,manage:false
+};
+const box=()=>({enabled:false,config:{...defaults,symbols:[...defaults.symbols]},positions:[],position:null,history:[],events:[],losses:[],cooldownUntil:0,locked:false,used:{},revision:0});
+
+function normalizeSymbols(o,live){
+  const raw=Array.isArray(o.symbols)&&o.symbols.length?o.symbols:[o.symbol];
+  const list=[...new Set(raw.filter(s=>typeof s==="string"))];
+  if(!list.length||list.some(s=>!ALL_SYMBOLS.includes(s)))throw Error("请选择有效交易币种");
+  if(live&&list.some(s=>!LIVE_SYMBOLS.includes(s)))throw Error("实盘禁止纯 AI 或未支持的标的");
+  return list;
+}
+function ensurePositions(b){
+  if(!Array.isArray(b.positions)){
+    b.positions=b.position?[b.position]:[];
+  }
+  const defLev=Math.max(1,Math.round(Number(b.config?.leverage)||5));
+  for(let i=0;i<b.positions.length;i++){
+    const p=b.positions[i];
+    if(!p)continue;
+    p.id??="pos_"+(p.opened||Date.now())+"_"+(p.symbol||"BTCUSDT")+"_"+i;
+    p.leverage=Math.max(1,Math.round(Number(p.leverage)||defLev));
+    p.adds=Number.isInteger(p.adds)?p.adds:0;
+    p.origStop??=p.stop;
+    p.origTp??=p.tp;
+    if(!(p.margin>0)&&p.entry>0&&p.qty>0)p.margin=(p.entry*p.qty)/p.leverage;
+    if(typeof p.trailing!=="boolean")p.trailing=b.config?.trailing!==false;
+    if(typeof p.autoPartialTp!=="boolean")p.autoPartialTp=!!b.config?.autoPartialTp;
+    if(typeof p.exitOnProfit!=="boolean")p.exitOnProfit=b.config?.exitOnProfit!==false;
+    if(typeof p.scratchMode!=="boolean")p.scratchMode=false;
+    if(typeof p.aiLocked!=="boolean")p.aiLocked=false;
+    if(!Number.isFinite(p.maxHoldMin))p.maxHoldMin=0;
+    if(!Number.isFinite(p.holdUntil))p.holdUntil=p.maxHoldMin>0?(p.opened||Date.now())+p.maxHoldMin*60000:0;
+    p.style=STYLE_PROFILES[p.style]?p.style:"normal";
+    p.adherence??="follow";
+  }
+  b.position=b.positions[0]||null;
+  return b.positions;
+}
+function findPos(b,posId){
+  const list=ensurePositions(b);
+  if(!list.length)return null;
+  if(!posId)return list.length===1?list[0]:null;
+  return list.find(p=>p.id===posId)||null;
+}
+function budgetUsage(b){
+  const list=ensurePositions(b);
+  const c={...defaults,...b.config};
+  const usedMargin=list.reduce((s,p)=>s+(Number(p.margin)||0),0);
+  const usedNotional=list.reduce((s,p)=>s+(Number(p.entry)*Number(p.qty)||0),0);
+  const maxTotalMargin=Math.max(1,Number(c.maxTotalMargin)||100);
+  const maxTotalNotional=Math.max(5,Number(c.maxTotalNotional)||500);
+  return {
+    usedMargin,usedNotional,maxTotalMargin,maxTotalNotional,
+    remainingMargin:Math.max(0,maxTotalMargin-usedMargin),
+    remainingNotional:Math.max(0,maxTotalNotional-usedNotional)
+  };
+}
+function resolveStyle(c,m,dir,aiStyle){
+  const cfgStyle=RISK_STYLES.includes(c?.riskStyle)?c.riskStyle:"normal";
+  if(cfgStyle!=="auto")return cfgStyle;
+  if(STYLE_PROFILES[aiStyle])return aiStyle;
+  const ctx=m?.context;
+  if(!ctx||ctx.hot||(ctx.h4&&dir&&ctx.h4!==dir))return "conservative";
+  if(ctx.h4===dir&&ctx.h1===dir&&!ctx.hot)return "aggressive";
+  return "normal";
+}
+function resolveLeverage(c,style,aiLev,live){
+  const cap=live?3:50;
+  const minL=Math.max(1,Math.min(cap,Math.round(Number(c?.minLeverage)||1)));
+  const maxL=Math.max(minL,Math.min(cap,Math.round(Number(c?.maxLeverage)||Number(c?.leverage)||(live?2:10))));
+  if(Number.isInteger(aiLev))return Math.max(minL,Math.min(maxL,aiLev));
+  if(style==="conservative")return minL;
+  if(style==="aggressive")return maxL;
+  const mid=Math.round((minL+maxL)/2);
+  const def=Math.round(Number(c?.leverage)||mid);
+  return Math.max(minL,Math.min(maxL,def));
+}
+function parseHoldMin(v){
+  const n=v===undefined||v===null||v===""?0:Number(v);
+  if(!Number.isInteger(n)||(n!==0&&(n<15||n>10080)))throw Error("定时平仓时长请选不限时或 15–10080 分钟");
+  return n;
+}
+function parseCooldownMin(v){
+  const n=v===undefined||v===null||v===""?0:Number(v);
+  if(!Number.isInteger(n)||n<0||n>240)throw Error("亏损冷静期请填 0–240 分钟整数");
+  return n;
+}
+function breakevenExitPrice(p){
+  // Covers dual-side fee (0.05% * 2) + slippage (0.02% * 2) + slight positive margin
+  return p.entry*(1+p.dir*0.0015);
+}
+function isNetProfitable(p,price){
+  return p&&Number.isFinite(price)&&p.dir*(price-breakevenExitPrice(p))>=0;
+}
+function enterScratchMode(b,p,reason="策略不奏效"){
+  if(!p)return false;
+  const be=breakevenExitPrice(p);
+  const changed=!p.scratchMode;
+  p.scratchMode=true;
+  p.scratchReason=reason;
+  p.origTp??=p.tp;
+  if(p.dir*(p.tp-be)>0){
+    p.tp=be;
+  }
+  if(changed){
+    event(b,p.symbol+" 转入「等回本平仓」模式（不恐慌割肉） · "+reason+" · 目标收口至 "+p.tp.toFixed(2)+"，硬止损 "+p.stop.toFixed(2)+" 兜底");
+  }
+  return changed;
+}
+function exitScratchMode(b,p){
+  if(!p||!p.scratchMode)return false;
+  p.scratchMode=false;
+  p.scratchReason="";
+  if(p.origTp>0 && p.dir*(p.origTp-p.entry)>0){
+    p.tp=p.origTp;
+  }
+  event(b,p.symbol+" 已取消回本退出模式 · 恢复原止盈目标 "+p.tp.toFixed(2));
+  return true;
+}
 function settings(o,live,connected){
-  const {symbol,mode,strategy,duration}=o;
-  if(!["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"].includes(symbol) ||
-     !["radar","best","fixed","pick","smart"].includes(mode)||!["once","three","1h","4h","24h","always"].includes(duration)||
+  const {mode,strategy,duration}=o;
+  const symbols=normalizeSymbols(o,live);
+  const symbol=symbols[0];
+  if(!["radar","best","fixed","pick","smart"].includes(mode)||!["once","three","1h","4h","24h","always"].includes(duration)||
      typeof strategy!=="string"||!/^\w{1,45}$/.test(strategy))throw Error("配置无效");
-  if(live && (mode==="smart"||!["BTCUSDT","ETHUSDT"].includes(symbol)))throw Error("实盘禁止纯 AI 或未支持的标的");
+  if(live && mode==="smart")throw Error("实盘禁止纯 AI 或未支持的标的");
   if((mode==="smart"||mode==="pick"||o.manage||o.filter)&&!connected)throw Error("请先配置 AI");
   const amount=Number(o.amount),risk=Number(o.risk);
   if(!(amount>=5&&amount<=(live?500:100000)&&risk>=.1&&risk<=Math.min(live?10:5000,amount*.1)))throw Error("名义金额或风险上限超出范围");
   const lossLimit=o.lossLimit??2;
   if(!Number.isInteger(lossLimit)||lossLimit<1||lossLimit>10)throw Error("连亏熔断请填 1–10 的整数");
+  const maxCap=live?3:50;
+  const minLeverage=o.minLeverage===undefined?1:Number(o.minLeverage);
+  const maxLeverage=o.maxLeverage===undefined?(o.leverage!==undefined?Number(o.leverage):(live?3:10)):Number(o.maxLeverage);
+  if(!Number.isInteger(minLeverage)||!Number.isInteger(maxLeverage)||minLeverage<1||maxLeverage>maxCap||minLeverage>maxLeverage)
+    throw Error(live?"实盘杠杆范围请填 1–3 倍整数且下限不高于上限":"模拟杠杆范围请填 1–50 倍整数且下限不高于上限");
+  const rawLev=o.leverage===undefined?Math.round((minLeverage+maxLeverage)/2):Number(o.leverage);
+  const leverage=Math.max(minLeverage,Math.min(maxLeverage,Math.round(rawLev)));
+  const maxTotalMargin=o.maxTotalMargin===undefined?(live?250:Math.max(100,amount)):Number(o.maxTotalMargin);
+  const maxTotalNotional=o.maxTotalNotional===undefined?(live?500:Math.max(500,amount*3)):Number(o.maxTotalNotional);
+  if(!(Number.isFinite(maxTotalMargin)&&maxTotalMargin>=1&&maxTotalMargin<=(live?500:500000)))throw Error("总保证金上限超出范围");
+  if(!(Number.isFinite(maxTotalNotional)&&maxTotalNotional>=5&&maxTotalNotional<=(live?500:1000000)))throw Error("总名义金额上限超出范围");
+  const maxPositions=live?1:(o.maxPositions===undefined?3:Number(o.maxPositions));
+  if(!Number.isInteger(maxPositions)||maxPositions<1||maxPositions>6)throw Error("最大同时持仓数请填 1–6 的整数");
+  const riskStyle=o.riskStyle===undefined?"normal":o.riskStyle;
+  if(!RISK_STYLES.includes(riskStyle))throw Error("风险风格设置无效");
+  const maxHoldMin=parseHoldMin(o.maxHoldMin);
+  const cooldownMin=parseCooldownMin(o.cooldownMin);
+  const autoPartialTp=!!o.autoPartialTp;
+  const exitOnProfit=o.exitOnProfit!==undefined?!!o.exitOnProfit:true;
+  const trailing=o.trailing!==undefined?!!o.trailing:true;
+  const allowAdd=live?false:(o.allowAdd!==undefined?!!o.allowAdd:true);
+  const allowHedge=live?false:!!o.allowHedge;
   const review=!!o.review&&!live&&connected&&mode==="radar"&&!o.manage&&!o.filter;
-  return {symbol,mode,strategy,duration,lossLimit,amount,risk,review,filter:!!o.filter,manage:!!o.manage};
+  return {symbol,symbols,mode,strategy,duration,lossLimit,amount,risk,leverage,minLeverage,maxLeverage,
+    maxTotalMargin,maxTotalNotional,maxPositions,riskStyle,maxHoldMin,cooldownMin,autoPartialTp,exitOnProfit,
+    dynamicTp:o.dynamicTp===true,trailing,allowAdd,allowHedge,review,filter:!!o.filter,manage:!!o.manage};
 }
 function event(b,text){
-  b.events.unshift({time:Date.now(),text}); b.events.length=Math.min(b.events.length,60);
+  b.events.unshift({time:Date.now(),text}); b.events.length=Math.min(b.events.length,80);
 }
 function disable(b,msg){
   b.enabled=false;b.revision++;b.until=0;event(b,msg);
@@ -25,174 +181,655 @@ function active(b){
   return b.enabled&&!b.locked&&!b.fault&&(!b.until||Date.now()<b.until);
 }
 function arm(b,config){
-  if(b.position||b.locked||b.fault||b.enabled)throw Error("请先处理未完仓位、熔断或运行中的任务");
+  const listPos=ensurePositions(b);
+  if(listPos.length||b.locked||b.fault||b.enabled)throw Error("请先处理未完仓位、熔断或运行中的任务");
   b.losses=b.losses.filter(t=>Date.now()-t<86400000);
   if(b.losses.length>=(config.lossLimit??2))throw Error("当前连亏已达到所选阈值，请等待窗口结束");
   b.remaining=config.duration==="three"?3:config.duration==="once"?1:null;
-  b.config=config;b.note="";b.error=null;b.enabled=true;b.revision++;b.vote=null;b.advice=null;b.lastRequest=0;
+  const list=Array.isArray(config.symbols)&&config.symbols.length?config.symbols:[config.symbol];
+  b.config={...defaults,...config,symbol:list[0],symbols:[...list]};
+  b.declined={};b.note="";b.error=null;b.enabled=true;b.revision++;b.vote=null;b.advice=null;b.lastRequest=0;b.cooldownUntil=b.cooldownUntil||0;
   b.until=parseInt(config.duration)?Date.now()+parseInt(config.duration)*3600000:0;
-  event(b,"已启动 "+config.symbol+" · "+config.duration);
+  event(b,"已启动 "+list.join("/")+" · 杠杆 "+b.config.minLeverage+"–"+b.config.maxLeverage+"× · 总保证金≤"+b.config.maxTotalMargin+" · 风格:"+b.config.riskStyle+(b.config.maxHoldMin?" · 定时"+b.config.maxHoldMin+"分":"")+(b.config.exitOnProfit?" · 失效等回本平":""));
 }
-function finish(b,receipt){
+function finish(b,receipt,posId){
   if(!Number.isFinite(receipt.pnl))throw Error("损益异常");
-  const now=Date.now(), p=b.position;
-  b.history.unshift({symbol:p.symbol,strategy:p.strategy,dir:p.dir,entry:p.entry,opened:p.opened,time:now,...receipt});
+  const list=ensurePositions(b);
+  const idx=posId?list.findIndex(x=>x.id===posId):list.length===1?0:-1;
+  const p=list[idx];
+  if(!p)throw Error("未找到对应持仓");
+  const now=Date.now();
+  b.history.unshift({symbol:p.symbol,strategy:p.strategy,dir:p.dir,leverage:p.leverage||1,style:p.style||"normal",adds:p.adds||0,entry:p.entry,opened:p.opened,time:now,...receipt});
   b.history.length=Math.min(500,b.history.length);
   b.total=(b.total||0)+receipt.pnl;b.count=(b.count||0)+1;b.wins=(b.wins||0)+(receipt.pnl>0?1:0);
-  b.position=null;b.vote=null;b.lastRequest=0;b.revision++;
+  list.splice(idx,1);
+  b.position=list[0]||null;
+  b.vote=null;b.lastRequest=0;b.revision++;
   b.losses=receipt.pnl<0?[...b.losses.filter(t=>now-t<86400000),now]:[];
-  event(b,receipt.reason+" · "+receipt.pnl.toFixed(3)+" USDT");
+  if(receipt.pnl<0&&(b.config?.cooldownMin||0)>0){
+    b.cooldownUntil=now+b.config.cooldownMin*60000;
+    event(b,"亏损触发冷静期 · 暂停开新仓 "+b.config.cooldownMin+" 分钟");
+  }
+  event(b,(p.symbol?p.symbol+" ":"")+receipt.reason+" · "+receipt.pnl.toFixed(3)+" USDT");
   if(b.remaining>0)b.remaining--;
   if(b.losses.length>=(b.config.lossLimit??2)){b.locked=true;disable(b,"24 小时内连续 "+b.losses.length+" 单亏损，熔断等待手动解锁");}
   else if(b.config.duration==="three" && b.remaining===0)disable(b,"三单已结束");
-  else if(b.config.duration==="once")disable(b,"单笔已结束");
+  else if(b.config.duration==="once" && !list.length)disable(b,"单笔已结束");
 }
 function paperFill(p,raw,qty){
   const exit=raw*(1-p.dir*.0002);
   p.realized+=(exit-p.entry)*p.dir*qty-(p.entry+exit)*qty*.0005;
   p.qty=Math.max(0,p.qty-qty);
+  if(p.leverage>0)p.margin=(p.entry*p.qty)/p.leverage;
 }
-function paperExit(b,price,reason){
-  const p=b.position;
+function paperExit(b,price,reason,posId){
+  const p=findPos(b,posId);
+  if(!p)throw Error("没有模拟持仓");
   paperFill(p,price,p.qty);
-  finish(b,{pnl:p.realized,reason});
+  finish(b,{pnl:p.realized,reason},p.id);
 }
-function paperManage(b,m,range){
-  const p=b.position,d=p.dir;
+function paperManage(b,m,range,p){
+  const d=p.dir;
   const stop=d>0?range.low<=p.stop:range.high>=p.stop;
   const tp=d>0?range.high>=p.tp:range.low<=p.tp;
-  if(stop)paperExit(b,d*(m.price-p.stop)<0?m.price:p.stop,"模拟止损");
-  else if(tp)paperExit(b,p.tp,"模拟止盈");
+  if(stop){paperExit(b,d*(m.price-p.stop)<0?m.price:p.stop,"模拟止损",p.id);return true;}
+  if(tp){paperExit(b,p.tp,p.scratchMode?"策略失效 · 回本微盈平仓":"模拟止盈",p.id);return true;}
+  return false;
+}
+function isExpiredHold(p,now=Date.now()){
+  return !!(p&&p.holdUntil>0&&now>=p.holdUntil);
+}
+function applyAutoPartialTp(b,p,m){
+  if(!p||p.half||p.scratchMode||!p.autoPartialTp||!(p.risk>0)||!(p.qty>0))return false;
+  const prof=STYLE_PROFILES[p.style]||STYLE_PROFILES.normal;
+  const r=(m.price-p.entry)*p.dir/p.risk;
+  if(r<prof.beR)return false;
+  paperFill(p,m.price,p.qty/2);
+  p.half=true;
+  const be=p.entry*(1+p.dir*0.0012);
+  if(p.dir*(m.price-be)>0&&p.dir*(be-p.stop)>0){
+    p.origStop??=p.stop;
+    p.stop=be;
+  }
+  event(b,p.symbol+" 到达 "+r.toFixed(2)+"R · 自动分批止盈 50% 并推保本至 "+p.stop.toFixed(2));
+  return true;
+}
+// One extension after a partial fill. One contraction on a confirmed reversal.
+// Targets never cross the current quote or change the stop.
+function targetAdjustment(p,m){
+  const d=p.dir,c=m.context,atr=c?.atr,r=p.risk;
+  if(!atr||!(r>0)||p.aiLocked||p.scratchMode||p.pending||p.tpReduced||
+    d*(m.price-p.stop)<=0||d*(p.tp-m.price)<=0)return null;
+  const gain=d*(m.price-p.entry),room=d*(p.tp-m.price);
+  const gap=Math.max(atr*.35,m.price*.0015,(p.tick||0)*3);
+  if(gain>=.55*r&&c.h1===-d&&c.h4===-d&&room>2*gap)
+    return {price:m.price+d*gap,key:"tpReduced",reason:"双周期反向，收近止盈"};
+  if(!p.tpExtended&&p.half&&!c.hot&&c.h1===d&&c.h4===d&&gain>=r&&
+    d*(p.stop-p.entry)>0&&room>=gap&&room<=r*.6){
+    const step=Math.min(atr*.75,r*.5);
+    if(step>=(p.tick||0)*2&&step>0)return {price:p.tp+d*step,key:"tpExtended",reason:"已减仓且锁盈，顺势延伸目标"};
+  }
+  return null;
+}
+function applyTrailingStop(b,p,m){
+  if(!p||p.aiLocked||p.scratchMode||p.trailing===false||!(p.risk>0)||!(m?.context?.atr>0))return false;
+  const prof=STYLE_PROFILES[p.style]||STYLE_PROFILES.normal;
+  const d=p.dir,price=m.price,atr=m.context.atr;
+  const r=(price-p.entry)*d/p.risk;
+  if(r<prof.beR)return false;
+  const buffer=Math.max(atr*prof.atrBuf,price*prof.pctBuf);
+  let candidate=null,stage="";
+  if(r>=prof.trailR){
+    const rawTrail=price-d*buffer;
+    const cap=p.tp-d*atr*0.5;
+    candidate=d>0?Math.min(rawTrail,cap):Math.max(rawTrail,cap);
+    stage=prof.label+"锁盈追踪 ("+r.toFixed(2)+"R)";
+  }else{
+    const be=p.entry*(1+d*0.0015);
+    if(d*(price-be)>=buffer*0.75){
+      candidate=be;
+      stage=prof.label+"保本锁盈 ("+r.toFixed(2)+"R)";
+    }
+  }
+  if(candidate===null)return false;
+  if(d*(candidate-p.stop)>price*0.0005 && d*(price-candidate)>0){
+    const prev=p.stop;
+    p.origStop??=prev;
+    p.stop=candidate;
+    p.trailNote="防插针移动止损 · "+stage+" · 保留缓冲 "+buffer.toFixed(2)+"，SL "+prev.toFixed(2)+" → "+candidate.toFixed(2);
+    event(b,p.symbol+" "+p.trailNote);
+    return true;
+  }
+  return false;
+}
+function canScaleIn(b,p,m){
+  const prof=STYLE_PROFILES[p?.style]||STYLE_PROFILES.normal;
+  if(!p||p.aiLocked||p.scratchMode||!b.config?.allowAdd||(p.adds||0)>=prof.maxAdds)return false;
+  const c=m?.context;
+  if(!c||c.hot||c.h4!==p.dir||c.h1!==p.dir||!(c.atr>0)||!(p.risk>0))return false;
+  const r=(m.price-p.entry)*p.dir/p.risk;
+  if(r<prof.addR)return false;
+  if(Math.abs(m.price-c.ema)>c.atr*0.8)return false;
+  if(p.dir*(p.tp-m.price)<c.atr*1.2)return false;
+  if(Date.now()-(p.lastAddAt||p.opened)<1800000)return false;
+  const bud=budgetUsage(b);
+  if(bud.remainingMargin<1||bud.remainingNotional<5)return false;
+  return true;
+}
+function paperAdd(b,posId,m,fraction=0.5,reason="顺势滚仓加仓"){
+  const p=findPos(b,posId);
+  if(!p)throw Error("没有模拟持仓");
+  if(p.scratchMode)throw Error("本单已处于回本退出模式，不再加仓");
+  if((p.adds||0)>=3)throw Error("单笔最多加仓 3 次，控制总仓位风险");
+  const d=p.dir,fill=m.price*(1+d*.0002);
+  if(d*(p.tp-fill)<=0)throw Error("当前价格已越过止盈位，不适合加仓");
+  if(d*(fill-p.stop)<=0)throw Error("当前价格已越过止损位，不能加仓");
+  const lev=p.leverage||5;
+  const bud=budgetUsage(b);
+  const desiredQty=p.qty*Math.max(0.1,Math.min(1,Number(fraction)||0.5));
+  const capNotional=Math.min(bud.remainingNotional,bud.remainingMargin*lev,(b.config?.amount||150)*2.5-p.entry*p.qty);
+  if(capNotional<5)throw Error("已达本次总保证金或总名义金额上限，已阻止加仓");
+  const addQty=Math.min(desiredQty,capNotional/fill);
+  const addNotional=addQty*fill;
+  const addMargin=addNotional/lev;
+  if(!(addQty>0&&addMargin<=bud.remainingMargin+1e-6&&addNotional<=bud.remainingNotional+1e-6))
+    throw Error("超出本次总保证金或总名义金额上限，已阻止加仓");
+  const newQty=p.qty+addQty;
+  const newEntry=(p.entry*p.qty+fill*addQty)/newQty;
+  p.entry=newEntry;
+  p.qty=newQty;
+  p.initial=(p.initial||0)+addQty;
+  p.margin=(p.margin||0)+addMargin;
+  p.adds=(p.adds||0)+1;
+  p.lastAddAt=Date.now();
+  const be=newEntry*(1+d*0.0012);
+  if(d*(fill-be)>0&&d*(be-p.stop)>0){
+    p.origStop??=p.stop;
+    p.stop=be;
+  }
+  event(b,p.symbol+" "+reason+" #"+p.adds+" · 成交 "+fill.toFixed(2)+" · 追加保证金 "+addMargin.toFixed(2)+" · 新均价 "+newEntry.toFixed(2));
+  return p;
+}
+function updatePaperLevels(b,stop,tp,livePrice,posId){
+  const p=findPos(b,posId);
+  if(!p)throw Error("没有持仓");
+  const s=Number(stop),t=Number(tp),d=p.dir;
+  if(!(Number.isFinite(s)&&s>0&&Number.isFinite(t)&&t>0))throw Error("止损和止盈须为正数");
+  if(d>0?!(s<t):!(s>t))throw Error(d>0?"做多时止损须低于止盈":"做空时止损须高于止盈");
+  if(Number.isFinite(livePrice)&&livePrice>0){
+    if(d>0&&s>=livePrice)throw Error("做多止损须低于当前价，若要立即平仓请点「提前手动平仓」");
+    if(d>0&&t<=livePrice)throw Error("做多止盈须高于当前价，若要立即平仓请点「提前手动平仓」");
+    if(d<0&&s<=livePrice)throw Error("做空止损须高于当前价，若要立即平仓请点「提前手动平仓」");
+    if(d<0&&t>=livePrice)throw Error("做空止盈须低于当前价，若要立即平仓请点「提前手动平仓」");
+  }
+  const prevStop=p.stop,prevTp=p.tp;
+  p.origStop??=prevStop;p.origTp??=prevTp;
+  p.stop=s;p.tp=t;p.vote=null;
+  event(b,"人工修改 "+p.symbol+" · SL "+prevStop.toFixed(2)+" → "+s.toFixed(2)+" · TP "+prevTp.toFixed(2)+" → "+t.toFixed(2));
+  return p;
+}
+function setPositionLock(b,locked,posId){
+  const p=findPos(b,posId);
+  if(!p)throw Error("没有持仓");
+  p.aiLocked=!!locked;p.vote=null;
+  event(b,p.symbol+(p.aiLocked?" 已锁定 · AI 不准再改止盈止损或减仓/平仓":" 已解除锁定 · 允许 AI 随时按规则调整"));
+}
+function setPositionTrailing(b,trailing,posId){
+  const p=findPos(b,posId);
+  if(!p)throw Error("没有持仓");
+  p.trailing=!!trailing;
+  event(b,p.symbol+(p.trailing?" 已开启防插针移动止损":" 已关闭自动移动止损（保留固定止损）"));
+}
+function setPositionOptions(b,patch,posId){
+  const p=findPos(b,posId);
+  if(!p)throw Error("没有持仓");
+  const notes=[];
+  if(patch.maxHoldMin!==undefined){
+    const hm=parseHoldMin(patch.maxHoldMin);
+    p.maxHoldMin=hm;
+    p.holdUntil=hm>0?Date.now()+hm*60000:0;
+    notes.push(hm>0?"定时 "+hm+" 分钟后触发":"取消定时");
+  }
+  if(patch.autoPartialTp!==undefined){
+    p.autoPartialTp=!!patch.autoPartialTp;
+    notes.push(p.autoPartialTp?"开启 1R 自动分批止盈":"关闭自动分批止盈");
+  }
+  if(patch.exitOnProfit!==undefined){
+    p.exitOnProfit=!!patch.exitOnProfit;
+    notes.push(p.exitOnProfit?"开启失效等回本平仓":"关闭失效等回本平仓");
+  }
+  if(patch.scratchMode!==undefined){
+    if(patch.scratchMode) enterScratchMode(b,p,"人工挂回本微盈即走");
+    else exitScratchMode(b,p);
+  }
+  if(patch.trailing!==undefined){
+    p.trailing=!!patch.trailing;
+    notes.push(p.trailing?"开启防插针移损":"关闭自动移损");
+  }
+  if(patch.aiLocked!==undefined){
+    p.aiLocked=!!patch.aiLocked;p.vote=null;
+    notes.push(p.aiLocked?"锁定 AI 不准再改":"允许 AI 随时改");
+  }
+  if(patch.style!==undefined){
+    if(!STYLE_PROFILES[patch.style])throw Error("单仓风格无效");
+    p.style=patch.style;p.styleSource="单仓指定";
+    notes.push("单仓风格 → "+STYLE_PROFILES[patch.style].label);
+  }
+  if(notes.length)event(b,"单仓修改 "+p.symbol+" · "+notes.join(" · "));
+  return p;
+}
+function setAllowedSymbols(b,rawSymbols,live){
+  const list=normalizeSymbols({symbols:rawSymbols},live);
+  b.config={...b.config,symbol:list[0],symbols:list};
+  event(b,"更新允许开仓币种 · "+list.join("/"));
+}
+function updateRuntimeConfig(b,patch,live){
+  const next={...defaults,...b.config};
+  const maxCap=live?3:50;
+  if(patch.symbols!==undefined){
+    const list=normalizeSymbols({symbols:patch.symbols},live);
+    next.symbol=list[0];next.symbols=list;
+  }
+  if(patch.minLeverage!==undefined||patch.maxLeverage!==undefined||patch.leverage!==undefined){
+    const minL=patch.minLeverage!==undefined?Number(patch.minLeverage):next.minLeverage;
+    const maxL=patch.maxLeverage!==undefined?Number(patch.maxLeverage):(patch.leverage!==undefined?Number(patch.leverage):next.maxLeverage);
+    if(!Number.isInteger(minL)||!Number.isInteger(maxL)||minL<1||maxL>maxCap||minL>maxL)
+      throw Error(live?"实盘杠杆范围请填 1–3 倍整数且下限不高于上限":"模拟杠杆范围请填 1–50 倍整数且下限不高于上限");
+    next.minLeverage=minL;next.maxLeverage=maxL;
+    const targetLev=patch.leverage!==undefined?Number(patch.leverage):Math.round((minL+maxL)/2);
+    next.leverage=Math.max(minL,Math.min(maxL,Math.round(targetLev)));
+  }
+  if(patch.maxTotalMargin!==undefined){
+    const m=Number(patch.maxTotalMargin);
+    if(!(Number.isFinite(m)&&m>=1&&m<=(live?500:500000)))throw Error("总保证金上限超出范围");
+    next.maxTotalMargin=m;
+  }
+  if(patch.maxTotalNotional!==undefined){
+    const n=Number(patch.maxTotalNotional);
+    if(!(Number.isFinite(n)&&n>=5&&n<=(live?500:1000000)))throw Error("总名义金额上限超出范围");
+    next.maxTotalNotional=n;
+  }
+  if(patch.maxPositions!==undefined){
+    const mp=live?1:Number(patch.maxPositions);
+    if(!Number.isInteger(mp)||mp<1||mp>6)throw Error("最大同时持仓数请填 1–6 的整数");
+    next.maxPositions=mp;
+  }
+  if(patch.riskStyle!==undefined){
+    if(!RISK_STYLES.includes(patch.riskStyle))throw Error("风险风格设置无效");
+    next.riskStyle=patch.riskStyle;
+  }
+  if(patch.maxHoldMin!==undefined)next.maxHoldMin=parseHoldMin(patch.maxHoldMin);
+  if(patch.cooldownMin!==undefined)next.cooldownMin=parseCooldownMin(patch.cooldownMin);
+  if(patch.autoPartialTp!==undefined)next.autoPartialTp=!!patch.autoPartialTp;
+  if(patch.exitOnProfit!==undefined)next.exitOnProfit=!!patch.exitOnProfit;
+  if(patch.dynamicTp!==undefined)next.dynamicTp=patch.dynamicTp===true;
+  if(patch.trailing!==undefined)next.trailing=!!patch.trailing;
+  if(patch.allowAdd!==undefined)next.allowAdd=live?false:!!patch.allowAdd;
+  if(patch.allowHedge!==undefined)next.allowHedge=live?false:!!patch.allowHedge;
+  b.config=next;
+  event(b,"更新范围配置 · "+next.symbols.join("/")+" · 杠杆 "+next.minLeverage+"–"+next.maxLeverage+"× · 总保证金≤"+next.maxTotalMargin+" · 风格:"+next.riskStyle+(next.maxHoldMin?" · 定时"+next.maxHoldMin+"分":"")+(next.exitOnProfit?" · 失效等回本平":""));
 }
 function synthetic(m,dir){
   const risk=Math.max(m.price*.005,m.context.atr*1.5);
   if(risk>m.price*.04)throw Error("波动超出模拟安全范围");
-  return {id:"AI",dir,sl:m.price-dir*risk,tp:m.price+dir*risk*2,risk,end:Math.floor(Date.now()/900000)*900000};
+  return {id:"AI",dir,sl:m.price-dir*risk,tp:m.price+dir*risk*2,risk,end:Math.floor(Date.now()/900000)*900000,
+    rule:"AI 自主信号 · 波动止损 1.5×ATR（下限 0.5%）· 固定 2R 止盈"};
 }
-function paperOpen(b,m,q){
+function paperOpen(b,m,q,opts={}){
+  const list=ensurePositions(b);
+  const c={...defaults,...b.config};
   const d=q.dir,entry=m.price*(1+d*.0002),risk=(entry-q.sl)*d;
-  const qty=Math.min(b.config.amount/entry,b.config.risk/(risk+entry*.0015));
-  if(!(qty>0&&risk>0&&(q.tp-entry)*d>risk))throw Error("模拟剩余空间不足");
-  b.position={symbol:m.symbol,entry,dir:d,stop:q.sl,tp:q.tp,qty,initial:qty,realized:0,risk,
-    strategy:q.id,opened:Date.now(),checked:Date.now()};
-  event(b,"模拟开仓 "+q.id+" · "+entry.toFixed(2));
+  const style=resolveStyle(c,m,d,opts.aiStyle);
+  const prof=STYLE_PROFILES[style]||STYLE_PROFILES.normal;
+  const lev=resolveLeverage(c,style,opts.aiLev,false);
+  const bud=budgetUsage(b);
+  const effMaxNotional=Math.min(c.amount,bud.remainingNotional,bud.remainingMargin*lev);
+  if(effMaxNotional<5||bud.remainingMargin<0.5)throw Error("已达本次总保证金或总名义金额上限，暂停新开仓");
+  const riskBudget=c.risk*prof.riskMul;
+  const qty=Math.min(effMaxNotional/entry,riskBudget/(risk+entry*.0015));
+  if(!(qty>0&&risk>0&&(q.tp-entry)*d>risk))throw Error("模拟剩余空间或额度不足");
+  const notional=entry*qty;
+  const margin=notional/lev;
+  if(margin>bud.remainingMargin+1e-6||notional>bud.remainingNotional+1e-6)throw Error("超出本次总保证金或总名义金额上限");
+  const rule=q.rule||(q.tf?q.tf+" 策略信号入场 · 固定止损 / 止盈":"策略信号入场 · 固定止损 / 止盈");
+  const now=Date.now();
+  const holdMin=Number.isInteger(opts.aiHoldMin)&&(opts.aiHoldMin===0||(opts.aiHoldMin>=15&&opts.aiHoldMin<=10080))?opts.aiHoldMin:(c.maxHoldMin||0);
+  const pos={
+    id:"pos_"+now+"_"+m.symbol+"_"+list.length,
+    symbol:m.symbol,entry,dir:d,stop:q.sl,tp:q.tp,origStop:q.sl,origTp:q.tp,
+    qty,initial:qty,leverage:lev,margin,realized:0,risk,adds:0,
+    strategy:q.id,tf:q.tf||"",rule,style,styleSource:c.riskStyle==="auto"?(opts.aiStyle?"AI 判断":"本地规则"):"人工指定",
+    aiLocked:false,trailing:c.trailing!==false,autoPartialTp:!!c.autoPartialTp,
+    exitOnProfit:c.exitOnProfit!==false,scratchMode:false,scratchReason:"",
+    maxHoldMin:holdMin,holdUntil:holdMin>0?now+holdMin*60000:0,
+    adherence:"follow",opened:now,checked:now
+  };
+  list.push(pos);
+  b.position=list[0]||null;
+  event(b,"模拟开仓 "+m.symbol+" "+(d>0?"做多":"做空")+" "+lev+"× ["+prof.label+"] "+q.id+" · 均价 "+entry.toFixed(2)+" · 保证金 "+margin.toFixed(2)+" USDT"+(holdMin?" · 定时"+holdMin+"分":""));
+  return pos;
 }
-function permission(b,m,answer){
-  const p=b.position;
-  if(!p||!answer||!current(m)||Date.now()-answer.at>25000||answer.at<p.opened)return null;
+function permission(b,m,answer,pos){
+  const p=pos||findPos(b);
+  if(!p||p.aiLocked||!answer||!current(m)||Date.now()-answer.at>25000||answer.at<p.opened)return null;
   const act=answer.action,r=(m.price-p.entry)*p.dir/p.risk;
+  if(act==="scratch"&&(b.config.manage||b.config.mode==="smart")){p.vote=null;return "scratch"}
   if(act==="exit" && b.config.mode==="smart")return "exit";
   if(!b.config.manage&&b.config.mode!=="smart")return null;
-  if(!["protect","half"].includes(act)||r<1||p.dir*(p.entry* (1+p.dir*.001)-p.stop)<=0 && act==="protect"||
-     (act==="half"&&(p.half||r<1.2||p.step && p.qty<2*p.step))) { b.vote=null; return null; }
-  if(b.vote?.act===act && answer.at-b.vote.at>=240000 && answer.at-b.vote.at<=720000){
-    b.vote=null;return act;
+  if(!["protect","half"].includes(act)||r<1||p.dir*(p.entry*(1+p.dir*.001)-p.stop)<=0 && act==="protect"||
+     (act==="half"&&(p.half||r<1.2||p.step && p.qty<2*p.step))) { p.vote=null; return null; }
+  if(p.vote?.act===act && answer.at-p.vote.at>=240000 && answer.at-p.vote.at<=720000){
+    p.vote=null;return act;
   }
-  b.vote={act,at:answer.at};return null;
+  p.vote={act,at:answer.at};return null;
 }
 function failSafe(b,msg){
   b.fault=msg;disable(b,"执行锁定 · "+msg);
 }
 function buildRunner({save,snapshot,ask,api,range}){
   return async function run(b,live){
-    if(b.fault||b.locked)return;
+    if(b.fault||(live&&b.locked))return;
+    const listPos=ensurePositions(b);
     if(b.enabled && b.until && Date.now()>=b.until){disable(b,"授权已到期，停止新开仓");save();}
-    if(!b.enabled&&!b.position)return;
-    const rev=b.revision,c=b.config,p=b.position;
+    if((!b.enabled||b.locked)&&!listPos.length)return;
+    const rev=b.revision,c={...defaults,...b.config};
     const allowed=()=>active(b)&&rev===b.revision;
     if(live && c.mode==="smart")throw Error("实盘禁止纯 AI");
-    if(live && p){
-      const receipt=await api().reconcile(p);
-      if(receipt){finish(b,receipt);save();return;}
-    }
-    if(p && live && !allowed())return;
-    let m=await snapshot(c.symbol);
-    if(!current(m))throw Error("行情过期");
-    if(p && !live){
-      const extremes=await range(p,m);
-      if(b.position!==p)return;
-      paperManage(b,m,extremes);p.checked=m.at;
-      save(); if(!b.position)return;
-    }
-    if(!allowed())return;
-    const smart=c.mode==="smart";
-    const list=candidates(m,c);
-    const picks=list.filter(q=>b.used[c.symbol+":"+q.id]!==q.end);
-    if(!p&&!smart&&!picks.length){b.note="等待符合条件的新信号";return;}
-    if(p&&!smart&&!c.manage)return;
-    if(!p&&!smart&&m.context.hot){b.note="高波动，暂停开仓";return;}
-    const needs=smart||p||c.filter||c.mode==="pick";
-    let answer;
-    if(needs){
-      const cooldown=p||smart?300000:60000;
-      if(Date.now()-(b.lastRequest||0)<cooldown)return;
-      b.lastRequest=Date.now();
-      try{
-        answer=await ask(m,p?[]:picks,p,smart,(live?"live":"paper")+":"+c.symbol);
-      }catch{
-        b.note="AI 暂不可用，本地风控继续；跳过需要 AI 授权的动作";event(b,b.note);save();return;
-      }
-      if(!allowed()||b.position!==p)return;
-      b.advice=answer;b.note=answer.reason;save();
-      if(Date.now()-answer.at>25000)return;
-      m=await snapshot(c.symbol,true);
-      if(!allowed()||!current(m)||Date.now()-answer.at>25000)return;
-    }
-    if(p){
-      if(!live){
-        paperManage(b,m,{low:m.price,high:m.price});
-        if(!b.position){save();return;}
-      }else{
-        const closed=await api().reconcile(p);
-        if(closed){finish(b,closed);save();return;}
+
+    const snaps=new Map();
+    const getSnap=async(sym,force=false)=>{
+      if(!force&&snaps.has(sym))return snaps.get(sym);
+      const m=await snapshot(sym,force);
+      snaps.set(sym,m);return m;
+    };
+    const limitsPayload=()=>{
+      const bud=budgetUsage(b);
+      return {minLeverage:c.minLeverage,maxLeverage:c.maxLeverage,riskStyle:c.riskStyle,
+        maxHoldMin:c.maxHoldMin||0,autoPartialTp:!!c.autoPartialTp,exitOnProfit:c.exitOnProfit!==false,cooldownMin:c.cooldownMin||0,
+        remainingMargin:+bud.remainingMargin.toFixed(2),remainingNotional:+bud.remainingNotional.toFixed(2)};
+    };
+
+    // 1. Manage open positions (calm scratch-on-breakeven, time-stop, auto partial TP, anti-wick trailing, scale-in, AI review)
+    const unavailable=[];
+    for(const p of [...listPos]){
+      if(!listPos.includes(p))continue;
+      if(live){
+        const receipt=await api().reconcile(p);
+        if(receipt){finish(b,receipt,p.id);save();continue;}
         if(!allowed())return;
       }
-      const act=permission(b,m,answer);
-      if(!act){save();return;}
-      if(act==="exit"&&!live)paperExit(b,m.price,"AI 模拟退出");
+      let m,extremes;
+      try{
+        m=await getSnap(p.symbol);
+        if(!current(m))throw Error("行情过期");
+        if(!live)extremes=await range(p,m);
+      }catch(e){
+        if(live||listPos.length===1)throw e;
+        unavailable.push(p.symbol);
+        continue;
+      }
+      if(live&&!allowed())return;
+      if(!live){
+        if(!listPos.includes(p))continue;
+        if(paperManage(b,m,extremes,p)){save();continue;}
+        p.checked=m.at;
+        if(!allowed()){save();continue;}
+      }
+
+      // Already in calm Scratch Mode (waiting for breakeven/small profit): exit immediately once net-profitable
+      if(p.scratchMode && isNetProfitable(p,m.price)){
+        if(!live){paperExit(b,m.price,"策略失效 · 回本微盈平仓",p.id);save();continue;}
+        const receipt=await api().closeAll(p,save);
+        if(receipt)finish(b,{...receipt,reason:"策略失效 · 回本微盈平仓"},p.id);
+        save();continue;
+      }
+
+      // Local Time-Stop: if profitable (or exitOnProfit is OFF), close; if in drawdown and exitOnProfit is ON, enter calm Scratch Mode instead of panicking!
+      if(isExpiredHold(p)){
+        if(isNetProfitable(p,m.price) || !p.exitOnProfit){
+          const reason=isNetProfitable(p,m.price)?"定时到期 · 浮盈平仓":"定时到期自动平仓";
+          if(!live){paperExit(b,m.price,reason,p.id);save();continue;}
+          const receipt=await api().closeAll(p,save);
+          if(receipt)finish(b,{...receipt,reason},p.id);
+          save();continue;
+        }else if(!p.scratchMode){
+          const prevTp=p.tp;
+          enterScratchMode(b,p,"定时到期但当前浮亏，等反弹回本再走");
+          if(live && Math.abs(p.tp-prevTp)>1e-8){
+            const nextTp=p.tp;p.tp=prevTp;
+            await api().updateLevels(p,p.stop,nextTp,save);
+          }
+          save();
+        }
+      }
+
+      if(!live){
+        applyAutoPartialTp(b,p,m);
+        applyTrailingStop(b,p,m);
+        if(allowed()&&canScaleIn(b,p,m)){
+          try{paperAdd(b,p.id,m,0.5,"自动顺势滚仓");}catch{}
+        }
+        save();
+      }else{
+        if(!allowed())continue;
+        if(p.autoPartialTp&&!p.half&&!p.scratchMode&&!p.aiLocked&&(m.price-p.entry)*p.dir/p.risk>=(STYLE_PROFILES[p.style]||STYLE_PROFILES.normal).beR){
+          await api().intervene(p,"half",save);
+          event(b,p.symbol+" 实盘自动分批止盈 50% 并推保本");save();
+        }
+        if(!allowed())continue;
+        const prevStop=p.stop;
+        if(applyTrailingStop(b,p,m)){
+          const nextStop=p.stop;p.stop=prevStop;
+          await api().updateLevels(p,nextStop,p.tp,save);
+          save();
+        }
+      }
+      if(!allowed()||!listPos.includes(p))continue;
+      if(c.dynamicTp&&current(m)){
+        const change=targetAdjustment(p,m);
+        if(change&&change.price>0){
+          const old=p.tp;
+          if(live)await api().updateLevels(p,p.stop,change.price,save);
+          else p.tp=change.price;
+          p[change.key]=true;
+          event(b,p.symbol+" "+change.reason+" · "+old.toFixed(4)+" → "+p.tp.toFixed(4));save();
+          if(!allowed())continue;
+        }
+      }
+      if(p.aiLocked){b.note="已人工锁定，AI 不再改动；本地止盈止损继续守护";continue;}
+      const smart=c.mode==="smart";
+      if(!smart&&!c.manage)continue;
+      const lastAsk=p.lastAsk||p.opened||0;
+      if(Date.now()-lastAsk<300000)continue;
+      p.lastAsk=Date.now();
+      let answer;
+      try{
+        answer=await ask(m,[],p,smart,(live?"live":"paper")+":"+p.symbol+":"+p.id,limitsPayload());
+      }catch{
+        b.note="AI 暂不可用，本地风控继续；跳过需要 AI 授权的动作";event(b,b.note);save();continue;
+      }
+      if(!allowed()||!listPos.includes(p)||p.aiLocked)continue;
+      p.adherence=answer.adherence||"follow";
+      p.lastAdvice=answer;
+      b.advice=answer;
+      b.note=(p.adherence==="override"?"⚡ 大行情异动 · ":"✅ 遵循既定策略 · ")+answer.reason;
+      save();
+      if(Date.now()-answer.at>25000)continue;
+      m=await getSnap(p.symbol,true);
+      if(!allowed()||!current(m)||Date.now()-answer.at>25000||p.aiLocked)continue;
+      if(!live){
+        if(paperManage(b,m,{low:m.price,high:m.price},p)){save();continue;}
+      }else{
+        const closed=await api().reconcile(p);
+        if(closed){finish(b,closed,p.id);save();continue;}
+        if(!allowed()||p.aiLocked)continue;
+      }
+      if(!current(m)||Date.now()-answer.at>25000)continue;
+      if(Number.isInteger(answer.holdMin)&&answer.holdMin!==p.maxHoldMin){
+        p.maxHoldMin=answer.holdMin;
+        p.holdUntil=answer.holdMin>0?Date.now()+answer.holdMin*60000:0;
+        event(b,p.symbol+" AI 调整定时平仓 · "+(answer.holdMin>0?answer.holdMin+" 分钟":"取消定时"));
+      }
+      const act=permission(b,m,answer,p);
+      if(!act){save();continue;}
+      if(act==="scratch"||(act==="exit"&&p.exitOnProfit&&!isNetProfitable(p,m.price)&&p.adherence!=="override")){
+        if(isNetProfitable(p,m.price)){
+          if(!live)paperExit(b,m.price,"AI 判定策略失效 · 浮盈平仓",p.id);
+          else{const receipt=await api().closeAll(p,save);if(receipt)finish(b,{...receipt,reason:"AI 判定策略失效 · 浮盈平仓"},p.id);}
+        }else{
+          const prevTp=p.tp;
+          enterScratchMode(b,p,"AI 判定策略不奏效："+answer.reason);
+          if(live&&Math.abs(p.tp-prevTp)>1e-8){
+            const nextTp=p.tp;p.tp=prevTp;
+            await api().updateLevels(p,p.stop,nextTp,save);
+          }
+        }
+        save();continue;
+      }
+      if(act==="exit"&&!live)paperExit(b,m.price,"AI 模拟退出",p.id);
       else if(live)await api().intervene(p,act,save);
       else{
         if(act==="half"){paperFill(p,m.price,p.qty/2);p.half=true;}
-        p.stop=p.entry*(1+p.dir*.001);
+        const be=p.entry*(1+p.dir*.001);
+        if(p.dir*(be-p.stop)>0)p.stop=be;
       }
-      event(b,"干预 "+act);save();return;
+      event(b,p.symbol+" AI 干预 "+act);save();
+    }
+
+    // 2. Open new position if within maxPositions, not in loss cooldown, and within budget
+    if(unavailable.length)throw Error("行情暂不可用，暂停新开仓："+unavailable.join("/"));
+    // Open positions reserve one slot each until settlement decrements remaining.
+    if(b.remaining!=null&&listPos.length>=b.remaining)return;
+    const maxPos=live?1:Math.max(1,Math.min(6,Number(c.maxPositions)||1));
+    if(!allowed()||listPos.length>=maxPos)return;
+    if(b.cooldownUntil>Date.now()){
+      const left=Math.ceil((b.cooldownUntil-Date.now())/60000);
+      b.note="亏损冷静期剩余 "+left+" 分钟，暂停开新仓（现有持仓继续守护）";return;
+    }
+    const bud=budgetUsage(b);
+    if(!live&&(bud.remainingMargin<0.5||bud.remainingNotional<5)){
+      b.note="总保证金或总名义金额额度已用尽，仅守护现有持仓";return;
+    }
+    const smart=c.mode==="smart";
+    const pool=Array.isArray(c.symbols)&&c.symbols.length?c.symbols:[c.symbol];
+    const allowHedge=!live&&!!c.allowHedge;
+    const canOpenOn=(sym,dir,strat)=>{
+      for(const ex of listPos){
+        if(ex.symbol===sym){
+          if(ex.dir===dir && (ex.strategy===strat || !allowHedge))return false;
+          if(ex.dir!==dir && !allowHedge)return false;
+        }
+      }
+      return true;
+    };
+    let target=null,picks=[];
+    for(const sym of pool){
+      let m;
+      try{m=await getSnap(sym);}catch(e){if(pool.length===1&&!listPos.length)throw e;continue;}
+      if(!current(m)){if(pool.length===1&&!listPos.length)throw Error("行情过期");continue;}
+      if(!smart&&m.context.hot)continue;
+      if(smart){
+        if(!listPos.some(ex=>ex.symbol===sym&&!allowHedge)){target=m;break;}
+        continue;
+      }
+      const list=candidates(m,c).filter(q=>{
+        const key=sym+":"+q.id,skip=b.declined?.[key];
+        if(c.mode==="pick"&&skip?.end===q.end&&skip.regime===m.regime?.key)return false;
+        return b.used[key]!==q.end&&canOpenOn(sym,q.dir,q.id);
+      });
+      if(list.length){
+        const score=x=>c.mode==="pick"?adaptiveScore(x):x.score;
+        if(!target||score(list[0])>score(picks[0])){target=m;picks=list;}
+      }
+    }
+    if(!target){
+      if(!listPos.length)b.note=pool.length>1?"已扫描 "+pool.join("/")+"，暂无符合条件的新信号":"等待符合条件的新信号";
+      return;
+    }
+    let m=target;
+    const sym=m.symbol;
+    const needs=smart||c.filter||c.mode==="pick";
+    let answer;
+    if(needs){
+      const cooldown=smart?300000:60000;
+      if(Date.now()-(b.lastRequest||0)<cooldown)return;
+      b.lastRequest=Date.now();
+      try{
+        answer=await ask(m,picks,null,smart,(live?"live":"paper")+":"+sym,limitsPayload());
+      }catch{
+        b.note="AI 暂不可用，本地风控继续；跳过需要 AI 授权的动作";event(b,b.note);save();return;
+      }
+      if(!allowed()||listPos.length>=maxPos)return;
+      b.advice=answer;b.note=answer.reason;save();
+      if(Date.now()-answer.at>25000)return;
+      m=await getSnap(sym,true);
+      if(!allowed()||!current(m)||Date.now()-answer.at>25000)return;
+      if(!smart&&(target.regime?.key!==m.regime?.key||target.context.h1!==m.context.h1||target.context.h4!==m.context.h4||m.context.hot)){
+        b.note="行情已切换，放弃旧判断，等待重新复核";b.advice=null;save();return;
+      }
     }
     let q;
     if(smart){
       if(!["long","short"].includes(answer.action))return;
-      q=synthetic(m,answer.action==="long"?1:-1);
+      const dir=answer.action==="long"?1:-1;
+      if(!canOpenOn(sym,dir,"AI"))return;
+      q=synthetic(m,dir);
     }else{
-      if(needs && answer.action!=="allow"){for(const r of picks)b.used[c.symbol+":"+r.id]=r.end;save();return;}
+      if(needs&&answer.action!=="allow"){
+        for(const r of picks){
+          const k=sym+":"+r.id;
+          if(c.mode==="pick")(b.declined??={})[k]={end:r.end,regime:m.regime?.key};
+          else b.used[k]=r.end;
+        }
+        event(b,sym+" · AI 暂不入场 · "+answer.reason);save();return;
+      }
       const choice=needs?picks.find(x=>x.id===answer.id):picks[0];
       q=candidates(m,c).find(x=>x.id===choice?.id && x.end===choice.end && x.dir===choice.dir);
-      if(!q||!eligible(q,m.price))return;
+      if(!q||!eligible(q,m.price)||!canOpenOn(sym,q.dir,q.id)){
+        b.advice=null;b.note="原候选已失效，本次不入场";save();return;
+      }
     }
-    const key=c.symbol+":"+q.id;
-    if(!allowed()||b.used[key]===q.end)return;
+    const key=sym+":"+q.id;
+    if(!allowed()||b.used[key]===q.end||listPos.length>=maxPos)return;
     if(!smart&&m.context.hot){b.note="高波动，暂停开仓";return;}
+    if(!smart){
+      const stats=[1,3,7].map(d=>{const s=q.periods?.[d];return d+"天 "+(s?.n?s.n+"笔 "+s.win+"% "+s.net+"R":"无样本")});
+      b.note=(c.mode==="pick"?"AI 动态选择":c.mode==="fixed"?"手动指定":"规则择优")+" · "+(q.zh||q.id)+" · "+stats.join(" / ");
+      event(b,sym+" · "+b.note+(answer?.reason?" · "+answer.reason:""));
+    }
     b.used[key]=q.end;b.vote=null;b.lastRequest=0;
+    let openedPos=null;
     if(live){
-      const order={symbol:m.symbol,strategy:q.id,dir:q.dir,stop:q.sl,tp:q.tp,risk:q.risk};
-      const entered=await api().enter(order,q,c,()=>allowed()&&current(m),()=>{b.position=order;save()});
-      if(entered){order.risk=Math.abs(order.entry-order.stop);event(b,"已核准交易所成交及双保护单");}
-      else{b.position=null;event(b,"限价未成交，不追价");}
-    }else paperOpen(b,m,q);
+      const style=resolveStyle(c,m,q.dir,answer?.style);
+      const lev=resolveLeverage(c,style,answer?.leverage,true);
+      const holdMin=Number.isInteger(answer?.holdMin)?answer.holdMin:(c.maxHoldMin||0);
+      const now=Date.now();
+      const order={id:"live_"+now+"_"+m.symbol,symbol:m.symbol,strategy:q.id,dir:q.dir,stop:q.sl,tp:q.tp,origStop:q.sl,origTp:q.tp,
+        risk:q.risk,leverage:lev,style,styleSource:c.riskStyle==="auto"?(answer?.style?"AI 判断":"本地规则"):"人工指定",
+        aiLocked:false,trailing:c.trailing!==false,autoPartialTp:!!c.autoPartialTp,
+        exitOnProfit:c.exitOnProfit!==false,scratchMode:false,scratchReason:"",
+        maxHoldMin:holdMin,holdUntil:holdMin>0?now+holdMin*60000:0,adherence:"follow"};
+      const entered=await api().enter(order,q,c,()=>allowed()&&current(m),()=>{listPos.push(order);b.position=listPos[0];save()});
+      if(entered){order.risk=Math.abs(order.entry-order.stop);openedPos=order;event(b,"已核准交易所成交及双保护单");}
+      else{const idx=listPos.indexOf(order);if(idx>=0)listPos.splice(idx,1);b.position=listPos[0]||null;event(b,"限价未成交，不追价");}
+    }else openedPos=paperOpen(b,m,q,{aiLev:answer?.leverage,aiStyle:answer?.style,aiHoldMin:answer?.holdMin});
     save();
-    if(!live&&c.review&&b.position&&allowed()){
-      const opened=b.position;
+    if(!live&&c.review&&openedPos&&allowed()){
       b.advice=null;
       b.note="策略已模拟成交，AI 正在复核";
       try{
-        const advice=await ask(m,[],opened,false,"review:"+c.symbol);
-        if(!allowed()||b.position!==opened)return;
+        const advice=await ask(m,[],openedPos,false,"review:"+sym+":"+openedPos.id,limitsPayload());
+        if(!allowed()||!listPos.includes(openedPos))return;
+        openedPos.adherence=advice.adherence||"follow";
+        openedPos.lastAdvice=advice;
         b.advice=advice;
         b.note="模拟成交后复核 · 仅供参考";
       }catch{
-        if(!allowed()||b.position!==opened)return;
+        if(!allowed()||!listPos.includes(openedPos))return;
         b.note="AI 暂不可用，按本地策略继续模拟";
       }
       save();
     }
   };
 }
-module.exports={defaults,box,settings,active,arm,disable,finish,event,failSafe,buildRunner,permission,paperOpen,paperExit,synthetic};
+module.exports={targetAdjustment,ALL_SYMBOLS,LIVE_SYMBOLS,RISK_STYLES,STYLE_PROFILES,defaults,box,ensurePositions,findPos,budgetUsage,resolveStyle,resolveLeverage,breakevenExitPrice,isNetProfitable,enterScratchMode,exitScratchMode,settings,active,arm,disable,finish,event,failSafe,buildRunner,permission,paperOpen,paperExit,paperAdd,applyAutoPartialTp,applyTrailingStop,isExpiredHold,canScaleIn,updatePaperLevels,setPositionLock,setPositionTrailing,setPositionOptions,setAllowedSymbols,updateRuntimeConfig,synthetic};

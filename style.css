@@ -416,7 +416,7 @@ h3 {
 .strip b {
   font-size: 19px;
 }
-.strip button {
+.strip button:not(.primary) {
   padding: 4px 0;
   min-height: 30px;
   color: var(--green);
@@ -766,7 +766,7 @@ input {
   padding: 8px 3px;
   font-size: 13px;
 }
-.actions button:last-child {
+.actions button:not(.primary):last-child {
   color: var(--red);
 }
 #focus .text {
@@ -1065,7 +1065,7 @@ header {
 nav .active,
 .eyebrow,
 .text,
-.strip button,
+.strip button:not(.primary),
 .backdrop span:last-child,
 .ticketFoot small:last-child,
 .ticket.chosen .ticketFoot small {
@@ -1661,7 +1661,7 @@ summary {
 }
 
 .route {display:grid; gap:8px; margin-block:12px; font-size:14px; line-height:1.5; overflow-wrap:anywhere}
-.route > b,.route > button {color:var(--green);text-align:left}
+.route > b,.route > button:not(.primary) {color:var(--green);text-align:left}
 .route > .row {flex-wrap:wrap}
 
 .factorGrid {display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.88fr);align-items:center;gap:24px}
@@ -1912,3 +1912,9 @@ summary {
 .explain{font-size:14px;line-height:1.6;margin:8px 0}
 .explain summary{cursor:pointer;font-weight:550;padding:6px 0}
 .earlySetup{padding:10px 12px;border-left:3px solid #cf982d;background:#e8b02b10;font-size:14px;line-height:1.6}
+
+.entryCall{padding:14px 16px;background:color-mix(in srgb,#39be97 7%,transparent);border:1px solid #39be9750;border-radius:14px;margin:10px 0}
+.entryCall strong{display:block;font-size:16px;line-height:1.55}
+.entryQuotes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0;font-variant-numeric:tabular-nums}
+.entryQuotes b,.entryQuotes small,.entryCall>small{display:block;overflow-wrap:anywhere}
+.entryQuotes b{font-size:clamp(13px,2.4vw,17px)}

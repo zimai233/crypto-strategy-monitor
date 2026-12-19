@@ -324,16 +324,33 @@ async function reviewAI(held){
     target.textContent=a?[time(a.at),a.id,a.reason,a.watch].filter(Boolean).join(" · "):result.error||result.fallback||result.local;
   }catch{target.textContent=t("AI 暂不可用，保留本地引导。","AI unavailable. Use local guidance.")}
 }
+function entryAction(q,m,levels,active){
+  const d=q.dir,p=m.price;
+  if(!levels||d*(p-levels.sl)<=0||d*(levels.tp-p)<=0)
+    return '<strong class="entryInstruction">'+t("已越过保护位或目标，跳过本次入场。","Outside protective levels. Skip this entry.")+'</strong>';
+  const dir=d>0?t("做多","long"):t("做空","short");
+  const action=active?t("已有持仓，先管理当前订单，不重复开仓。","Manage the existing order before another entry."):
+    q.experimental?t("试验信号，仅供模拟观察。","Experimental signal. Paper only."):
+    t("现在有"+dir+"机会，策略提示立即"+dir+"。","Confirmed "+dir+" opportunity. Enter only inside the zone.");
+  const split=q.mode==="split", risk=Math.abs(p-levels.sl);
+  const first=risk<Math.abs(levels.tp-p)?p+d*risk:(p+levels.tp)/2;
+  return '<div class="entryCall" data-entry-end="'+q.end+'"><strong>'+action+'</strong>'+
+    '<div class="entryQuotes">'+metric(t("现价","Last"),num(p))+metric(t("止损离场","Stop"),'<span class="down">'+num(levels.sl)+'</span>')+
+    metric(q.mode==="supertrend"?t("参考目标","Reference"):t("止盈离场","Target"),'<span class="up">'+num(levels.tp)+'</span>')+'</div>'+
+    (split?'<small>'+t("先到 "+num(first)+" 减仓 "+prefs().closePct+"%，余仓再看目标。","Trim "+prefs().closePct+"% at "+num(first)+", then track the rest.")+'</small>':"")+
+    (q.mode==="supertrend"?'<small>'+t("趋势翻转时退出，参考目标不代表固定止盈。","Exit on a trend flip. Target for reference only.")+'</small>':"")+
+    '<small>'+t("离开下方区间或超过有效时间就跳过。","Skip outside the zone or after expiry.")+'</small></div>';
+}
 function decision(m, active) {
   const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
     hit = valid(q, m), note = entryNote(q,m), early=!hit&&earlyPlan(m,q), levels=hit&&styleLevels(styleFor(),referenceLevels(m.data[q.tf].bars.slice(0,-1),m.price,m.price,q.dir,q),m.price,q.dir);
-  return `${stylePicker()}<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? `<span class="${tone(q.dir)}">${entrySide(q)}</span>` : early?t("提前观察 · ","Early setup · ")+side(q.dir):note?.title ?? (q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal"))}</div><p>${strategyIntro(q)}</p></div>
- <strong class="entryInstruction">${hit ? t("先核对"+(q.dir>0?"做多":"做空")+"计划，价格离开 "+num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q))+" 就跳过。","Review the "+(q.dir>0?"long":"short")+" plan. Skip outside "+num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q))+".") : early?t("短线已满足提前条件，正式策略还在等收盘。","Early conditions met. The strategy still needs a close."):t("先不按该策略开仓，等 "+time(q.end+intervals[q.tf])+" 收盘后再核对。","Wait for the "+time(q.end+intervals[q.tf])+" close before reconsidering this setup.")}</strong>
+  return `${stylePicker()}<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? `<span class="${tone(q.dir)}">${levels?(active?t("已有持仓","Position open"):q.experimental?t("试验信号","Trial signal"):entrySide(q)):t("跳过入场","Skip entry")}</span>` : early?t("提前观察 · ","Early setup · ")+side(q.dir):note?.title ?? (q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal"))}</div><p>${strategyIntro(q)}</p></div>
+ ${hit?entryAction(q,m,levels,active):'<strong class="entryInstruction">'+(early?t("提前观察，尚未收盘确认。","Early setup. Await confirmation."):t("先不开仓，等 "+time(q.end+intervals[q.tf])+" 收盘确认。","Wait for the "+time(q.end+intervals[q.tf])+" close."))+'</strong>'}
  ${early?'<div class="earlySetup">'+t("提前试算区 ","Early zone ")+num(Math.min(early.line,early.limit))+" – "+num(Math.max(early.line,early.limit))+" · "+t("离开即失效，可能假突破。","Invalid outside. False breaks possible.")+button("earlyPlan",q.id,t("查看提前计划","Review early plan"),"outline")+'</div>':""}
  <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.preview?.level ?? q.level)}</b></div><div style="text-align:right"><small>${t("收盘方向", "Close bias")} · ${frameLabel(q)}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${detail(t("退出方式", "Exit method"), exitLabel(q))}
- ${early ? detail(t("提前止损 / 止盈","Early SL / TP"),num(early.sl)+" / "+num(early.tp)) : hit ? detail(q.mode === "supertrend" ? t("止损 / 参考", "Stop / reference") : t("止损 / 试算目标", "Stop / preview TP"), num(q.sl) + " / " + num(levels?.tp ?? q.tp)) : entryDistance(q,m)}
+ ${early ? detail(t("提前止损 / 止盈","Early SL / TP"),num(early.sl)+" / "+num(early.tp)) : hit ? "" : entryDistance(q,m)}
  ${hit ? detail(t("入场区间","Entry zone"),num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q)))+detail(t("最晚有效至","Expires by"),time(entryDeadline(q))) : detail(q.tf+t(" 正式确认", " entry check"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
  ${aiReviewButton()}<div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
 }
@@ -1478,6 +1495,8 @@ function tick() {
     }
   }
   const q = market[sym]?.rows?.find((q) => q.id === selected[sym]);
+  const call=$("[data-entry-end]");
+  if(call?.dataset?.entryEnd&&page==="home"&&q&&(!valid(q,market[sym])||q.end!==+call.dataset.entryEnd))render();
   if (q && $("#timer"))
     $("#timer").textContent = countdown(q.end + intervals[q.tf] - Date.now());
 }

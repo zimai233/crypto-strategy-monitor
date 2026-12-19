@@ -430,7 +430,7 @@ function showModule(id) {
   }
   if(id==="studio"){
     const symbol=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"].includes(sym)?sym:"BTCUSDT";
-    window.open("http://127.0.0.1:8787/studio.html?pair="+symbol,"_blank","noopener,noreferrer");
+    window.open("http://127.0.0.1:8787/studio.html?pair="+symbol+(sym===symbol&&!useOKX?"&rule="+encodeURIComponent(selected[sym]):""),"_blank","noopener,noreferrer");
     return;
   }
   if (id === "simulation") {

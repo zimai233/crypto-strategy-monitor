@@ -825,3 +825,18 @@ test("every base strategy has a plain-language explanation in both languages",()
   for(const id of ids)assert.ok(ui.strategyIntro({id}).length>10,id);
  }
 });
+
+test("entry instructions show exact exits, suppress duplicate and experimental orders",()=>{
+ const src=fs.readFileSync(__dirname+"/app.js","utf8");
+ const ui={t:x=>x,num:String,prefs:()=>({closePct:50}),metric:(k,v)=>k+v};
+ vm.runInNewContext(src.slice(src.indexOf("function entryAction"),src.indexOf("function decision(")),ui);
+ for(const dir of [1,-1]){
+  const q={dir,mode:"split"},m={price:100},levels={sl:100-dir*2,tp:100+dir*3};
+  const html=ui.entryAction(q,m,levels,null);
+  assert.match(html,dir>0?/立即做多/:/立即做空/);assert.ok(html.includes(String(levels.tp))&&html.includes(String(levels.sl)));
+  assert.ok(html.includes("先到 "+(100+dir*2)));
+  assert.doesNotMatch(ui.entryAction(q,m,levels,{}),/立即/);
+  assert.doesNotMatch(ui.entryAction({...q,experimental:true},m,levels,null),/立即/);
+  assert.doesNotMatch(ui.entryAction(q,{price:levels.tp},levels,null),/立即/);
+ }
+});

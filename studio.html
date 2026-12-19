@@ -1,11 +1,14 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI 策略台 · 合约小雷达</title><link href="studio.css" rel="stylesheet"><script defer src="studio.js?v=4"></script></head>
+<title>AI 策略台 · 合约小雷达</title><link href="studio.css?v=12" rel="stylesheet"><script defer src="studio.js?v=12"></script></head>
 <body><header><div class="wrap row"><a href="index.html">‹ 盯盘</a><strong>AI 策略台</strong><span id="health">连接本机…</span></div></header>
 <main class="wrap">
 <div id="alert" role="alert" hidden></div>
-<div class="row intro"><div><small>BINANCE · USDT 永续</small><h1>模拟与实盘跟单</h1></div><button id="configure">连接 AI</button></div>
-<p id="oldAI" hidden>当前是旧版服务。请在任务结束、没有持仓时重启本地服务，才能启用新版 AI 设置。</p>
+<div id="oldAI" class="upgradeBanner" hidden>
+  <strong>检测到本机服务仍在运行旧版本</strong>：新版的定时平仓、自动分批止盈、亏损冷静期、单仓定制及币安实盘增强需要加载新版后端。<br>
+  现有任务仍使用旧规则。等任务结束、全部空仓并清除暂存密钥后，再运行 <code>.\restart-local.ps1</code>。
+</div>
+<div class="row intro"><div><small>BINANCE · USDT 永续</small><h1>交易托管</h1></div><button id="configure">连接 AI</button></div>
 <section id="keys" hidden>
 <h2 id="providerTitle">连接 DeepSeek</h2>
 <p>观察和模拟只需这一把密钥。仅在本机填写，后端重启后需重新输入。</p>
@@ -15,7 +18,6 @@
 <details><summary>高级设置 · 更换模型</summary>
 <label>服务商<select id="provider"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option></select></label>
 <label>模型名称<input id="model" value="deepseek-flash"></label>
-
 <p>按需复核，重复请求会合并。用量只做统计，模型服务商仍会按实际使用计费。</p>
 <p>使用支持 JSON 的模型，修改时需要重新输入对应服务商的密钥。</p>
 <button id="clear">清除全部密钥</button></details>
@@ -25,42 +27,163 @@
 <label>Secret<input id="bsecret" type="password" autocomplete="off"></label>
 <button id="saveBinance">暂存币安密钥</button>
 <p>密钥暂存不启动交易。未完成实盘订单时禁止换密钥。</p></details></section>
-<section>
+
+<section class="ticker">
 <div class="row"><select id="symbol" aria-label="分析标的"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option></select>
 <strong id="price">—</strong><button id="review">AI 复核</button></div>
-<p id="local">正在读取币安…</p><div id="advice" class="callout">本地规则持续盯盘。AI 观察建议不会下单。</div>
+<details class="observe"><summary>行情分析与 AI 复核</summary><p id="local">正在读取币安…</p><div id="advice" class="callout">本地规则持续盯盘。AI 观察建议不会下单。</div>
 <label class="check"><input type="checkbox" id="autoReview">仅此页可见时，新信号或顺势回踩自动复核 · 只观察</label>
-<div class="row"><small id="cost"></small><small id="updated"></small></div></section>
+<div class="row"><small id="cost"></small><small id="updated"></small></div></details></section>
+
 <div class="tabs"><button data-tab="paper" class="active">模拟盘 <span id="ps"></span></button><button data-tab="live">实盘 <span id="ls"></span></button></div>
+
 <section>
 <div class="row"><h2 id="title"></h2><strong id="status"></strong></div>
-<div id="banner" class="callout"></div><div id="summary" class="metrics"></div>
-<p id="activeCfg"></p><div id="pos"></div><p id="last"></p>
+<div id="summary" class="metrics"></div>
 <div id="runControls" class="actions" hidden>
-<button id="stop">停止新开仓与 AI 干预</button><button id="settle">模拟平仓</button><button id="unlock">手动解除熔断</button><button id="reconcile">核对实盘异常</button></div>
-<p id="legacy" hidden>本机服务仍在运行旧版本。保留原跟单模式，熔断固定为 2 笔。请在任务结束且没有持仓时重启本地服务，再启动新版跟单。重启后需重新填写密钥。</p>
-<div id="setup" hidden>
-<div id="quick"><button class="accent" id="quickStart">一键模拟跟单</button><p id="quickHint"></p></div>
-<button id="connectLive" hidden>连接币安 · 填写 API Key 和 Secret</button>
-<details id="tuning"><summary>跟单设置 · 策略、金额、时长及熔断</summary>
-<div class="cols"><label>决策模式<select id="mode"></select></label>
-<label>授权时长<select id="duration"><option value="once">做完一单停止</option><option value="three">做完三单停止</option><option value="1h">1 小时</option><option value="4h">4 小时</option><option value="24h">24 小时</option><option value="always">持续运行至手动停止</option></select></label>
-<label>每单名义金额上限 · USDT<input type="number" id="amount" value="150"></label>
-<label>单笔预估亏损上限 · USDT<input type="number" id="risk" value="3"></label>
-<label>24 小时连续亏损熔断 · 笔<input id="lossLimit" type="number" min="1" max="10" step="1" value="2"></label></div>
-<label id="fixedLabel">固定策略<select id="strategy"></select></label>
-<p id="explain"></p>
-<label class="check"><input id="filter" type="checkbox">AI 过滤入场，未明确放行就跳过</label>
-<label class="check"><input id="manage" type="checkbox">允许 AI 收紧止损、减仓一次（最多一半）</label>
-<p id="constraints">止损与目标按规则固定。AI 干预需连续两轮同意，保护至少盈利 1R，减半至少 1.2R。不会加仓、反手或放宽止损。</p>
-<div class="actions"><button class="accent" id="start">按设置启动模拟</button><button id="sampleLong">演练做多</button><button id="sampleShort">演练做空</button></div>
-<p>达到设定连亏笔数即锁定，各账户独立计数，需手动解锁并重新启动。到期停止新开仓与 AI 干预，不强平。一次只持有一笔。自动跟单使用固定止盈。</p></details>
+<button id="stop">停止托管 · 保留保护单</button><button id="settle" class="danger">模拟平仓</button><button id="unlock">手动解除熔断</button><button id="reconcile">核对实盘异常</button></div>
+<div id="host" hidden>
+  <div class="hostHead"><div><small id="hostPair"></small><h2>AI 自动托管</h2></div><button id="hostStart" class="accent">启动模拟</button></div>
+  <div class="hostFlow"><div><b>01　选策略</b><small>按行情和近期战绩择优</small></div><div><b>02　等入场</b><small>AI 放行后复核价格</small></div><div><b>03　管持仓</b><small>减半、移止损、调止盈</small></div></div>
+  <p id="hostRisk"></p>
+  <div class="hostFoot"><small id="hostHelp"></small><button id="customize" aria-expanded="false">自定义设置</button></div>
 </div>
+<div id="banner" class="callout"></div>
+
+<!-- Collapsed Scope Bar shown AFTER starting / when positions exist -->
+<div class="scopeBar" id="scopeBar" hidden>
+  <div class="scopeBarTop">
+    <div>
+      <small class="scopeLabel">本次开单范围（运行中已收起 · 每单仍可在下方卡片单独调整）</small>
+      <div id="scopePills" class="scopePills"></div>
+    </div>
+    <button type="button" id="toggleEditScope" class="accent">修改设置</button>
+  </div>
+  <div id="cooldownNote" class="cooldownPill" hidden></div>
+  <div class="budgetBars" id="scopeBudgetBars"></div>
+</div>
+
+<!-- Unified Setup & Edit Panel: Expanded BEFORE starting; Collapsed into Edit Mode AFTER starting -->
+<div class="runtimePanel" id="runtimePanel">
+  <div class="runtimeHead">
+    <strong id="panelHeading">选择交易范围和策略</strong>
+    <div class="actions" id="editScopeActions" hidden>
+      <button type="button" id="saveRuntime" class="accent">保存范围修改（不中断持仓）</button>
+      <button type="button" id="closeEditScope">收起</button>
+    </div>
+  </div>
+
+  <div class="panelBlock">
+    <small class="blockTitle">1. 允许交易币种与风险风格</small>
+    <div class="symbolChips" id="symbolChecks">
+      <label class="chipCheck"><input type="checkbox" value="BTCUSDT" checked><span>BTCUSDT</span></label>
+      <label class="chipCheck"><input type="checkbox" value="ETHUSDT"><span>ETHUSDT</span></label>
+      <label class="chipCheck"><input type="checkbox" value="SOLUSDT"><span>SOLUSDT</span></label>
+      <label class="chipCheck"><input type="checkbox" value="BNBUSDT"><span>BNBUSDT</span></label>
+    </div>
+    <div class="styleBar">
+      <div class="styleSeg" id="riskStyleSeg">
+        <button type="button" data-style="conservative">🛡️ 保守</button>
+        <button type="button" data-style="normal" class="on">⚖️ 正常</button>
+        <button type="button" data-style="aggressive">🔥 激进</button>
+        <button type="button" data-style="auto">🤖 让 AI 判断</button>
+      </div>
+      <small id="riskStyleDesc">正常：取允许杠杆中位，1.0R 锁保本，1.5R 启动防插针移损，1.0R 顺势滚仓。</small>
+    </div>
+  </div>
+
+  <div class="panelBlock">
+    <small class="blockTitle">2. 杠杆与资金硬边界（本次开单范围）</small>
+    <div class="runtimeGrid">
+      <label>允许杠杆范围（模拟 1–50× / 实盘 1–3×）
+        <div class="levRange">
+          <input type="number" id="minLeverage" min="1" max="50" step="1" value="1" aria-label="最小杠杆">
+          <span>~</span>
+          <input type="number" id="maxLeverage" min="1" max="50" step="1" value="10" aria-label="最大杠杆">
+        </div>
+      </label>
+      <label>本次总保证金上限 · USDT<input type="number" id="maxTotalMargin" min="1" max="500000" step="any" value="100"></label>
+      <label>本次总名义金额上限 · USDT<input type="number" id="maxTotalNotional" min="5" max="1000000" step="any" value="500"></label>
+    </div>
+    <div class="budgetBars" id="budgetBars"></div>
+    <div class="runtimeGrid">
+      <label>最大同时持仓数（1–6 单）<input type="number" id="maxPositions" min="1" max="6" step="1" value="3"></label>
+      <label>默认参考杠杆（范围内生效）<input type="number" id="leverage" min="1" max="50" step="1" value="5"></label>
+      <label>每单名义金额上限 · USDT<input type="number" id="amount" value="150"></label>
+    </div>
+  </div>
+
+  <div class="panelBlock">
+    <small class="blockTitle">3. 本地增强能力（AI 与人工均可在外部定时/协同控制）</small>
+    <div class="runtimeGrid">
+      <label>默认单仓定时平仓（超时自动平）
+        <select id="maxHoldMin">
+          <option value="0">不限时（靠止盈止损）</option>
+          <option value="30">30 分钟</option>
+          <option value="60">1 小时</option>
+          <option value="120">2 小时</option>
+          <option value="240" selected>4 小时</option>
+          <option value="720">12 小时</option>
+          <option value="1440">24 小时</option>
+        </select>
+      </label>
+      <label>亏损冷静期（亏后暂停开新仓）
+        <select id="cooldownMin">
+          <option value="0">关闭冷静期</option>
+          <option value="15" selected>15 分钟</option>
+          <option value="30">30 分钟</option>
+          <option value="60">1 小时</option>
+          <option value="120">2 小时</option>
+        </select>
+      </label>
+      <label>24 小时连续亏损熔断 · 笔<input id="lossLimit" type="number" min="1" max="10" step="1" value="2"></label>
+    </div>
+    <div class="runtimeChecks">
+      <label class="check"><input type="checkbox" id="exitOnProfit" checked>失效单不恐慌割肉（定时到期或策略不奏效且浮亏时，转为「等回本/微盈平仓」，原硬止损兜底）</label>
+      <label class="check"><input type="checkbox" id="autoPartialTp" checked>自动分批止盈（到达保本 R 时自动平 50% 锁利 + 止损推保本）</label>
+      <label class="check"><input type="checkbox" id="dynamicTp">自动调整止盈 · 顺势且减仓锁利后延伸一次，反转时收近一次</label>
+      <label class="check"><input type="checkbox" id="trailing" checked>防插针实时移动止损（保留 ATR 防扫损缓冲，实盘开启 priceProtect）</label>
+      <label class="check"><input type="checkbox" id="allowAdd" checked>允许顺势滚仓 / 加仓（总资金不超上限）</label>
+      <label class="check"><input type="checkbox" id="allowHedge">允许同时开多单和空单（多空双开，须各自有合格策略信号）</label>
+    </div>
+  </div>
+
+  <div class="panelBlock" id="preStartBlock">
+    <small class="blockTitle">4. 信号决策、授权周期与 AI 权限</small>
+    <div class="runtimeGrid">
+      <label>决策模式<select id="mode"></select></label>
+      <label>授权时长<select id="duration"><option value="once">做完一单停止</option><option value="three" selected>做完三单停止</option><option value="1h">1 小时</option><option value="4h">4 小时</option><option value="24h">24 小时</option><option value="always">持续运行至手动停止</option></select></label>
+      <label>单笔预估亏损上限 · USDT<input type="number" id="risk" value="3"></label>
+    </div>
+    <label id="fixedLabel">固定策略<select id="strategy"></select></label>
+    <div id="fixedTools" hidden><button id="followWatch" type="button">沿用盯盘入场策略</button><p id="fixedStats"></p></div>
+    <p id="explain"></p>
+    <div class="runtimeChecks">
+      <label class="check"><input id="filter" type="checkbox">AI 过滤入场（开仓前由 AI 复核，未明确放行就跳过）</label>
+      <label class="check"><input id="manage" type="checkbox">允许 AI 持仓管理（收紧止损、建议减半、调整单仓定时平仓）</label>
+    </div>
+    <small id="symbolHint">填完上方所有设置后点击启动；开单后上方设置会自动折叠为「修改」模式，且每一单都可单独修改止盈止损、定时平仓和 AI 权限。</small>
+    <button id="connectLive" hidden>连接币安 · 填写 API Key 和 Secret</button>
+    <div class="actions launchActions" id="launchBar">
+      <button class="accent" id="start">按当前设置启动模拟</button>
+      <button id="sampleLong">演练做多</button>
+      <button id="sampleShort">演练做空</button>
+    </div>
+  </div>
+</div>
+
+<div id="posList"></div>
+<p id="last"></p>
+<div id="adviceCard" class="adviceBox" hidden></div>
+<p id="legacy" hidden>本机服务仍在运行旧版本。请在任务结束时重启本地服务再启用新版功能。</p>
 <details><summary>执行日志与已平仓记录</summary><div id="log"></div><div id="history"></div></details>
 </section>
-<section><div class="row"><h2>候选策略</h2><small>近 7 天 · 固定止盈止损</small></div>
-<p>排除实验策略。择优要求至少 5 笔已平仓、净 R 为正，结合胜率下界与最大回撤排序。R 表示初始止损风险。历史回放不包含 AI、实盘滑点或实时入场过滤。</p>
-<div class="scroll"><table><thead><tr><th>策略</th><th>信号</th><th>胜 / 总</th><th>净 R</th><th>回撤 R</th><th>历史</th></tr></thead><tbody id="rows"></tbody></table></div>
+
+<section><div class="row"><h2>策略与行情</h2><strong id="bias"></strong></div>
+<div class="row"><label>回测窗口<select id="period"><option value="1">近 24 小时</option><option value="3">近 3 天</option><option value="7" selected>近 7 天</option></select></label>
+<label>比较止盈方式<select id="exitView"><option value="fixed">懒人固定</option><option value="split">分批止盈</option><option value="supertrend">超级趋势跟踪</option></select></label></div>
+<p>多空仅表示入场信号。✓ 表示近 7 天固定目标至少 5 笔且净 R 为正，具备自动择优资格。试验策略只供观察。上方筛选只影响回测展示，执行仍用跟单设置。1R 是初始止损风险，回测扣除 0.1% 往返成本，未计滑点或 AI 干预。</p>
+<div class="scroll"><table><thead><tr><th>策略</th><th>信号</th><th>与行情</th><th>胜率 · 样本</th><th>净 R</th><th>回撤 R</th><th>历史</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="replay"></div></section>
 <footer>本机服务 · 127.0.0.1:8787 · 关网页不停止任务。进程退出、断电、系统睡眠会中断监控。请始终在交易所核对真实订单。</footer>
 </main></body></html>

@@ -26,6 +26,51 @@ function quality(s){
   const lower=(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n);
   return lower*100 + Math.min(8,s.net/n*5)-s.dd*2;
 }
+const windows=[1,3,7];
+function summarize(s){
+  const n=s?.n||0;
+  return {n,w:s?.w||0,win:n?+(100*s.w/n).toFixed(1):null,net:+(s?.net||0).toFixed(3),dd:+(s?.dd||0).toFixed(3)};
+}
+function regime(data,context){
+  // Closed candles only. Efficiency compares net movement with distance travelled.
+  const closes=data["1h"].bars.slice(-26,-1).map(b=>b.c);
+  const classify=a=>{
+    let travel=0;
+    for(let i=1;i<a.length;i++)travel+=Math.abs(a[i]-a[i-1]);
+    const move=a.at(-1)-a[0],eff=travel?Math.abs(move)/travel:0;
+    const key=eff>=.55&&Math.abs(move)>=1.5*context.atr?(move>0?"up":"down"):eff<=.3?"range":"mixed";
+    return {key,eff:+eff.toFixed(2)};
+  };
+  const recent=classify(closes.slice(-13)),prior=classify(closes.slice(0,13));
+  return {...recent,previous:prior.key,changed:prior.key!==recent.key};
+}
+function family(q){
+  const id=q.baseId||q.id;
+  if(["fake_2b","boll_rev","night_owl","lab_range","lab_wick"].includes(id))return "reversal";
+  if(["volume","breakout","inside","turtle_donchian","swing_channel","lab_drive","lab_squeeze","lab_retest"].includes(id))return "breakout";
+  return "trend";
+}
+function fit(q,r){
+  if(!r||r.key==="mixed")return "neutral";
+  if(r.key==="range")return family(q)==="reversal"?"match":"neutral";
+  return (r.key==="up"?1:-1)===q.dir?"match":"against";
+}
+function enrich(q,history,r){
+  const periods={},exits={};
+  for(const days of windows){
+    const s=history[days][q.id];
+    periods[days]=summarize(s);
+    for(const [mode,v] of Object.entries(s?.variants||{})){
+      (exits[mode]??={})[days]=summarize(v);
+    }
+  }
+  return {...q,periods,exits,family:family(q),fit:fit(q,r)};
+}
+function adaptiveScore(q){
+  const s=q.periods?.[3];
+  const recent=s?.n?Math.max(-1,Math.min(1,s.net/s.n))*Math.min(1,s.n/4):0;
+  return q.score+(q.fit==="match"?12:q.fit==="against"?-18:0)+8*recent;
+}
 function ranked(rows,stats){
   return rows.filter(q=>!q.experimental).map(q=>{
     const s=stats[q.id];
@@ -61,14 +106,20 @@ async function readMarket(symbol,force=false){
   const rows=engine.scanFrames.flatMap(tf=>engine.scan(data,tf,data[tf].bars.length-2));
   // Compare only the same fixed SL/TP exit policy the executor uses.
   const modes=Object.fromEntries(rows.map(q=>[q.id,"fixed"]));
-  const stats=prev?.data["15m"].bars.at(-1).t===data["15m"].bars.at(-1).t?prev.stats:engine.backtest(data,7,{modes});
+  const same=prev?.data["15m"].bars.at(-1).t===data["15m"].bars.at(-1).t;
+  const history=same?prev.history:Object.fromEntries(windows.map(days=>[days,engine.backtest(data,days,{modes})]));
+  const stats=history[7];
+  m.history=history;
+  m.regime=regime(data,m.context);
   for(const q of rows){
     q.mode="fixed";
     engine.refreshEntry(q,m);
     const prior=prev?.rows.find(p=>p.id===q.id&&p.end===q.end);
     if(prior?.expired) q.expired=true;
   }
-  m.rows=ranked(rows,stats);m.stats=stats;
+  const enriched=rows.map(q=>enrich(q,history,m.regime));
+  m.rows=ranked(enriched,stats);m.stats=stats;
+  m.board=m.rows.concat(enriched.filter(q=>q.experimental));
   caches.set(symbol,m);
   return m;
 }
@@ -76,6 +127,8 @@ function candidates(m,config){
   const pool=m.rows.filter(q=>Number.isFinite(q.score));
   const rows=config.mode==="fixed"?m.rows.filter(q=>q.id===config.strategy):
     config.mode==="best"?pool.slice(0,1):pool;
-  return rows.filter(q=>eligible(q,m.price)).slice(0,4);
+  const active=rows.filter(q=>eligible(q,m.price));
+  if(config.mode==="pick")active.sort((a,b)=>adaptiveScore(b)-adaptiveScore(a));
+  return active;
 }
-module.exports={root,publicGet,snapshot,eligible,current,candidates,quality,ranked,engine};
+module.exports={root,publicGet,snapshot,eligible,current,candidates,quality,ranked,engine,regime,enrich,adaptiveScore};
