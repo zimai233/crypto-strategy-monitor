@@ -347,3 +347,27 @@ body[data-view=simple] #training{display:none}
 #training .actions{flex-wrap:wrap}
 #training small{overflow-wrap:anywhere}
 #trainResults small{margin:6px 0}
+
+#allocation,#btcAudit{margin:14px 0;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+#allocation small,#btcAudit small,#budgetSummary small{display:block;line-height:1.6}
+#allocationFields,#horizons{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+#allocationFields label{margin:0;min-width:0}
+#allocationFields input{width:100%;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+#horizons button{text-align:left;padding:12px 14px;white-space:normal;line-height:1.5}
+#horizons button[aria-pressed=true]{border-color:#40bea1;background:#133d35;color:#adf2d9}
+#allocationPreview,#sceneBasis,#budgetSummary{overflow-wrap:anywhere}
+#btcAudit .row,#allocation .row{flex-wrap:wrap;gap:8px}
+#btcAudit details,#allocation details{margin:10px 0 0}
+#btcAudit summary,#allocation summary{font-size:13px}
+#btcAudit p{margin:9px 0;font-weight:600;line-height:1.55}
+#routeDecision[data-paused=true]{color:var(--warn)}
+#budgetSummary:not([hidden]){padding:12px 0}
+#routeLog .pairItem{font-size:13px}
+@media(max-width:540px){
+ #allocation,#btcAudit{padding:12px}
+ #horizons,#allocationFields{gap:7px}
+ #horizons button{padding:10px}
+ #horizons small{font-size:11px}
+ #allocationFields label{font-size:12px}
+ #allocationFields input{font-size:16px}
+}

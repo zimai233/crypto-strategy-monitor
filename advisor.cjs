@@ -19,6 +19,7 @@ function protocol(input){
     prompt+="仅allow并给候选id，或veto/wait。看扣费净盈亏比、去最佳单表现及回撤，警惕小样本。重叠窗口不叠加。";
     data.fields="id,dir,tf,type,fit,rule,sl,tp,1d,3d,7d,netRR,net7R_without_best,secondsLeft";
     data.perf=perf;
+    if(data.stress60d)prompt+="stress60d只统计当前行情，依次为编号、总笔数、胜率%、最大回撤R及从早到晚三段60天[笔数,净R]。不与近期数据累加。";
     if(input.memory){
       data.memory=input.memory;
       prompt+="memory为同币同向同市况[id,执行笔数,胜数,收缩平均R,执行修正,历史回放修正]，仅辅助排序，优先当前行情，不重复加分。";
@@ -26,8 +27,9 @@ function protocol(input){
     data.candidates=candidates.map(row=>[...row.slice(0,11),...row.slice(17)]);
   }
   if(limits&&(sandbox||candidates.length)){
-    const {minLeverage,maxLeverage,riskStyle,maxHoldMin}=limits;
-    data.limits={minLeverage,maxLeverage,riskStyle,maxHoldMin};
+    const {minLeverage,maxLeverage,riskStyle,maxHoldMin,horizon}=limits;
+    data.limits={minLeverage,maxLeverage,riskStyle,maxHoldMin,horizon};
+    if(horizon)prompt+=horizon==="fast"?"仅评估15分钟短线，留意成交量衰减和追价。":"仅评估1小时或4小时长线，警惕趋势反转。";
     prompt+="可建议范围内整数leverage。";
     if(riskStyle==="auto")prompt+="style选conservative/normal/aggressive。";
   }
@@ -48,6 +50,7 @@ function compact(m,rows,pos,previous,sandbox,limits){
     range20h:[c.low,c.high],lastClosed15m:candles.at(-1)?["o","h","l","c"].map(k=>candles.at(-1)[k]):null,last15mReturnsPct:candles.map(b=>100*(b.c/b.o-1)),
     regime:m.regime,volRatio,perf:"[trades,win%,netR,maxDD_R] or null",fields:"id,dir,tf,type,fit,rule,sl,tp,fixed1d,fixed3d,fixed7d,split1d,split3d,split7d,trail1d,trail3d,trail7d,netRR,net7R_without_best,secondsLeft",candidates:rows.map(digest),
     ...(rows.some(q=>q.learned?.n>=5||q.training)?{memory:rows.filter(q=>q.learned?.n>=5||q.training).slice(0,6).map(q=>[q.id,...(q.learned?.n>=5?[q.learned.n,q.learned.w,q.learned.edge,q.learned.bonus]:[0,0,null,0]),q.training||0])}:{}),
+    ...(rows.some(q=>q.audit)?{stress60d:rows.filter(q=>q.audit).map(q=>[q.id,q.audit.n,q.audit.win,q.audit.dd,...q.audit.periods.map(p=>[p.n,p.net])])}:{}),
     limits:limits||null,
     position:pos?{dir:pos.dir,entry:pos.entry,stop:pos.stop,tp:pos.tp,leverage:pos.leverage||5,style:pos.style||"normal",r:pos.dir*(m.price-pos.entry)/pos.risk,half:!!pos.half,
       adds:pos.adds||0,trailing:pos.trailing!==false,autoPartialTp:pos.autoPartialTp!==false,

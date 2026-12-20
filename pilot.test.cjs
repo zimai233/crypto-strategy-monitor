@@ -794,3 +794,29 @@ test("simple budget derives internal limits and respects live caps",()=>{
  assert.equal(c.amount,300);assert.equal(c.maxTotalNotional,300);assert.equal(c.risk,3);
  assert.throws(()=>core.settings({...core.defaults,simpleBudget:true,maxTotalMargin:0},false,true));
 });
+
+test("local radar, best and AI share the transition veto, independent of model access",async()=>{
+ const {m,q}=fixture();q.id="fake_2b";m.regime={key:"transition",early:true};
+ for(const mode of ["radar","best","pick"]){
+  const b=setup(mode);let asked=false;
+  await runner(m,{ask:async()=>{asked=true}})(b,false);
+  assert.equal(asked,false);assert.ok(!b.position);assert.match(b.note,/冲突/);
+ }
+ m.regime.key="range";m.context.h1=-1;
+ assert.equal(mk.candidates(m,{mode:"radar"}).length,0);
+ m.context.h1=0;q.withoutBest=-.1;
+ assert.equal(mk.candidates(m,{mode:"radar"}).length,0);
+ q.withoutBest=1;
+ assert.equal(mk.candidates(m,{mode:"radar"}).length,1);
+});
+
+test("adaptive models need explicit paper selection and are excluded from automatic live routes",async()=>{
+ for(const id of ["adaptive_fast","adaptive_swing"]){
+  const {m,q}=fixture();Object.assign(q,{id,adaptive:true});
+  for(const mode of ["radar","best","pick"])assert.equal(mk.candidates(m,{mode}).length,0);
+  const config={...core.defaults,mode:"fixed",strategy:id,minLeverage:1,maxLeverage:3,leverage:2};
+  assert.throws(()=>core.settings(config,true,true),/仅供模拟/);
+  const b=core.box();core.arm(b,core.settings(config,false,false));await runner(m)(b,false);
+  assert.equal(b.position.strategy,id);
+ }
+});

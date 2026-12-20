@@ -15,7 +15,7 @@ function periodStats(m, days) {
   if (rankCache.has(key)) return rankCache.get(key);
   if (running?.key !== key) {
     running?.worker.terminate();
-    const worker = new Worker("./history-worker.js?v=38");
+    const worker = new Worker("./history-worker.js?v=40");
     const job = (running = { key, worker, progress: 0 });
     function reply(data) {
       if (running !== job) return;
@@ -57,7 +57,7 @@ function bestCompositeStrat(m, s = sym) {
   let bestId = null,
     bestScore = -Infinity;
   for (const q of m.rows) {
-    if (q.experimental || !(stats[q.id]?.net > 0)) continue;
+    if (q.adaptive || q.experimental || !(stats[q.id]?.net > 0)) continue;
     const sc = compositeScore(stats[q.id]);
     if (sc > bestScore) {
       bestScore = sc;
@@ -117,6 +117,24 @@ function liveAssets(){
   }).join("");
   return links?'<div class="liveAssets"><small>'+t("可入场信号 · 策略数","Live entries · Strategies")+'</small>'+links+'</div>':"";
 }
+function modelComparison(m,stats,days){
+  const min=Math.max(5,Math.ceil(days/3)),end=rankCutoff(m),start=end-days*86400000;
+  const fixed=m.rows.filter(q=>!q.experimental&&!q.adaptive).map(q=>({...q,s:stats[q.id]?.variants?.fixed}))
+    .filter(q=>q.s?.n>=min).sort((a,b)=>b.s.w/b.s.n-a.s.w/a.s.n||b.s.net-a.s.net)[0];
+  const models=["adaptive_fast","adaptive_swing"].map(id=>m.rows.find(q=>q.id===id)).filter(Boolean);
+  if(!models.length)return "";
+  const cards=[...models,...(fixed?[fixed]:[])].map(q=>{
+    const s=stats[q.id]?.variants?.fixed||{n:0,w:0,net:0,trades:[]};
+    let last=start,gap=0;
+    for(const x of s.trades){gap=Math.max(gap,x.start-last);last=x.end}
+    gap=Math.max(gap,(s.pos?.end??end)-last);
+    const freq=s.n/days;
+    const alert=s.n<min?t("样本不足","Small sample"):q.id==="adaptive_fast"&&freq<1?t("不足日均 1 笔","Below 1/day"):s.net<=0?t("净收益未转正","Not profitable"):"";
+    return '<button class="modelCard" data-do="variant" data-id="'+q.id+'|fixed"><small>'+(q.adaptive?t("自适应 · 仅模拟","Adaptive · Paper"):t("固定规则 · 胜率最高","Fixed · Top win rate"))+'</small><strong>'+name(q)+'</strong><span>'+(s.n?num(s.w*100/s.n,1)+"%":"—")+' · <b class="'+tone(s.net)+'">'+signedModelR(s.net)+'</b></span><small>'+s.n+t(" 笔 · 日均 "," trades · ")+num(freq,2)+t(" 笔","/day")+'</small><small>'+t("最长空仓 ","Longest flat ")+num(gap/3600000,1)+'h</small>'+(alert?'<small class="down">'+alert+'</small>':'')+'</button>';
+  });
+  return '<section class="modelBoard"><strong>'+t("模型对照 · 固定止盈止损","Models · Fixed exits")+'</strong><div>'+cards.join("")+'</div><small>'+t("同一窗口，胜率与净 R 按已平仓统计。固定规则至少 ","Same window, closed trades only. Fixed rules need ")+min+t(" 笔才参加对照。最长空仓含首尾。"," trades. Flat time includes window edges.")+'</small></section>';
+}
+function signedModelR(v){return (v>0?"+":"")+num(v,2)+"R"}
 function ranking(m) {
   const full = page === "lab",
     days = full ? rankDays : 7,
@@ -152,7 +170,7 @@ function ranking(m) {
   const heading = (k, label, cls = "") =>
     `<button class="${cls}" data-do="sort" data-id="${k}">${label}${sort === k ? (k === "draw" ? " ↑" : " ↓") : ""}</button>`;
   return (
-    head + liveStrip +
+    head + liveStrip + (full?modelComparison(m,stats,days):"") +
     (full && m.rows.some(q=>q.id===pairDefaults[sym]) ? button("rule",pairDefaults[sym],t("查看本币默认方案 · ","Pair default · ")+name(m.rows.find(q=>q.id===pairDefaults[sym])),"text") : "") +
     (full ? `<small class="method">${t("箭头表示方向周期 → 入场周期。试验策略仅供比较或手动选择。窗口内从空仓开始，仅统计已平仓。退出方式按综合分比较，各自独立持仓，不自动切换。", "Bias → entry timeframe. Trials are manual only. Starts flat. Closed trades only. Exits scored independently. No auto-switch.")}</small>` : "") +
     (full
@@ -164,7 +182,7 @@ function ranking(m) {
       .map((q, i) => {
         const s = q.variant,
           active = selected[sym] === q.id && q.mode===q.activeMode,
-          isTop = i === 0 && !q.experimental && s.n >= 5 && s.net > 0 && sort === "score";
+          isTop = i === 0 && !q.adaptive && !q.experimental && s.n >= 5 && s.net > 0 && sort === "score";
         return `<button class="ranking line ${active ? "active" : ""}" data-do="variant" data-id="${q.id}|${q.mode}"><span class="muted">${s.n ? i + 1 : "–"}</span><strong>${name(q)}${q.experimental ? t(" · 试验"," · Trial") : ""}${active ? `<span class="badge active-strat">✓ ${t("当前使用", "Active")}</span>` : ""}${isTop ? `<span class="badge ok">★ ${t("综合推荐", "Top")}</span>` : ""}<small>${frameLabel(q)} · ${exitLabel(q)}${valid(q, m) ? `<span class="signalSide ${tone(q.dir)}"> · ${entrySide(q)}</span>` : ""}<span class="tiny"> · ${s.n}${t(" 笔", " trades")}${sort === "draw" ? " · " + num(s.dd, 1) + "R" : ""}</span></small></strong><span class="large">${s.n}</span><span>${s.n ? num((s.w / s.n) * 100, 1) + "%" : "—"}</span><span class="large">${s.n ? num(s.dd, 1) + "R" : "—"}</span><b class="${s.n ? tone(s.net) : ""}">${s.n ? (s.net > 0 ? "+" : "") + num(s.net, 2) : "—"}</b>${icon("right")}</button>`;
       })
       .join("") +

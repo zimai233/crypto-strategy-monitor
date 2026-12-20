@@ -217,9 +217,81 @@ const scanFrames = ["4h","1h","15m"];
 const pairDefaults = { XAUUSDT:"h4_mid_aligned", XAGUSDT:"h4_mid_aligned", NVDAUSDT:"h4_mid_aligned", TSLAUSDT:"h4_mid_aligned", BTCUSDT:"h4_mid_aligned", ETHUSDT:"inside", SOLUSDT:"h4_mid_aligned", BNBUSDT:"h4_mid_aligned" };
 const slowRules = new Set(["mid_rsi","mid_aligned","macd_zero","inside"]);
 function frameLabel(q) {
-  return q.tf==="4h" ? "4h" : (q.tf==="15m" ? "1h → 15m" : "4h → 1h");
+  return q.id==="adaptive_fast"?"15m":q.tf==="4h" ? "4h" : (q.tf==="15m" ? "1h → 15m" : "4h → 1h");
 }
 // Evaluate both live and historical signals at the instant the child candle closes.
+// Freeze the boundary before the sweep. A new extreme needs time to become a level.
+function rejectionSetup(bars,i){
+  const sweep=bars[i-1],confirm=bars[i],box=bars.slice(i-13,i-1);
+  const low=Math.min(...box.map(x=>x.l)),high=Math.max(...box.map(x=>x.h));
+  const dir=sweep.l<low&&sweep.h<=high?1:sweep.h>high&&sweep.l>=low?-1:0;
+  const level=dir>0?low:high;
+  const span=high-low,range=sweep.h-sweep.l;
+  const mature=dir>0?box.slice(0,-2).some(x=>x.l===low):box.slice(0,-2).some(x=>x.h===high);
+  const wick=dir>0?Math.min(sweep.o,sweep.c)-sweep.l:sweep.h-Math.max(sweep.o,sweep.c);
+  const reclaimed=!!dir&&mature&&span>0&&range>0&&wick>=range*.25&&
+    (sweep.c-sweep.o)*dir>0&&(sweep.c-level)*dir>=span*.08&&sweep.c>low&&sweep.c<high;
+  // Do not fade a second push while closes still hold beyond the prior range.
+  let accepted=false;
+  if(reclaimed){
+    for(let j=i-4;j>=Math.max(i-13,12);j--){
+      const base=bars.slice(j-12,j);
+      const edge=dir>0?Math.min(...base.map(x=>x.l)):Math.max(...base.map(x=>x.h));
+      if(bars.slice(j,i+1).every(x=>(x.c-edge)*dir<0)){accepted=true;break}
+    }
+  }
+  const held=reclaimed&&!accepted&&(confirm.c-sweep.c)*dir>0&&(confirm.c-level)*dir>0&&
+    (dir>0?confirm.l>=level:confirm.h<=level)&&confirm.c>low&&confirm.c<high;
+  return {dir,level,held,reclaimed};
+}
+// Short horizon uses only closed 15m bars. The swing model has a 4h direction gate.
+function adaptiveSetup(a,i,fast,parentDir){
+  const bars=a.bars,b=bars[i],horizon=fast?4:12;
+  function signals(k){
+    const x=bars[k],prev=bars[k-1],mean=a.ema[20][k];
+    const d=Math.sign(x.c-x.o),range=x.h-x.l;
+    const edge=d>0?x.h-x.c:x.c-x.l;
+    if(fast){
+      const move=n=>x.c/bars[k-n].c-1;
+      if(!range||!d)return [0,0,0];
+      return [
+        d*move(48)<-.003?d:0,
+        d*move(12)<-.005?d:0,
+        d*move(4)>.005&&x.v>prev.v?d:0
+      ];
+    }
+    if(!d||!range||edge>range*.38)return [0,0];
+    const impulse=(x.c-bars[k-4].c)*d;
+    return [
+      impulse>0&&x.v>prev.v&&Math.abs(x.o-x.c)>range*.55?d:0,
+      (prev.c-mean)*d<0&&(x.c-mean)*d>=0?d:0
+    ];
+  }
+  const now=signals(i),sum=[0,0,0],n=[0,0,0];
+
+  if(now.some(Boolean)){
+    // A prediction is scored only after its complete observation window has closed.
+    for(let k=i-120;k<i-horizon;k++){
+      const past=signals(k);
+      for(let j=0;j<now.length;j++)if(now[j]&&past[j]){
+        const r=past[j]*(bars[k+horizon].c/bars[k].c-1)-.0014;
+        sum[j]+=Math.max(-.02,Math.min(.02,r));n[j]++;
+      }
+    }
+  }
+  const range=bars.slice(i-14,i).reduce((v,x)=>v+x.h-x.l,0)/14;
+  const risk=fast?b.c*.012:Math.max(b.c*.009,range*1.6);
+  const slope=Math.sign(a.ema[20][i]-a.ema[20][i-5]);
+  let best=-Infinity,expert=-1;
+  for(let j=0;j<now.length;j++){
+    if(!now[j]||(!fast&&(now[j]!==parentDir||now[j]!==slope)))continue;
+    const score=sum[j]/(n[j]+6);
+    if(score>best){best=score;expert=j}
+  }
+  const dir=expert<0?0:now[expert];
+  const ok=!!dir&&range>0&&b.h-b.l<range*2.5&&b.v>0&&best>=(fast?-.001:-.0015);
+  return {dir,risk,ok,expert};
+}
 function scan(data, tf, i, options = {}) {
   const a = data[tf],
     fast = tf === "15m",
@@ -251,14 +323,14 @@ function scan(data, tf, i, options = {}) {
     lo = low(),
     vol = recent.reduce((s, x) => s + x.v, 0) / 20;
   const results = [];
-  function add(id, zh, en, dir, level, rule, ok, mult = 2) {
+  function add(id, zh, en, dir, level, rule, ok, mult = 2, adaptive=null) {
     const baseId=id;
     if (tf==="4h") {
       if (!slowRules.has(id)) return;
       id="h4_"+id;
     }
     const entry = b.c,
-      sl = dir > 0 ? lowStop() : highStop(),
+      sl = adaptive ? entry-dir*adaptive.risk : dir > 0 ? lowStop() : highStop(),
       risk = Math.abs(entry - sl);
     function lowStop() {
       return Math.min(b.l, low(2)) * 0.998;
@@ -289,7 +361,16 @@ function scan(data, tf, i, options = {}) {
       supertrend_4h1h: "超级趋势追踪",
       ema9_21_cross: "双均线交叉 9/21",
     };
-    results.push({
+
+    const breakout=["volume","breakout","inside","turtle_donchian","swing_channel","lab_drive","lab_squeeze","lab_retest"].includes(baseId);
+    const closeStrength=(dir>0?b.c-b.l:b.h-b.c)/Math.max(b.h-b.l,1e-9);
+    let block=null;
+    if(ok&&dir){
+      if(!adaptive&&!breakout&&aligned===-dir&&slope===-dir)block="trend";
+      else if(breakout&&(body!==dir||closeStrength<.65))block="weak";
+
+    }
+    results.push({block,adaptive:!!adaptive,expert:adaptive?.expert,
       id,
       baseId,
       zh: (aliases[baseId] || zh)+(tf==="4h"?" · 4h":""),
@@ -305,7 +386,7 @@ function scan(data, tf, i, options = {}) {
       rule,
       ok: !!ok,
       safe,
-      signal: !!(dir && ok && safe),
+      signal: !!(dir && ok && safe && !block),
       tf,
       entry,
       sl,
@@ -314,6 +395,16 @@ function scan(data, tf, i, options = {}) {
       end,
       mult,
     });
+  }
+  if(tf!=="4h"){
+    const model=adaptiveSetup(a,i,fast,aligned);
+    const label=(fast?["12小时偏离回归","3小时快速修复","1小时放量动量"]:["放量动量","均线收复","偏离修复"])[model.expert]||"等待确认";
+    const en=(fast?["12h reversion","3h recovery","1h impulse"]:["Volume impulse","Mean reclaim","Reversal"])[model.expert]||"Waiting";
+    add(fast?"adaptive_fast":"adaptive_swing",fast?"自适应 · 短线":"自适应 · 中长线",
+      fast?"Adaptive intraday":"Adaptive swing",model.dir,b.c,
+      [label+(fast?" · 15分钟独立择机，按近期表现切换":" · 4小时方向与1小时斜率一致"),
+       en+(fast?" · 15m local selection":" · aligned 4h direction and 1h slope")],
+      model.ok,fast?1.6:2,model);
   }
   const bounce = (x, l = e, tol = 0.003) =>
     x === body &&
@@ -357,27 +448,12 @@ function scan(data, tf, i, options = {}) {
           ? a.r[i - 1] < 36 && r > a.r[i - 1]
           : a.r[i - 1] > 64 && r < a.r[i - 1]),
     );
-    const x =
-      b.l < low(12) && b.c > low(12) && body === 1
-        ? 1
-        : b.h > high(12) && b.c < high(12) && body === -1
-          ? -1
-          : sign(high(12) + low(12) - 2 * b.c);
-    add(
-      "fake_2b",
-      "假突破反转",
-      "Failed breakout",
-      x,
-      x > 0 ? low(12) : high(12),
-      [
-        "刺穿 12 根区间后反向收回",
-        "Reject a 12-bar extreme and close back inside",
-      ],
-      body === x &&
-        (x > 0
-          ? b.l < low(12) && b.c > low(12)
-          : b.h > high(12) && b.c < high(12)),
-    );
+    const setup=rejectionSetup(a.bars,i);
+    const x=setup.dir||sign(high(12)+low(12)-2*b.c);
+    add("fake_2b","假突破反转","Failed breakout",x,setup.dir?setup.level:x>0?low(12):high(12),
+      ["刺穿已形成的12根区间并收回，下一根守住边界并延续反转","Sweep a mature 12-bar range, reclaim and confirm on the next close"],
+      setup.held);
+
     const v = recent.reduce((s, k) => s + k.c * k.v, 0) / (20 * vol || 1);
     add(
       "vwma",

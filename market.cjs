@@ -11,6 +11,15 @@ async function publicGet(path,signal){
   if(!r.ok) throw Error("币安行情 HTTP "+r.status);
   return r.json();
 }
+// Retry only a failed, read-only live K-line request, never a trade or a rate limit.
+async function liveBars(symbol,tf,count,get=publicGet){
+  const path="/fapi/v1/klines?symbol="+symbol+"&interval="+tf+"&limit="+count;
+  try{return await get(path,AbortSignal.timeout(5000))}
+  catch(e){
+    if(e.name!=="TimeoutError"&&!(e instanceof TypeError&&e.message==="fetch failed"))throw e;
+    return get(path,AbortSignal.timeout(6000));
+  }
+}
 function current(m,now=Date.now()){
   return !!m && now-m.at<20000 && now>=m.at-2000 && Object.entries(engine.intervals)
     .every(([tf,ms])=>m.data[tf].bars.at(-1).t===Math.floor(now/ms)*ms);
@@ -39,12 +48,12 @@ function regime(data,context){
     for(let i=1;i<a.length;i++)travel+=Math.abs(a[i]-a[i-1]);
     const move=a.at(-1)-a[0],eff=travel?Math.abs(move)/travel:0;
     const key=eff>=.55&&Math.abs(move)>=1.5*context.atr?(move>0?"up":"down"):eff<=.3?"range":"mixed";
-    return {key,eff:+eff.toFixed(2)};
+    return {key,eff:+eff.toFixed(2),moveATR:context.atr>0?+(move/context.atr).toFixed(2):null};
   };
   const recent=classify(closes.slice(-13)),prior=classify(closes.slice(0,13));
   // Faster confirmation against a frozen three-hour range. Ignore the live bar.
   const fast=data["15m"]?.bars.slice(-22,-1)||[];
-  let key=recent.key,early=false;
+  let key=recent.key,early=false,breakout;
   for(let i=fast.length-2;i>=12&&context.atr>0;i--){
     const box=fast.slice(i-12,i),a=fast[i],b=fast[i+1];
     const high=Math.max(...box.map(x=>x.h)),low=Math.min(...box.map(x=>x.l));
@@ -53,13 +62,14 @@ function regime(data,context){
       const next=dir===1?"up":"down";
       if(next!==key){
         early=true;
+        breakout={dir,level:dir>0?high:low,closes:[a.c,b.c],held:fast.length-i};
         key=context.h1===-dir?"transition":next;
       }
       break;
     }
   }
   const previous=early?recent.key:prior.key;
-  return {key,eff:recent.eff,previous,changed:key!==previous,early};
+  return {key,eff:recent.eff,moveATR:recent.moveATR,previous,changed:key!==previous,early,...(breakout?{breakout}:{})};
 }
 function family(q){
   const id=q.baseId||q.id;
@@ -94,13 +104,13 @@ function netRR(q,price){
 }
 // Versioned entry labels travel with the position. Never infer past regimes from today's prices.
 function entryContext(m,q){
-  return m.regime?.key&&q.id!=="AI"&&q.id!=="手动演练"?{version:1,key:m.regime.key,tf:q.tf||"",name:q.zh||q.id,early:!!m.regime.early}:null;
+  return m.regime?.key&&q.id!=="AI"&&q.id!=="手动演练"?{version:2,key:m.regime.key,tf:q.tf||"",name:q.zh||q.id,early:!!m.regime.early}:null;
 }
 function learn(history,symbol,regime,q,now=Date.now()){
   let n=0,w=0,mass=0,sum=0;
   for(const t of history||[]){
     const age=now-t.time;
-    if(t.context?.version!==1||t.context.key!==regime?.key||t.context.tf!==(q.tf||"")||
+    if(t.context?.version!==2||t.context.key!==regime?.key||t.context.tf!==(q.tf||"")||
        t.symbol!==symbol||t.dir!==q.dir||t.strategy!==q.id||!Number.isFinite(t.netR)||!(age>=0&&age<=180*86400000))continue;
     const weight=2**(-age/(30*86400000));
     sum+=weight*Math.max(-2,Math.min(2,t.netR));mass+=weight;n++;w+=Number(t.netR>0);
@@ -110,6 +120,7 @@ function learn(history,symbol,regime,q,now=Date.now()){
   return {n,w,edge:+edge.toFixed(3),bonus:n<5?0:+Math.max(-8,Math.min(8,edge*12)).toFixed(2)};
 }
 function compatible(q,r){
+  if(q.id==="adaptive_fast")return true;
   if(r?.key==="transition")return false;
   return !["up","down"].includes(r?.key)||fit(q,r)==="match";
 }
@@ -141,7 +152,7 @@ async function readMarket(symbol,force=false){
   await Promise.all(Object.entries(engine.intervals).map(async ([tf,ms])=>{
     const count={"15m":900,"1h":450,"4h":300}[tf],old=prev?.data[tf].bars;
     const recent=old && at-old.at(-1).t<ms*4;
-    const next=engine.parseK(await publicGet("/fapi/v1/klines?symbol="+symbol+"&interval="+tf+"&limit="+(recent?6:count)));
+    const next=engine.parseK(await liveBars(symbol,tf,recent?6:count));
     if(!next.length||next.at(-1).t!==Math.floor(Date.now()/ms)*ms)throw Error("行情更新不完整");
     const bars=recent?old.filter(b=>b.t<next[0].t).concat(next).slice(-count):next;
     if(bars.length!==count||bars.some((b,i)=>!(b.l>0&&b.h>=Math.max(b.o,b.c)&&b.l<=Math.min(b.o,b.c))||i&&b.t-bars[i-1].t!==ms))throw Error("K 线不完整");
@@ -170,14 +181,50 @@ async function readMarket(symbol,force=false){
   caches.set(symbol,m);
   return m;
 }
-function candidates(m,config,history=[],weights){
-  const pool=m.rows.filter(q=>Number.isFinite(q.score));
-  const rows=config.mode==="fixed"?m.rows.filter(q=>q.id===config.strategy):
+function exclusion(q,m){
+  if(m.context?.hot)return "波动过高";
+  if(q.id!=="adaptive_fast"&&m.regime?.key==="transition")return "突破与小时方向冲突";
+  if(!compatible(q,m.regime))return "单边趋势中排除反转或逆势信号";
+  if(netRR(q,m.price)<1)return "扣费后盈亏比不足";
+  if(family(q)==="reversal"){
+    if(m.context?.h1===-q.dir)return "小时趋势仍然逆向";
+    if(q.withoutBest!=null&&q.withoutBest<=0)return "去掉最佳单后近七天无盈利";
+    const recent=q.periods?.[3];
+    if(recent?.n>=3&&recent.net<=0)return "近三天反转策略表现偏弱";
+  }
+  return null;
+}
+// Use the same closed-candle explanation and eligibility in historical replay and live routing.
+function routeState(m){
+  const c=m.context,r=m.regime||{},key=r.key||"mixed";
+  const bias=d=>d===1?"向上":d===-1?"向下":"中性";
+  const labels={up:"上涨",down:"下跌",range:"震荡",mixed:"方向不明",transition:"周期冲突"};
+  const dir=key==="up"?1:key==="down"?-1:0;
+  const pause=c.hot?"波动过高":key==="transition"?"15 分钟突破与小时方向冲突":
+    dir&&c.h1===-dir?"小时方向与趋势相反":c.h1*c.h4<0?"1 小时和 4 小时方向冲突":"";
+  const x=r.breakout;
+  const detail=r.early&&x?"15 分钟收盘 "+x.closes.join("、")+" 均"+(x.dir>0?"高于前 3 小时高点 ":"低于前 3 小时低点 ")+x.level+"，已维持 "+x.held+" 根":
+    "近 12 小时价格方向效率 "+Math.round((r.eff||0)*100)+"%"+(Number.isFinite(r.moveATR)?" · 净变动 "+r.moveATR+" ATR":"");
+  return {key,label:labels[key],pause,detail:detail+" · 1h "+bias(c.h1)+" · 4h "+bias(c.h4)};
+}
+function candidates(m,config,history=[],weights,report=null){
+  const state=routeState(m);
+  if(config.verified&&!report)return [];
+  if(report&&(report.symbol!==m.symbol||!Array.isArray(report.rows)||state.pause))return [];
+  const scoped=m.rows.filter(q=>!config.horizon||config.horizon===(q.tf==="15m"?"fast":"swing"));
+  const screened=report?scoped.flatMap(q=>{
+    const audit=report.rows.find(r=>r.id===q.id&&r.tf===q.tf&&r.phase===state.key&&(r.pass||!config.verified)&&Number.isFinite(r.score));
+    if(!audit||q.adaptive||q.experimental)return [];
+    if(q.n>=5&&q.net<=0)return [];
+    return [{...q,score:audit.score,audit}];
+  }).sort((a,b)=>b.score-a.score):scoped;
+  const pool=screened.filter(q=>!q.adaptive&&Number.isFinite(q.score));
+  const rows=config.mode==="fixed"?screened.filter(q=>q.id===config.strategy):
     config.mode==="best"?pool.slice(0,1):pool;
-  const active=rows.filter(q=>eligible(q,m.price)&&(config.mode!=="pick"||netRR(q,m.price)>=1));
-  if(config.mode==="pick")return active.filter(q=>compatible(q,m.regime))
+  const active=rows.filter(q=>eligible(q,m.price)&&(config.mode==="fixed"&&!report?!m.context?.hot:!exclusion(q,m)));
+  if(["pick","radar"].includes(config.mode))return active
     .map(q=>({...q,learned:learn(history,m.symbol,m.regime,q),training:weights?.get([q.id,q.tf,q.dir,m.regime?.key].join("|"))||0}))
     .sort((a,b)=>adaptiveScore(b)-adaptiveScore(a));
   return active;
 }
-module.exports={learn,compatible,entryContext,netRR,root,publicGet,snapshot,eligible,current,candidates,quality,ranked,engine,regime,enrich,adaptiveScore};
+module.exports={liveBars,routeState,exclusion,learn,compatible,entryContext,netRR,root,publicGet,snapshot,eligible,current,candidates,quality,ranked,engine,regime,enrich,adaptiveScore};

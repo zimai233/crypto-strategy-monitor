@@ -1918,3 +1918,17 @@ summary {
 .entryQuotes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0;font-variant-numeric:tabular-nums}
 .entryQuotes b,.entryQuotes small,.entryCall>small{display:block;overflow-wrap:anywhere}
 .entryQuotes b{font-size:clamp(13px,2.4vw,17px)}
+
+.modelBoard{padding:12px 0;text-align:left}
+.modelBoard>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:9px;margin:10px 0}
+.modelBoard .modelCard{display:grid;gap:5px;text-align:left;padding:13px;background:rgba(125,145,165,.07);border:1px solid rgba(125,145,165,.26);border-radius:12px;white-space:normal;color:inherit}
+.modelCard span{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.modelBoard small{font-size:12px;opacity:.8;line-height:1.5}
+.modelCard:hover{border-color:#349f88}
+@media(max-width:440px){.modelBoard .modelCard{grid-template-columns:1fr 1fr;align-items:center}.modelCard strong{grid-column:1;grid-row:2}.modelCard span{text-align:right;grid-column:2;grid-row:2;font-size:15px}}
+
+.minuteTrend,.otherLive button{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;font-size:14px}
+.otherLive{margin:14px 0;font-size:14px}
+.otherLive button{width:100%;height:auto;text-align:left;white-space:normal;border-top:1px solid #8884;background:transparent;justify-content:flex-start}
+.otherLive strong{flex-shrink:0}
+.otherLive small{display:block;line-height:1.5;margin-top:3px}

@@ -25,6 +25,7 @@ let advisor=ai.createAdvisor(state,save);
 const ask=(...args)=>advisor(keys,...args);
 const api=()=>exchange.broker(exchange.client(keys));
 const symbols=pilot.ALL_SYMBOLS;
+const btcScreen=require("./validation.cjs").screening();
 const trainer=require("./trainer.cjs").createTrainer({dir,symbols,review:(...args)=>ai.reviewTraining(state,save,...args)});
 const busy=new Set();
 const requireThat=(v,msg)=>{if(!v) throw Error(msg)};
@@ -56,7 +57,7 @@ async function trackedSnapshot(symbol,force){
   if(paper||live)save();
   return m;
 }
-const run=pilot.buildRunner({save,weights:trainer.weights,snapshot:trackedSnapshot,ask,api,range});
+const run=pilot.buildRunner({save,screen:btcScreen.start,weights:trainer.weights,snapshot:trackedSnapshot,ask,api,range});
 async function cycle(which){
   const b=state[which];
   const hasPos=pilot.ensurePositions(b).length>0;
@@ -78,12 +79,20 @@ function view(){
     const cfg={...pilot.defaults,...b.config,symbols:Array.isArray(b.config?.symbols)&&b.config.symbols.length?b.config.symbols:[b.config?.symbol||"BTCUSDT"]};
     return {...box,config:cfg,budget:pilot.budgetUsage(b),positions,position:positions[0]||null,history:b.history.slice(0,30),events:b.events.slice(0,20)};
   };
-  return {version:12,training:trainer.status(),ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
+  return {version:13,screen:btcScreen.status(),training:trainer.status(),ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
     usage:ai.meter(state),paper:redact(state.paper),live:redact(state.live),busy:[...busy]};
 }
-function overview(m,which){
+function reviewCandidates(m,which){
+  const b=state[which],c=b.config||{},live=which==="live";
+  const running=b.enabled&&c.symbol===m.symbol&&c.symbols?.length===1&&c.horizon&&c.mode!=="smart";
+  const screened=running&&(live||c.verified||c.mode!=="fixed");
+  const config=running?{...c,verified:live||c.verified}:{mode:"pick"};
+  const rows=m.context.hot?[]:market.candidates(m,config,b.history,trainer.weights(m.symbol,live),screened?btcScreen.status():null);
+  return {rows,screened:!!screened};
+}
+function overview(m,which,review){
   const history=state[which].history;
-  const shortlist=m.context.hot?[]:market.candidates(m,{mode:"pick"},history,trainer.weights(m.symbol,which==="live"));
+  const shortlist=review.rows;
   const examples=[];
   const seen=new Set();
   for(const t of history){
@@ -94,21 +103,22 @@ function overview(m,which){
     const stats=market.learn(history,m.symbol,m.regime,{id:t.strategy,tf:t.context.tf,dir:t.dir});
     if(stats)examples.push({name:t.context.name,dir:t.dir,...stats});
   }
-  const learning={which,examples,top:shortlist.slice(0,3).map(q=>q.zh||q.id),count:shortlist.length};
+  const learning={which,examples,screened:review.screened,top:shortlist.slice(0,3).map(q=>q.zh||q.id),count:shortlist.length};
   const rows=m.board.map(q=>({id:q.id,name:q.zh,periods:q.periods,exits:q.exits,fit:q.fit,family:q.family,experimental:q.experimental,dir:q.dir,tf:q.tf,n:q.n,w:q.w,net:q.net,dd:q.dd,
-    compatible:market.compatible(q,m.regime),active:market.eligible(q,m.price),qualified:Number.isFinite(q.score),end:q.end}));
+    blocked:market.eligible(q,m.price)?market.exclusion(q,m):null,compatible:market.compatible(q,m.regime),active:market.eligible(q,m.price)&&!market.exclusion(q,m),qualified:Number.isFinite(q.score),end:q.end}));
   const eligible=rows.filter(r=>r.active);
   const c=m.context;
   const local=(c.hot?"波动偏高，自动规则暂停开仓。":eligible.length?eligible.length+" 条信号仍在入场区。":"暂无有效入场信号。")+
     (c.h1*c.h4<0?"1h 与 4h 方向冲突。":"")+
     "近 20 小时范围 "+c.low+" – "+c.high+"，1h EMA20 "+c.ema.toFixed(2)+"。";
-  return {symbol:m.symbol,price:m.price,at:m.at,rows,local,learning,regime:m.regime,context:c};
+  return {symbol:m.symbol,price:m.price,at:m.at,rows,local,learning,scene:market.routeState(m),regime:m.regime,context:c};
 }
 const checkSymbol=s=>requireThat(symbols.includes(s),"当前仅支持 BTC、ETH、SOL、BNB");
 const secureString=(s,min,max)=>typeof s==="string"&&s.length>=min&&s.length<=max&&!/\s/.test(s);
 
 async function command(o){
   if(o.cmd==="state")return view();
+  if(o.cmd==="assessBTC"){btcScreen.start();return view()}
   if(["trainStart","trainStop","trainUse","trainClear"].includes(o.cmd)){
     trainer.command(o,keys,state.live.enabled||state.live.positions.length||busy.has("live"));
     return view();
@@ -139,9 +149,9 @@ async function command(o){
   if(["market","observe","replay"].includes(o.cmd)){
     checkSymbol(o.symbol);
     const account=o.which==="live"?"live":"paper";
-    const m=await trackedSnapshot(o.symbol),result=overview(m,account);
+    const m=await trackedSnapshot(o.symbol),review=reviewCandidates(m,account),result=overview(m,account,review);
     if(o.cmd==="observe"){
-      const rows=m.context.hot?[]:market.candidates(m,{mode:"pick"},state[account].history,trainer.weights(m.symbol,account==="live"));
+      const rows=review.rows;
       let p=[...pilot.ensurePositions(state.live),...pilot.ensurePositions(state.paper)].find(p=>p?.symbol===m.symbol&&!p.pending);
       if(o.manual){
         const {dir,entry,stop,tp,risk,half}=o.manual;
@@ -251,6 +261,13 @@ async function command(o){
     }else if(o.cmd==="start"||o.cmd==="sample"){
       const c=pilot.settings(o.config,live,!!keys.ai);
       for(const s of c.symbols)checkSymbol(s);
+      if(live)requireThat(c.simpleBudget&&!!c.horizon,"实盘需要明确选择短线或长线，并设置保证金额度");
+      if(c.verified){
+        requireThat(c.symbols.length===1&&c.symbol==="BTCUSDT"&&c.mode!=="smart","分段验证仅支持 BTCUSDT 规则策略");
+        const report=btcScreen.start();
+        requireThat(report.rows,report.error||"正在检验 BTC 历史表现，完成后请重新确认");
+        requireThat(report.rows.some(r=>r.pass&&(!c.horizon||r.horizon===c.horizon)&&(c.mode!=="fixed"||c.strategy===r.id)),"当前没有通过分段校验的策略，不启动托管");
+      }
       if(o.cmd==="start"){
         requireThat(!positions.length&&!b.locked&&!b.fault&&!b.enabled,"请先停止或处理当前任务");
       }else{
@@ -261,7 +278,7 @@ async function command(o){
       requireThat(c.mode!=="fixed"||m.rows.some(q=>q.id===c.strategy),"请选择当前可用策略");
       if(live){
         requireThat(o.cmd==="start" && keys.key && o.confirm==="开启实盘 "+c.symbols.join("/"),"请输入正确实盘确认文字");
-        for(const s of c.symbols)await api().check(s);
+        for(const s of c.symbols)await api().check(s,c.maxLeverage);
         b.account=keys.account;
       }
       requireThat(b.revision===rev,"操作已取消");
@@ -276,7 +293,7 @@ async function command(o){
   }finally{busy.delete(o.which)}
 }
 const types={html:"text/html",js:"text/javascript",css:"text/css"};
-const files=new Set(["index.html","style.css","app.js","news.js","engine.js","watch.js","risk.js","trade.js","desk.js","rank.js","okx.js","history-worker.js","vendor/bootstrap-progress.css","studio.html","studio.css","studio.js"]);
+const files=new Set(["index.html","style.css","app.js","news.js","engine.js","watch.js","risk.js","trade.js","desk.js","rank.js","okx.js","history-worker.js","vendor/bootstrap-progress.css","studio.html","studio.css","limits.js","studio.js"]);
 async function serve(req,res){
   res.setHeader("Cache-Control","no-store");
   res.setHeader("X-Content-Type-Options","nosniff");

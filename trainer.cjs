@@ -124,7 +124,7 @@ if(!isMainThread&&workerData?.bars)parentPort.postMessage(replay(workerData,p=>p
 function createTrainer({dir,symbols,review,run=work,fetchBars=download}){
   const library=new Map();
   let job={running:false},controller;
-  const file=s=>path.join(dir,"lessons-v1-"+s+".json");
+  const file=s=>path.join(dir,"lessons-v2-"+s+".json");
   function load(symbol,book){
     const summary=compile(book.days);
     const weights=new Map(summary.rows.map(r=>[r.id,book.review?.caution?.includes(r.id)?Math.min(0,r.bonus):r.bonus]));
@@ -141,7 +141,7 @@ function createTrainer({dir,symbols,review,run=work,fetchBars=download}){
     fs.renameSync(file(symbol)+".tmp",file(symbol));load(symbol,book);
   }
   function status(){
-    return {job,coins:[...library].map(([symbol,{book,summary}])=>({
+    return {job,archived:symbols.filter(s=>!library.has(s)&&fs.existsSync(path.join(dir,"lessons-v1-"+s+".json"))),coins:[...library].map(([symbol,{book,summary}])=>({
       symbol,...summary,rows:summary.rows.slice(0,3).map(r=>({...r,veto:r.bonus>0&&book.review?.caution?.includes(r.id)})),active:book.active,live:book.live,review:book.review?.text,model:book.review?.model
     }))};
   }
@@ -214,5 +214,5 @@ function createTrainer({dir,symbols,review,run=work,fetchBars=download}){
   }
   return {status,command,weights};
 }
-module.exports={range,compile,merge,download,replay,work,createTrainer,key};
+module.exports={aggregate,range,compile,merge,download,replay,work,createTrainer,key};
 

@@ -1,4 +1,4 @@
-importScripts("engine.js?v=38","okx.js?v=34");
+importScripts("engine.js?v=41","okx.js?v=34");
 self.onmessage = async ({ data: { symbol, days, cutoff, options, useOKX } }) => {
   try {
     const data = {},

@@ -116,8 +116,8 @@ test("all strategies use closed child and parent candles only", () => {
     ["4h","1h", "15m"].flatMap((tf) => scan(data, tf, data[tf].bars.length - 2));
   const rows = run(),
     before = backtest(data);
-  assert.equal(new Set(rows.map((q) => q.id)).size, 30);
-  assert.equal(Object.keys(before).length, 30);
+  assert.equal(new Set(rows.map((q) => q.id)).size, 32);
+  assert.equal(Object.keys(before).length, 32);
   const slow = rows.filter(q=>q.tf==="4h");
   assert.equal(slow.length,4);
   assert.ok(slow.every(q=>q.end===end && q.id==="h4_"+q.baseId));
@@ -839,4 +839,45 @@ test("entry instructions show exact exits, suppress duplicate and experimental o
   assert.doesNotMatch(ui.entryAction({...q,experimental:true},m,levels,null),/立即/);
   assert.doesNotMatch(ui.entryAction(q,{price:levels.tp},levels,null),/立即/);
  }
+});
+
+test("2B needs an established edge, directional reclaim and a separate follow-through close",()=>{
+ const box=Array.from({length:24},()=>({l:98,h:102,c:100,o:100}));
+ const check=(sweep,bar,base=box)=>ctx.rejectionSetup([...base,sweep,bar],base.length+1).held;
+ const low={o:98.1,c:99,l:97,h:99.4},up={o:99,c:100,l:98.4,h:100.4};
+ assert.equal(check(low,up),true);
+ assert.equal(check(low,{...up,c:98.8}),false);
+ assert.equal(check(low,{...up,l:97.5}),false);
+ assert.equal(check(low,up,[...box.slice(0,-1),{l:97.9,h:101,c:99}]),false);
+ const high={o:101.9,c:101,h:103,l:100.8},down={o:101,c:100,l:99,h:101.2};
+ assert.equal(check(high,down),true);
+ assert.equal(check(high,{...down,c:101.8}),false);
+});
+test("a sustained break, plateau and second push cannot trigger a 2B fade",()=>{
+ const b=Array.from({length:24},()=>({l:98,h:102,c:100}));
+ b.push(...Array.from({length:5},()=>({l:103,h:106,c:104})));
+ b.push({o:105.8,c:105,h:107,l:104.5},{o:105,c:104,l:103,h:105.5});
+ const r=ctx.rejectionSetup(b,b.length-1);
+ assert.equal(r.reclaimed,true);assert.equal(r.held,false);
+});
+
+test("fast model ignores parent direction and future candles; swing requires alignment",()=>{
+ const bars=Array.from({length:251},(_,i)=>{const c=100+Math.sin(i/6);return {t:i*900000,c,o:c-.2,h:c+.3,l:c-.4,v:i%5+1}});
+ const a=ctx.indicators(bars);
+ for(let i=200;i<240;i++){
+   const fast=ctx.adaptiveSetup(a,i,true,1);
+   assert.deepEqual(fast,ctx.adaptiveSetup(a,i,true,-1));
+   assert.equal(ctx.adaptiveSetup(a,i,false,0).ok,false);
+   const old=bars[i+1].c;bars[i+1].c=9999;
+   assert.deepEqual(fast,ctx.adaptiveSetup(a,i,true,1));bars[i+1].c=old;
+ }
+});
+test("comparison includes both adaptive rows, rejects sparse winner and measures flat time",()=>{
+ const ui={document:{addEventListener(){}},t:x=>x,num:(n,d)=>n.toFixed(d),tone:()=>"",name:q=>q.id,page:"home"};
+ vm.runInNewContext(fs.readFileSync(__dirname+"/rank.js","utf8"),ui);
+ const rows=["adaptive_fast","adaptive_swing","sparse","regular"].map(id=>({id,adaptive:id.startsWith("adaptive")}));
+ const stats=Object.fromEntries(rows.map(q=>[q.id,{variants:{fixed:{n:q.id==="sparse"?1:12,w:q.id==="sparse"?1:6,net:2,trades:[],pos:{end:3600000}}}}]));
+ const html=ui.modelComparison({rows,data:{"15m":{bars:[{t:30*86400000}]}}},stats,30);
+ assert.match(html,/adaptive_fast/);assert.match(html,/adaptive_swing/);
+ assert.match(html,/regular/);assert.doesNotMatch(html,/sparse/);assert.match(html,/1.0h/);
 });

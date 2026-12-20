@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI 策略台 · 合约小雷达</title><link href="studio.css?v=15" rel="stylesheet"><script defer src="studio.js?v=15"></script></head>
+<title>AI 策略台 · 合约小雷达</title><link href="studio.css?v=17" rel="stylesheet"><script defer src="limits.js?v=1"></script><script defer src="studio.js?v=17"></script></head>
 <body data-view="simple"><header><div class="wrap row"><a href="index.html">‹ 盯盘</a><strong>AI 策略台</strong><span id="health">连接本机…</span></div></header>
 <main class="wrap">
 <div id="alert" role="alert" hidden></div>
 <div id="oldAI" class="upgradeBanner" hidden>
-  <strong>历史自训练需要 V12 服务。</strong><br>
+  <strong>BTC 分行情托管需要 V13 服务，更新前禁止新开托管。</strong><br>
   现有任务仍使用旧规则。等任务结束、全部空仓并清除暂存密钥后，再运行 <code>.\restart-local.ps1</code>。
 </div>
 <div class="row intro"><div><small>BINANCE · USDT 永续</small><h1>交易托管</h1></div><button id="configure">连接 AI</button></div>
@@ -44,9 +44,37 @@
 <div id="summary" class="metrics"></div>
 <div id="runControls" class="actions" hidden>
 <button id="stop">停止托管 · 保留保护单</button><button id="settle" class="danger">模拟平仓</button><button id="unlock">手动解除熔断</button><button id="reconcile">核对实盘异常</button></div>
+<div id="allocation" hidden>
+  <div class="row"><strong id="allocationTitle">BTCUSDT 永续</strong><small id="keyStatus"></small></div>
+  <div id="horizons" role="group" aria-label="选择交易周期">
+    <button type="button" data-horizon="fast" aria-pressed="false"><b>短线</b><small>15 分钟 · 默认 8 小时</small></button>
+    <button type="button" data-horizon="swing" aria-pressed="true"><b>长线</b><small>1 小时和 4 小时 · 默认 72 小时</small></button>
+  </div>
+  <div id="allocationFields">
+    <label>可用保证金 · USDT<input id="maxTotalMargin" type="number" inputmode="decimal" min="1" max="500000" step="any" value="100" placeholder="输入授权金额"></label>
+    <label>最高杠杆 · 倍<input id="maxLeverage" type="number" min="1" max="50" step="1" value="3"></label>
+  </div>
+  <small id="allocationPreview"></small>
+  <details id="lossOptions"><summary>调整累计亏损暂停额度</summary>
+    <label>暂停额度 · USDT<input id="lossBudget" type="number" min="0.1" step="any" placeholder="自动取保证金的 5%"></label>
+    <small>仅累计本次任务已结算亏损，盈利不抵消。达到额度后不再开新仓，已有仓位保留保护。滑点、资金费等可能造成额外损失。</small>
+  </details>
+</div>
+<div id="btcAudit" hidden>
+  <div class="row"><strong id="sceneTitle"></strong><button id="auditNow">检查近 180 天</button></div>
+  <small id="sceneBasis"></small>
+  <p id="routeDecision" role="status"></p>
+  <details><summary>查看切换依据与回测</summary>
+    <div id="auditResults"></div>
+    <div id="walkResults"></div>
+    <div id="routeLog"></div>
+    <small>12 小时净变动占总波幅至少 55% 且达到 1.5 倍小时平均真实波幅（ATR）时判断为趋势，30% 及以下为震荡。15 分钟连续两根收在前 3 小时区间外，突破后净变动至少 0.75 ATR 且未收回，可提前切换。<br>历史每段 60 天，按开仓行情分组。1R 为入场到初始止损的价差。实盘要求三段均盈利，每段短线至少 12 笔、长线至少 5 笔，去掉最佳一笔后仍盈利，最大回撤不超过 8R。采用固定目标、止损优先，每侧成本假设 0.07%，每开始 8 小时另扣 0.03%。模拟可观察未通过的策略。历史表现无法保证未来收益。</small>
+  </details>
+</div>
+<div id="budgetSummary" hidden></div>
 <div id="host" hidden>
   <div class="hostHead"><div><small id="hostPair"></small><h2 id="hostName">AI 自动托管</h2></div><button id="hostStart" class="accent">启动模拟</button></div>
-  <div class="hostFlow"><div><small>单仓名义金额</small><b>150 USDT</b></div><div><small>单笔预估风险</small><b>3 USDT</b></div><div><small>本次授权</small><b>最多 3 单</b></div></div>
+  <div class="hostFlow"><div><small>开仓上限</small><b>3 单</b></div><div><small>连亏暂停</small><b>2 单</b></div><div><small>亏损后冷静期</small><b>30 分钟</b></div></div>
   <button id="paperTrial" hidden>不接 AI，先用规则模拟</button>
   <p id="hostRisk"></p>
   <div class="hostFoot"><small id="hostHelp"></small><button id="customize" aria-expanded="false">自定义设置</button></div>
@@ -98,14 +126,7 @@
   <div class="panelBlock">
     <small class="blockTitle">02　资金与杠杆</small>
     <div class="runtimeGrid">
-      <label>杠杆范围（模拟 1–50× / 实盘 1–3×）
-        <div class="levRange">
-          <input type="number" id="minLeverage" min="1" max="50" step="1" value="1" aria-label="最小杠杆">
-          <span>~</span>
-          <input type="number" id="maxLeverage" min="1" max="50" step="1" value="10" aria-label="最大杠杆">
-        </div>
-      </label>
-      <label>允许使用的保证金 · USDT<input type="number" id="maxTotalMargin" min="1" max="500000" step="any" value="100"></label>
+      <label>最低杠杆<input type="number" id="minLeverage" min="1" max="50" step="1" value="1"></label>
       <input type="hidden" id="maxTotalNotional" value="500">
     </div>
     <small>金额为全部持仓可用保证金。系统按杠杆和风控自动计算仓位，实际可能少用。</small><div class="budgetBars" id="budgetBars"></div>

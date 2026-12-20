@@ -6,8 +6,8 @@ if(location.origin!=="http://127.0.0.1:8787"){
 const $=id=>document.getElementById(id);
 let which="paper",state,market,polling=false,seenSignal="",runtimeDirty=false,selectedStyle="normal",customOpen=false,editScopeOpen=false;
 const priceCache=new Map(),openEdits=new Set(),draftLevels=new Map();
-const labels={radar:"有效信号择优",best:"7 天稳健择优",fixed:"手动指定策略",pick:"AI 动态择策",smart:"AI 智能 · 高风险 · 仅模拟"};
-const desc={radar:"在近 7 天至少 5 笔、净 R 为正的策略中，选择当前有效且评分最高的信号。",best:"只跟踪 7 天综合排名第一的合格策略，未触发就等待。按 15 分钟更新排名。",
+const labels={adaptive_fast:"自适应 · 短线（15 分钟）",adaptive_swing:"自适应 · 中长线（1 小时 + 4 小时）",radar:"有效信号择优",best:"只等排名首位",fixed:"手动指定策略",pick:"AI 动态择策",smart:"AI 智能 · 高风险 · 仅模拟"};
+const desc={adaptive_fast:"模拟研究 · 用 15 分钟价格与成交量切换偏离回归、快速修复和放量动量，不跟随大周期方向。信号不足会等待。",adaptive_swing:"模拟研究 · 4 小时定方向，1 小时择机，比较放量动量和均线收复。",radar:"本地判断趋势和近期表现，排除冲突信号。开启 AI 过滤后再由模型复核。",best:"BTC 分行情检验时只跟踪同类历史评分最高的合格策略，其他模拟任务按近 7 天排名。首位未触发就等待。",
  fixed:"所有授权币种只执行这一条入场规则。可选 AI 过滤，它只能放行或跳过。",
  pick:"先按行情排除不适用的策略，再结合近期表现和本地交易经验择优。AI 可全部跳过，超时不开单。只影响新单。",
  smart:"高风险实验。AI 可独立决定多空、入场和退出，无需规则信号。仍强制波动止损、2R 目标和熔断，禁止实盘。"};
@@ -116,13 +116,92 @@ function renderScopeBar(b,live){
   }else{cd.hidden=true;}
   say("toggleEditScope",editScopeOpen?"收起范围修改":"✏️ 修改本次范围");
 }
+let horizon="swing";
+const cycleName=k=>k==="fast"?"短线":"长线";
+function cycleForForm(){
+  if(!customOpen)return horizon;
+  const mode=$("mode").value;
+  if(mode==="adaptive_fast")return "fast";
+  if(mode==="adaptive_swing")return "swing";
+  if(mode==="fixed"){
+    const q=market?.rows.find(x=>x.id===$("strategy").value);
+    if(q)return q.tf==="15m"?"fast":"swing";
+  }
+  return horizon;
+}
+function allocation(){
+  if(typeof tradingBudget!=="function")throw Error("请在本机服务更新至 V13 后刷新，再设置交易额度。");
+  return tradingBudget($("maxTotalMargin").value,$("maxLeverage").value,which==="live",$("lossBudget").value||undefined);
+}
+function updateEstimate(){
+  try{
+    const b=allocation();
+    say("allocationPreview","本次累计亏损 "+num(b.lossBudget)+" USDT 暂停新单 · 单笔风险预算 "+num(b.risk)+" USDT。实际用量由止损距离和交易所最低下单量决定。");
+  }catch(e){say("allocationPreview",e.message)}
+}
+function renderBTC(b,live,active){
+  const cycle=active?b.config.horizon:cycleForForm();
+  const btc=active?b.config.symbol==="BTCUSDT":$("symbol").value==="BTCUSDT";
+  $("allocation").hidden=active&&!(customOpen&&editScopeOpen);
+  const mode=active?(b.config.mode||"pick"):customOpen?$("mode").value:"pick";
+  const fixed=mode==="fixed"?(active?b.config.strategy:$("strategy").value):"";
+  const scoped=active?b.config.symbols?.length===1:!customOpen||getCheckedSymbols().join()==="BTCUSDT";
+  $("btcAudit").hidden=!btc||!scoped||mode==="smart"||mode.startsWith("adaptive_")||(!live&&mode==="fixed"&&!b.config.verified);
+  $("budgetSummary").hidden=!active;
+  $("maxTotalMargin").max=live?500:500000;
+  $("lossBudget").disabled=active;
+  if(active){
+    if(!runtimeDirty)$("lossBudget").value=b.config.lossBudget||"";
+    const info=b.budget;
+    say("budgetSummary",(cycle?cycleName(cycle)+" · ":"")+"已用保证金 "+num(info.usedMargin)+" / "+num(info.maxTotalMargin)+" USDT"+(b.config.lossBudget?" · 累计亏损 "+num(b.sessionLoss||0)+" / "+num(b.config.lossBudget)+" USDT":""));
+  }
+  say("allocationTitle",btc?"BTCUSDT 永续":"资金设置");
+  say("keyStatus",(state.ai?state.model+" 密钥已填":"AI 未连接")+(live?(state.binance?" · 币安已填":" · 币安未填"):" · 模拟"));
+  $("horizons").hidden=!btc||active||(customOpen&&["smart","fixed","adaptive_fast","adaptive_swing"].includes($("mode").value));
+  for(const btn of document.querySelectorAll("[data-horizon]"))btn.setAttribute("aria-pressed",String(btn.dataset.horizon===cycle));
+  updateEstimate();
+  if($("btcAudit").hidden)return;
+  const report=state.screen||{},scene=market?.symbol==="BTCUSDT"&&Date.now()-market.at<30000?market.scene:null;
+  const waiting=!scene||!!scene.pause;
+  const rows=(report.rows||[]).filter(r=>r.horizon===cycle&&r.phase===scene?.key&&(!fixed||r.id===fixed));
+  const qualified=rows.filter(r=>r.pass);
+  const candidates=rows.filter(r=>live?r.pass:Number.isFinite(r.score)).sort((a,b)=>b.score-a.score);
+  const title=cycleName(cycle||horizon)+" · "+(scene?.label||"等候行情");
+  say("sceneTitle",title);
+  say("sceneBasis",scene?.detail||"行情未更新，暂停判断");
+  $("auditNow").hidden=!!report.rows;
+  $("auditNow").disabled=!!report.running||state.version<13;
+  say("auditNow",report.running?"检查中 "+report.progress+"%":"检查近 180 天");
+  $("routeDecision").dataset.paused=String(waiting||!qualified.length);
+  const reason=scene?.pause||(!scene?"等待 BTC 已收盘行情":report.error||(!report.rows?"检查分段表现后再判断。只读取公开行情，不使用 API 额度。":
+    (qualified.length?qualified.length+" 条策略通过历史检验，仍需实时信号":"暂无策略通过实盘检验")+
+    (!live&&candidates.length?"。同类历史评分首位（不代表入场） · "+candidates[0].name:"")));
+  say("routeDecision",reason);
+  const item=(head,detail)=>{
+    const el=mk("div","pairItem");el.append(mk("b","",head),mk("small","",detail));return el;
+  };
+  $("auditResults").replaceChildren(...rows.slice().sort((a,b)=>Number(b.pass)-Number(a.pass)||(b.score??-999)-(a.score??-999)).map(r=>
+    item(r.name+" · "+r.n+" 笔 · "+r.win+"% · "+signed(r.net,2)+"R",
+      "分段净 R "+r.periods.map(p=>signed(p.net,2)+"（"+p.n+" 笔）").join(" / ")+" · "+(r.reason||"已通过"))));
+  if(!rows.length&&report.rows)say("auditResults","本行情没有可评估的同类记录。");
+  const walk=report.walk?.[cycle];
+  const outcome=x=>x.n?x.n+" 笔 · "+num(x.w*100/x.n,1)+"% · "+signed(x.net,2)+"R":"无合格信号";
+  $("walkResults").replaceChildren(...(walk?[item("前 120 天选策略，后 60 天检验","分行情选择 "+outcome(walk.rotate)+" ｜ 固定选择 "+outcome(walk.fixed)+"。这项回放不含 AI、动态调仓或实盘准入过滤。")]:[]));
+  $("routeLog").replaceChildren(...(b.routeLog||[]).slice(0,5).map(row=>item(time(row.at),row.text)));
+}
+for(const btn of document.querySelectorAll("[data-horizon]")){
+  btn.onclick=()=>{horizon=btn.dataset.horizon;paint(state)};
+}
+for(const id of ["maxTotalMargin","maxLeverage","lossBudget"])$(id).oninput=()=>{runtimeDirty=true;updateEstimate()};
+action("auditNow",async()=>paint(await call("assessBTC")));
+
 function syncRuntimePanel(b,live){
   const cfg=b.config||{};
   const hasActive=!!(b.enabled||positionsOf(b).length);
   const blocked=!!(b.locked||b.fault);
   const allowed=Array.isArray(cfg.symbols)&&cfg.symbols.length?cfg.symbols:[cfg.symbol||"BTCUSDT"];
   for(const el of document.querySelectorAll("#symbolChecks input")){
-    el.disabled=live&&!["BTCUSDT","ETHUSDT"].includes(el.value);
+    el.disabled=live&&el.value!=="BTCUSDT";
     if(!runtimeDirty) el.checked=allowed.includes(el.value)&&!el.disabled;
   }
   const maxCap=live?3:50;
@@ -163,12 +242,12 @@ function syncRuntimePanel(b,live){
     state.ai?"模型密钥已保存。选择上方币种即可启动，等待合格信号。":"可直接用本地规则模拟，也可连接 AI 参与选策。");
   const pair=$("symbol").value;
   say("hostPair",pair+"   /   "+(live?"真实资金":"模拟资金"));
-  const supported=!live||["BTCUSDT","ETHUSDT"].includes(pair);
-  say("hostStart",!supported?"请选择 BTC 或 ETH":!state.ai?"连接 AI":live?state.binance?"授权实盘托管":"连接币安":"一键模拟托管");
+  const supported=pair==="BTCUSDT";
+  say("hostStart",!supported?"请选择 BTC":!state.ai?"连接 AI":live?state.binance?"授权实盘托管":"连接币安":"一键模拟托管");
   $("hostStart").className=live?"warn":"accent";
-  $("hostStart").disabled=!supported;
-  say("hostRisk","单仓运行  ·  1–3×  ·  亏损后暂停 30 分钟  ·  连亏 2 单熔断");
-  say("hostHelp","信号确认后开仓，自动分批止盈、收紧止损和调整目标。AI 按量计费。");
+  $("hostStart").disabled=$("paperTrial").disabled=!supported;
+  say("hostRisk","单仓运行 · "+cycleName(horizon)+" · "+(live?"仅限分段检验通过的规则":"模拟观察可包含未通过实盘检验的规则"));
+  say("hostHelp","连接 AI 后按行情复核，模型可以跳过。仅对新信号计费，持仓按需复核。");
   $("scopeBar").hidden=!hasActive||!customOpen;
   if(hasActive){
     renderScopeBar(b,live);
@@ -183,7 +262,7 @@ function syncRuntimePanel(b,live){
     $("preStartBlock").hidden=false;
     say("panelHeading","先选择交易范围和策略，再启动跟单");
   }
-  say("symbolHint",live?"实盘固定单仓、1–3× 逐仓，仅支持 BTCUSDT / ETHUSDT；支持定时平仓、按风格自动分批止盈与防插针保护。":
+  say("symbolHint",live?"实盘只支持 BTCUSDT 永续，单仓、1–3 倍逐仓。新开仓需通过分段检验与实时风控。":
     "填完上方所有设置后点击启动；开单后上方设置会自动折叠为「修改」模式，且每一单都可在下方卡片独立修改止盈止损、定时平仓和 AI 权限。");
 }
 function explain(){
@@ -198,9 +277,9 @@ function explain(){
 }
 function modes(){
   const old=$("mode").value;
-  const options=Object.keys(labels).filter(k=>k!=="smart"&&k!=="pick"||state.ai&&(k!=="smart"||which==="paper"));
+  const options=Object.keys(labels).filter(k=>k.startsWith("adaptive_")?which==="paper":k!=="smart"&&k!=="pick"||state.ai&&(k!=="smart"||which==="paper"));
   $("mode").replaceChildren(...options.map(k=>new Option(labels[k],k)));
-  if(options.includes(old))$("mode").value=old;
+  if(options.includes(old))$("mode").value=old;else $("mode").value="radar";
   explain();
 }
 const status=b=>b.fault?"异常锁定":b.locked?"已熔断":b.enabled?"运行中":positionsOf(b).length?"只跟踪":"已关闭";
@@ -596,7 +675,7 @@ function paint(s){
   say("title",live?"币安实盘":"模拟账户");say("status",status(b));
   $("banner").className="callout"+(live||b.locked||b.fault?" warn":"");
   say("banner",b.fault?"请立即登录交易所核对仓位及保护单。"+b.fault:b.locked?"已触发连亏熔断，暂停新单。跨日不会自动恢复。":
-    live?"真实资金 · 单向逐仓 1–3×（BTC / ETH）。支持开单前全量配置、开单后折叠修改，以及定时平仓、按风格自动分批止盈与防插针保护。":
+    live?"BTCUSDT 永续 · 真实资金 · 单向逐仓 1–3×。止损按合约价触发，成交可能滑点。":
     "虚拟资金 · 无需密钥。可按需调整下方的交易范围与策略；启动后将自动收起为「修改」模式，每张持仓卡片均可单独定制。");
   $("summary").replaceChildren(...[["持仓数",list.length+" / "+(live?1:(b.config?.maxPositions||3))],["已平仓 / 胜率",(b.count||0)+" 笔 · "+(b.count?num(100*b.wins/b.count)+"%":"—")],["净收益 USDT",signed(b.total||0,2)],["连亏熔断",b.losses.filter(t=>Date.now()-t<86400000).length+" / "+(b.config.lossLimit??2)]].map(([k,v])=>{
     const el=document.createElement("small"),val=document.createElement("b");el.textContent=k;val.textContent=v;el.append(val);return el;
@@ -611,6 +690,7 @@ function paint(s){
   renderTraining(s);
   renderPairs(b.comparisons||[]);
   syncRuntimePanel(b,live);
+  renderBTC(b,live,!!(b.enabled||list.length));
   renderPosList(b,live);
 
   say("last",[b.error||b.note,b.lastCheck?"上次检查 "+time(b.lastCheck):""].filter(Boolean).join(" · "));
@@ -633,7 +713,7 @@ function paint(s){
   if(b.enabled&&b.remaining!=null)say("last","还可新开 "+Math.max(0,b.remaining-list.length)+" 单 · 监控中 "+list.length+" 单 · "+$("last").textContent);
   $("sampleLong").disabled=$("sampleShort").disabled=!!(b.enabled||b.locked||b.fault);
   $("reconcile").hidden=!live||!b.fault;
-  $("oldAI").hidden=s.version>=12;
+  $("oldAI").hidden=s.version>=13;
   $("legacy").hidden=s.version>=3;
   const legacy=!(s.version>=3);
   $("lossLimit").disabled=legacy;
@@ -680,7 +760,7 @@ function renderTraining(s){
   $("trainFields").disabled=job.running;
   $("trainGo").hidden=job.running;$("trainStop").hidden=!job.running;
   $("trainProgress").hidden=!job.running;$("trainProgress").value=job.percent||0;
-  say("trainStatus",job.running?job.symbol+" · "+job.phase+" "+job.percent+"%":job.message||(s.ai?"后台运行，关闭页面后可回来查看进度。":"未连接模型，仍可本地训练。"));
+  say("trainStatus",job.running?job.symbol+" · "+job.phase+" "+job.percent+"%":job.message||(data.archived?.length?data.archived.join("、")+" 旧版经验已保留。策略条件已更新，请重新训练后使用。":s.ai?"后台运行，关闭页面后可回来查看进度。":"未连接模型，仍可本地训练。"));
   trainingCost();
   const stamp=JSON.stringify(data.coins)+job.running;
   if(trainStamp===stamp)return;
@@ -708,7 +788,7 @@ function renderTraining(s){
       buttons.append(btn);
     }
     control(c.active?"停用":"启用模拟","trainUse",{active:!c.active});
-    if(c.active&&["BTCUSDT","ETHUSDT"].includes(c.symbol))control(c.live?"仅用于模拟":"也用于实盘","trainUse",{active:true,live:!c.live},c.live?"":"实盘动态择策将使用这批历史评分。不会启动交易，确认启用？");
+    if(c.active&&c.symbol==="BTCUSDT")control(c.live?"仅用于模拟":"也用于实盘","trainUse",{active:true,live:!c.live},c.live?"":"实盘动态择策将使用这批历史评分。不会启动交易，确认启用？");
     control("清空训练","trainClear",{},"删除该币种历史训练摘要？已结算的交易记录不受影响。");
     details.append(buttons);item.append(details);return item;
   }));
@@ -739,8 +819,8 @@ function renderBoard(){
   $("learnBox").hidden=!info||info.which!==which;
   if(info&&info.which===which){
     const route={up:"上涨趋势 · 只选顺势做多，排除震荡反转",down:"下跌趋势 · 只选顺势做空，排除震荡反转",range:"震荡行情 · 优先区间反转",transition:"周期冲突 · 暂停择策",mixed:"方向不明 · 结合近期表现筛选"};
-    say("routing","AI 动态择策 ｜ "+(m.context.hot?"波动过高，暂不开仓":route[r.key]));
-    say("shortlist",info.count?"初筛 "+info.count+" 条 · "+info.top.join(" / ")+"（仍需 AI 和风控确认）":"当前没有匹配的候选，继续等待");
+    say("routing",(info.screened?"当前托管范围":"盯盘参考")+" ｜ "+(m.scene?.pause||route[r.key]));
+    say("shortlist",info.count?(info.screened?"托管初筛 ":"观察信号 ")+info.count+" 条 · "+info.top.join(" / ")+"（不代表可下单）":"当前没有匹配的候选，继续等待");
     say("sampleCount",(which==="live"?"实盘":"模拟")+" · 同类行情经验 "+info.examples.reduce((n,x)=>n+x.n,0)+" 笔");
     $("sampleRows").replaceChildren(...info.examples.map(x=>{
       const item=mk("div","pairItem",x.name+(x.dir>0?" · 多":" · 空"));
@@ -755,8 +835,8 @@ function renderBoard(){
   }).join(" · "):"");
   $("rows").replaceChildren(...board.map(q=>{
     const tr=document.createElement("tr"),s=stats(q);
-    const badge=q.experimental?"试验":q.active?(q.dir>0?"多":"空"):"—";
-    const match=q.compatible===false?"AI 排除":{match:"同向",against:"逆势",neutral:"待判断"}[q.fit]||"—";
+    const badge=q.experimental?"试验":q.blocked?"暂停":q.active?(q.dir>0?"多":"空"):"—";
+    const match=q.blocked?q.blocked:q.compatible===false?"AI 排除":{match:"同向",against:"逆势",neutral:"待判断"}[q.fit]||"—";
     for(const v of [q.name+" · "+q.tf+(q.qualified?" ✓":""),badge,q.fit==="match"&&q.family==="reversal"?"适配":match,
       s?.n?num(s.w*100/s.n,1)+"% · "+s.n+"笔":"—",s?.n?signed(s.net,2):"—",s?.n?num(s.dd):"—"]){
       tr.insertCell().textContent=v;
@@ -771,7 +851,7 @@ function renderBoard(){
   }));
 }
 $("period").onchange=$("exitView").onchange=()=>{say("replay","");renderBoard()};
-$("strategy").onchange=renderBoard;
+$("strategy").onchange=()=>{renderBoard();if(state)paint(state)};
 $("followWatch").onclick=()=>{
   if(!market||market.symbol!==$("symbol").value)return notice("请等待行情更新");
   const params=new URLSearchParams(location.search);
@@ -801,24 +881,23 @@ async function prices(){
     }
     const old=$("strategy").value;
     if($("strategy").dataset.symbol!==symbol){
-      $("strategy").replaceChildren(new Option("请选择入场策略",""),...m.rows.filter(q=>!q.experimental).map(q=>new Option(q.name+" · "+q.tf,q.id)));
+      $("strategy").replaceChildren(new Option("请选择入场策略",""),...m.rows.filter(q=>!q.experimental&&!q.id.startsWith("adaptive_")).map(q=>new Option(q.name+" · "+q.tf,q.id)));
       $("strategy").dataset.symbol=symbol;
       if(m.rows.some(q=>!q.experimental&&q.id===old))$("strategy").value=old;
     }
     renderBoard();
-  }catch(e){if(symbol!==$("symbol").value)return;market=null;$("learnBox").hidden=true;say("price","—");say("local",e.message);say("rows","");say("bias","");say("fixedStats","");say("updated","信号暂停")}
+    if(state)renderBTC(state[which],which==="live",!!(state[which].enabled||positionsOf(state[which]).length));
+  }catch(e){if(symbol!==$("symbol").value)return;market=null;if(state)renderBTC(state[which],which==="live",!!(state[which].enabled||positionsOf(state[which]).length));$("learnBox").hidden=true;say("price","—");say("local",e.message);say("rows","");say("bias","");say("fixedStats","");say("updated","信号暂停")}
 }
 function runtimeValues(){
   const checked=getCheckedSymbols();
   const list=checked.length?checked:[$("symbol").value];
-  const minLeverage=+$("minLeverage").value||1;
-  const maxLeverage=+$("maxLeverage").value||10;
+  const minLeverage=+$("minLeverage").value;
+  const budget=allocation();
+  const maxLeverage=budget.maxLeverage;
   return {
     symbol:list[0],symbols:list,
-    simpleBudget:true,minLeverage,maxLeverage,
-    leverage:+$("leverage").value||Math.round((minLeverage+maxLeverage)/2),
-    maxTotalMargin:+$("maxTotalMargin").value||100,
-    maxTotalNotional:Math.min(which==="live"?500:1000000,(+$("maxTotalMargin").value||100)*maxLeverage),
+    ...budget,minLeverage,leverage:Math.round((minLeverage+maxLeverage)/2),
     maxPositions:+$("maxPositions").value||3,
     riskStyle:selectedStyle,
     maxHoldMin:+$("maxHoldMin").value||0,
@@ -831,9 +910,11 @@ function runtimeValues(){
   };
 }
 function config(){
-  const mode=$("mode").value;
-  if(mode==="fixed"&&(!$("strategy").value||market?.symbol!==$("symbol").value))throw Error("请确认标的，并选择或沿用一条入场策略");
-  return {...runtimeValues(),mode,strategy:$("strategy").value||"mid_rsi",simpleBudget:true,amount:Math.min(which==="live"?500:100000,(+$("maxTotalMargin").value||100)*(+$("maxLeverage").value||1)),risk:Math.max(.1,Math.min(which==="live"?10:5000,Math.min(which==="live"?500:100000,(+$("maxTotalMargin").value||100)*(+$("maxLeverage").value||1))*.01)),
+  const selection=$("mode").value,model=selection.startsWith("adaptive_"),mode=model?"fixed":selection;
+  if(!model&&mode==="fixed"&&(!$("strategy").value||market?.symbol!==$("symbol").value))throw Error("请确认标的，并选择或沿用一条入场策略");
+  const settings=runtimeValues();
+  const useBTC=settings.symbols.length===1&&settings.symbol==="BTCUSDT"&&mode!=="smart";
+  return {...settings,mode,strategy:model?selection:$("strategy").value||"mid_rsi",horizon:useBTC?cycleForForm():"",
     duration:$("duration").value,lossLimit:+$("lossLimit").value,filter:!$("filter").disabled&&$("filter").checked,manage:!$("manage").disabled&&$("manage").checked};
 }
 function markRuntimeDirty(){
@@ -843,7 +924,7 @@ function markRuntimeDirty(){
 document.querySelectorAll("#symbolChecks input").forEach(el=>{
   el.onchange=()=>{
     if(!getCheckedSymbols().length){el.checked=true;return notice("请至少保留一个交易币种");}
-    markRuntimeDirty();
+    markRuntimeDirty();if(state)paint(state);
   };
 });
 document.querySelectorAll("#riskStyleSeg button").forEach(btn=>{
@@ -866,6 +947,7 @@ $("closeEditScope").onclick=()=>{
 };
 action("saveRuntime",async()=>{
   if(needV7())return;
+  if(state.version<13)throw Error("请先更新后端");
   const rv=runtimeValues();
   await call("setConfig",{which,config:rv});
   runtimeDirty=false;editScopeOpen=false;
@@ -931,20 +1013,35 @@ function authorize(c,account){
   if(account!=="live")return "";
   return prompt(["真实资金 · "+c.symbols.join("/")+" · "+labels[c.mode]+(c.mode==="fixed"?" "+$("strategy").selectedOptions[0].text:""),
     "授权 "+($("duration").querySelector('option[value="'+c.duration+'"]')?.text||c.duration)+" · 连亏 "+c.lossLimit+" 单暂停",
-    "逐仓 "+c.minLeverage+"–"+c.maxLeverage+"× · 名义上限 "+c.amount+" USDT · 单笔风险预算 "+c.risk+" USDT",
+    cycleName(c.horizon)+" · 逐仓 "+c.minLeverage+"–"+c.maxLeverage+"× · 可用保证金 "+c.maxTotalMargin+" USDT",
+    "累计亏损 "+num(c.lossBudget)+" USDT 暂停新单 · 单笔风险预算 "+num(c.risk)+" USDT",
     [c.manage&&"AI 双重确认调仓",c.autoPartialTp&&"自动减半",c.trailing&&"移动止损",c.dynamicTp&&"动态止盈"].filter(Boolean).join(" · "),
     "可能调整交易所杠杆。滑点可能导致超额损失。输入 开启实盘 "+c.symbols.join("/")].join("\n"));
+}
+async function checkLive(c){
+  if(c.symbols.length!==1||c.symbol!=="BTCUSDT")throw Error("实盘仅支持 BTCUSDT 永续");
+  const account=which;
+  const fresh=await call("assessBTC");
+  if(which!==account)throw Error("账户已切换，操作取消");
+  paint(fresh);
+  const report=fresh.screen;
+  if(!report?.rows)throw Error(report?.error||"正在检查历史表现，完成后请重新确认授权");
+  if(!report.rows.some(r=>r.pass&&r.horizon===c.horizon&&(c.mode!=="fixed"||r.id===c.strategy)))
+    throw Error("该周期没有通过分段检验的策略，未开启实盘。可查看下方回测或使用模拟盘。");
 }
 async function launchPreset(local=false){
   if(local&&which!=="paper")throw Error("规则体验仅支持模拟盘");
   if(!local&&!state.ai){$("keys").hidden=false;$("aiKey").focus();return}
-  if(!(state.version>=9))throw Error("请在全部任务结束、空仓并清除密钥后重启本机服务。");
+  if(!(state.version>=13))throw Error("请在全部任务结束、空仓并清除密钥后重启本机服务。");
   const account=which,symbol=$("symbol").value;
   if(account==="live"&&!state.binance)return connectExchange();
-  const c={mode:local?"radar":"pick",strategy:"mid_rsi",symbol,symbols:[symbol],duration:"three",lossLimit:2,
-    amount:150,risk:3,minLeverage:1,maxLeverage:3,leverage:2,maxPositions:1,maxTotalMargin:150,maxTotalNotional:150,
-    riskStyle:"auto",cooldownMin:30,maxHoldMin:0,exitOnProfit:true,autoPartialTp:true,dynamicTp:true,
+  if(symbol!=="BTCUSDT")throw Error("简易托管只支持 BTCUSDT 永续");
+  const budget=allocation();
+  const c={...budget,horizon,mode:local?"radar":"pick",strategy:"mid_rsi",symbol,symbols:[symbol],duration:"three",lossLimit:2,
+    minLeverage:1,leverage:Math.min(2,budget.maxLeverage),maxPositions:1,
+    riskStyle:"auto",cooldownMin:30,maxHoldMin:0,exitOnProfit:false,autoPartialTp:true,dynamicTp:true,
     trailing:true,manage:!local,allowAdd:false,allowHedge:false};
+  if(account==="live")await checkLive(c);
   const confirm=authorize(c,account);
   if(confirm===null)return;
   await call("start",{which:account,config:c,confirm});
@@ -954,9 +1051,10 @@ action("hostStart",()=>launchPreset());
 action("paperTrial",()=>launchPreset(true));
 action("start",async()=>{
   if(needV7())return;
-  if(!(state.version>=9))throw Error("请先加载新版托管服务");
+  if(!(state.version>=13))throw Error("请先加载新版托管服务");
   if(which==="live"&&!state.binance)return connectExchange();
   const c=config(),account=which;
+  if(account==="live")await checkLive(c);
   if(c.mode==="smart"&&!window.confirm("纯 AI 模拟可能频繁亏损，会产生模型调用费用。确认启动？"))return;
   const confirm=authorize(c,account);
   if(confirm!==null){
@@ -974,14 +1072,19 @@ action("settle",()=>call("settle",{which:"paper"}));
 action("unlock",()=>call("unlock",{which,confirm:prompt("复核亏损后输入 解除熔断")}));
 action("reconcile",()=>call("reconcile",{which:"live",confirm:prompt("请核对仓位、成交与保护单。异常单请先在币安处理，再输入 已核对币安")}));
 $("autoReview").onchange=()=>{seenSignal="";if($("autoReview").checked)prices()};
-$("mode").onchange=explain;
+$("mode").onchange=()=>{explain();if(state)paint(state)};
 $("provider").onchange=()=>{nameProvider();$("aiKey").value="";$("model").value=$("provider").value==="deepseek"?"deepseek-flash":"gpt-4o-mini"};
 $("symbol").onchange=()=>{if(state)syncRuntimePanel(state[which],which==="live");market=null;$("learnBox").hidden=true;say("advice","标的已切换，请重新复核");say("replay","");say("rows","");say("price","—");prices()};
 for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>{
   if(!state)return;
-  which=b.dataset.tab;customOpen=false;runtimeDirty=false;editScopeOpen=false;$("keys").hidden=true;notice();$("duration").value="three";$("manage").checked=$("filter").checked=false;
+  if(which===b.dataset.tab)return;
+  which=b.dataset.tab;
+  $("maxTotalMargin").value=which==="live"?"":"100";
+  $("lossBudget").value="";$("maxLeverage").value="3";$("minLeverage").value="1";
+  if(which==="live")$("symbol").value="BTCUSDT";
+  customOpen=false;runtimeDirty=false;editScopeOpen=false;$("keys").hidden=true;notice();$("duration").value="three";$("manage").checked=$("filter").checked=false;
   document.querySelector(".tabs .active").classList.remove("active");b.classList.add("active");
-  modes();$("mode").value="radar";explain();paint(state);$("learnBox").hidden=true;prices();
+  modes();$("mode").value=state.ai?"pick":"radar";explain();paint(state);$("learnBox").hidden=true;prices();
 };
 const pair=new URLSearchParams(location.search).get("pair");
 if([...$("symbol").options].some(o=>o.value===pair))$("symbol").value=pair;

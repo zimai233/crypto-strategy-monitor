@@ -341,18 +341,82 @@ function entryAction(q,m,levels,active){
     (q.mode==="supertrend"?'<small>'+t("趋势翻转时退出，参考目标不代表固定止盈。","Exit on a trend flip. Target for reference only.")+'</small>':"")+
     '<small>'+t("离开下方区间或超过有效时间就跳过。","Skip outside the zone or after expiry.")+'</small></div>';
 }
+function minuteBias(bars){
+  const ten=bars.slice(-10),last=ten.at(-1).c,change=100*(last/ten[0].o-1);
+  const recent=last-ten.at(-3).o;
+  return {change,dir:Math.abs(change)>=.05&&change*recent>0?Math.sign(change):0};
+}
+function minuteFeed(m){
+  if(useOKX||!m.ready||!current(m)||!fresh(m))return null;
+  const now=Date.now(),slot=Math.floor(now/60000)*60000;
+  if(m.minuteEnd===slot)return m.minuteBars;
+  if(!m.minuteBusy&&now-(m.minuteTry||0)>12000){
+    const s=sym;
+    m.minuteBusy=true;m.minuteTry=now;
+    get("klines?symbol="+s+"&interval=1m&limit=12").then(raw=>{
+      const bars=parseK(raw).filter(b=>b.t<slot);
+      if(!completeBars(bars,60000,10)||bars.at(-1).t!==slot-60000)return;
+      m.minuteBars=bars;m.minuteEnd=slot;
+      if(s===sym)scheduleMarketPaint();
+    }).catch(()=>{}).finally(()=>m.minuteBusy=false);
+  }
+  return null;
+}
+function minuteOutlook(m){
+  const bars=minuteFeed(m);
+  if(!bars)return '<small>'+t("分钟行情待更新 · 暂不判断","Waiting for minute data")+'</small>';
+  const {dir,change}=minuteBias(bars);
+  return '<div class="minuteTrend" title="'+t("近10分钟涨跌至少0.05%，最近3分钟同向才标注方向。仅反映已收盘走势。","10m move ≥0.05% with matching 3m direction. Closed bars only.")+'"><span>'+t("近 10 分钟","Last 10 min")+' · '+pct(change)+'</span><strong class="'+tone(dir)+'">'+(dir>0?t("短线看涨","Bullish"):dir<0?t("短线看跌","Bearish"):t("震荡观望","Mixed"))+'</strong></div>';
+}
+function retestWindow(q,bars,price,level){
+  const [a,b]=bars.slice(-2),d=q.dir;
+  if(a.t<q.end||!(level>0)||d*(a.c-level)<=0||d*(b.c-a.c)<=0||d*(price-level)<=0)return false;
+  const tol=(q.baseId||q.id)==="short_aligned" ? .002 : .003;
+  const touched=bars.slice(-4,-1).some(k=>k.t>=q.end&&(d>0?k.l<=level*(1+tol):k.h>=level*(1-tol)));
+  return touched&&Math.abs(price-level)<Math.min(q.risk*.35,level*.003);
+}
+function quickRetest(m,q){
+  if(q.signal||q.experimental||q.counterLevel!=null||q.block||m.context?.hot||!q.dir||
+    !["mid_rsi","mid_aligned","mid_fixed15","short_aligned"].includes(q.baseId||q.id))return null;
+  const bars=minuteFeed(m);
+  if(!bars||bars.at(-1).t<q.end+60000)return null;
+  const preview=previewRetest(m.data,q);
+  if(!preview?.ready||!retestWindow(q,bars,m.price,preview.level))return null;
+  const c=preview.candidate;
+  if(!c||Math.abs(m.price-c.entry)>=driftLimit(c)||q.dir*(m.price-c.sl)<=0||q.dir*(c.tp-m.price)<=Math.abs(m.price-c.sl))return null;
+  return c;
+}
+function watchHeadline(q,hit,quick,levels,active){
+  if(hit||quick){
+    if(!levels)return t("已错过入场","Skip entry");
+    if(q.experimental)return t("试验信号","Trial only");
+    return entrySide(q)+(active?t(" · 已持仓"," · Holding"):"");
+  }
+  if(q.signal||q.counterLevel!=null)return t("机会已过，等待下一次","Missed · Wait for next setup");
+  return q.dir>0?t("等待做多机会","Waiting for a long"):q.dir<0?t("等待做空机会","Waiting for a short"):t("等待方向明确","Waiting for direction");
+}
+function otherEntries(m){
+  const others=m.rows.filter(q=>q.id!==selected[sym]&&!q.experimental&&(valid(q,m)||quickRetest(m,q)));
+  if(!others.length)return "";
+  const stats=periodStats(m,7);
+  return '<div class="otherLive"><b>'+t("其他可入场策略","Other entries")+' · '+others.length+'</b>'+others.map(q=>{
+    const s=stats?.[q.id],confirmed=valid(q,m);
+    const until=confirmed?time(entryDeadline(q))+t(" 前有效"," expiry"):t("盘中 · 每分钟复核","Intrabar · Check each minute");
+    return '<button data-do="rule" data-id="'+q.id+'"><strong class="'+tone(q.dir)+'">'+entrySide(q)+'</strong><span>'+name(q)+' · '+exitLabel(q)+'<small>'+strategyIntro(q)+'</small><small>'+t("原策略近 7 天胜率 ","Rule 7d win ")+(s?.n?num(100*s.w/s.n,1)+"% · "+s.n+t(" 笔"," trades")+(s.n<5?t(" · 样本少"," · Few trades"):""):t("暂无样本","No sample"))+' · '+until+'</small></span></button>';
+  }).join("")+'</div>';
+}
 function decision(m, active) {
   const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
-    hit = valid(q, m), note = entryNote(q,m), early=!hit&&earlyPlan(m,q), levels=hit&&styleLevels(styleFor(),referenceLevels(m.data[q.tf].bars.slice(0,-1),m.price,m.price,q.dir,q),m.price,q.dir);
-  return `${stylePicker()}<div class="eyebrow">${icon("pulse")}${t("入场监测", "Entry monitor")}${active ? " · " + short(sym) + "<small>" + (!q.dir ? t("方向未定", "Neutral") : q.dir === direction(active) ? t("与当前持仓同向", "With position") : t("与当前持仓反向", "Against position")) + "</small>" : ""}</div><div class="lead"><div class="hero">${hit ? `<span class="${tone(q.dir)}">${levels?(active?t("已有持仓","Position open"):q.experimental?t("试验信号","Trial signal"):entrySide(q)):t("跳过入场","Skip entry")}</span>` : early?t("提前观察 · ","Early setup · ")+side(q.dir):note?.title ?? (q.signal ? t("信号已失效", "Signal expired") : !q.safe ? t("波动过滤", "Risk filter") : q.dir === 0 ? t("等待趋势", "Wait for trend") : q.id === "mid_rsi" ? t("等待回踩确认", "Awaiting retest") : t("等待确认", "Awaiting signal"))}</div><p>${strategyIntro(q)}</p></div>
- ${hit?entryAction(q,m,levels,active):'<strong class="entryInstruction">'+(early?t("提前观察，尚未收盘确认。","Early setup. Await confirmation."):t("先不开仓，等 "+time(q.end+intervals[q.tf])+" 收盘确认。","Wait for the "+time(q.end+intervals[q.tf])+" close."))+'</strong>'}
- ${early?'<div class="earlySetup">'+t("提前试算区 ","Early zone ")+num(Math.min(early.line,early.limit))+" – "+num(Math.max(early.line,early.limit))+" · "+t("离开即失效，可能假突破。","Invalid outside. False breaks possible.")+button("earlyPlan",q.id,t("查看提前计划","Review early plan"),"outline")+'</div>':""}
- <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.preview?.level ?? q.level)}</b></div><div style="text-align:right"><small>${t("收盘方向", "Close bias")} · ${frameLabel(q)}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
+    hit=valid(q,m),quick=!hit&&quickRetest(m,q),early=!hit&&!quick&&earlyPlan(m,q),
+    levels=(hit||quick)&&styleLevels(styleFor(),referenceLevels(m.data[q.tf].bars.slice(0,-1),m.price,m.price,q.dir,quick||q),m.price,q.dir);
+  return `${stylePicker()}<div class="eyebrow">${icon("pulse")}${t("入场监测","Entry monitor")} · ${short(sym)}</div><div class="lead"><div class="hero ${hit||quick?tone(q.dir):""}">${watchHeadline(q,hit,quick,levels,active)}</div><p>${name(q)} · ${quick?t("盘中机会 · 两根分钟线确认，原策略尚未收盘","Intrabar · Two 1m closes, strategy bar still open"):hit?t("策略已确认","Confirmed"):entryNote(q,m)?.title||t("尚无有效信号","No active signal")}</p></div>
+ ${hit?entryAction(q,m,levels,active):quick&&levels?'<strong class="entryInstruction">'+(active?t("已有持仓，不重复开仓","Manage existing position"):t("盘中参考，失守均线即取消","Intrabar only. Invalid on EMA loss"))+'</strong><div class="entryQuotes">'+metric(t("现价","Last"),num(m.price))+metric(t("止损","Stop"),num(levels.sl))+metric(t("止盈","Target"),num(levels.tp))+'</div>':""}
+ <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.preview?.level ?? q.level)}</b></div><div style="text-align:right"><small>${t("策略方向", "Strategy bias")}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${detail(t("退出方式", "Exit method"), exitLabel(q))}
- ${early ? detail(t("提前止损 / 止盈","Early SL / TP"),num(early.sl)+" / "+num(early.tp)) : hit ? "" : entryDistance(q,m)}
- ${hit ? detail(t("入场区间","Entry zone"),num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q)))+detail(t("最晚有效至","Expires by"),time(entryDeadline(q))) : detail(q.tf+t(" 正式确认", " entry check"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
- ${aiReviewButton()}<div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
+ ${early ? detail(t("提前止损 / 止盈","Early SL / TP"),num(early.sl)+" / "+num(early.tp)) : hit||quick ? "" : entryDistance(q,m)}
+ ${hit ? detail(t("入场区间","Entry zone"),num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q)))+detail(t("最晚有效至","Expires by"),time(entryDeadline(q))) : quick ? detail(t("失效参考线","Invalidation"),num(quick.level)) : detail(q.tf+t(" 策略收盘", " strategy close"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
+ ${early?button("earlyPlan",q.id,t("提前试算 · 未确认","Early preview only"),"outline"):""}${otherEntries(m)}${aiReviewButton()}<div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : quick?t("盘中试算","Preview plan"):t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
 }
 // Reference candles never enter market[], strategy scans or position watches.
 function referenceChart(m){
@@ -419,7 +483,7 @@ function drawMarket(m) {
       )
       .join(
         "",
-      )}</div></div><div class="inline priceRow"><span class="price"></span><span id="delta"></span><small>24h</small></div><div id="plot"></div><div class="metrics">${metric(t("近 24h 高", "24h high"), num(m.day?.[0] ?? Math.max(...bars.map((k) => k.h))))}${metric(t("近 24h 低", "24h low"), num(m.day?.[1] ?? Math.min(...bars.map((k) => k.l))))}${metric(t("成交量", "Volume") + " · " + short(sym), num(m.day?.[2] ?? bars.reduce((s, k) => s + k.v, 0), 0))}</div>${m.ready && fresh(m) ? backdrop(m) : ""}`,
+      )}</div></div><div class="inline priceRow"><span class="price"></span><span id="delta"></span><small>24h</small></div>${ref?"":minuteOutlook(m)}<div id="plot"></div><div class="metrics">${metric(t("近 24h 高", "24h high"), num(m.day?.[0] ?? Math.max(...bars.map((k) => k.h))))}${metric(t("近 24h 低", "24h low"), num(m.day?.[1] ?? Math.min(...bars.map((k) => k.l))))}${metric(t("成交量", "Volume") + " · " + short(sym), num(m.day?.[2] ?? bars.reduce((s, k) => s + k.v, 0), 0))}</div>${m.ready && fresh(m) ? backdrop(m) : ""}`,
   );
   html(".price", num(m.price));
   html(
@@ -1613,7 +1677,7 @@ function inWindow(q,price){
   return now>=q.end && now<entryDeadline(q) && Math.abs(price-q.entry)<driftLimit(q);
 }
 function entrySide(q){
-  return q.dir>0?t("做多信号","Long signal"):t("做空信号","Short signal");
+  return q.dir>0?t("现在可做多","Long now"):t("现在可做空","Short now");
 }
 function refreshEntry(q,m) {
   const bars=m.data[q.tf].bars, live=bars.at(-1);
@@ -1659,6 +1723,8 @@ function refreshEntry(q,m) {
 }
 function entryNote(q,m) {
   const note=(title,text)=>({title,text});
+  if(q.id==="fake_2b"&&!q.signal&&!q.block)return note(t("等待假突破确认","Waiting for a failed break"),t("先刺穿已形成的区间并收回，下一根15分钟线需守住边界并继续反转。","Wait for a sweep and reclaim, then a second 15m close holding inside."));
+  if(q.block)return note(t("信号未通过确认","Signal not confirmed"),q.block==="weak"?t("突破收盘偏弱，等待新的有效突破","Weak breakout close. Wait for a stronger break."):t("上级周期趋势仍在反向延续，等待方向改变","Higher timeframe still moving against this entry."));
   if (q.counterLevel!=null) return note(
     q.dir<0?t("已破前高 · 暂停看空","High breached · Short paused"):t("已破前低 · 暂停看多","Low breached · Long paused"),
     t("已越过前20根收盘K线的","Broke the prior 20 bars’ ")+
@@ -1706,7 +1772,7 @@ function previewRetest(data,q){
     if(!(r>=lo && r<=hi)) missing.push("RSI "+Number(r).toFixed(1)+" → "+lo+"–"+hi);
   }
   if(!c.safe) missing.push(t("止损距离不合规 ","Stop distance filtered ")+(100*c.risk/c.entry).toFixed(2)+"%");
-  return {level, ready:c.signal,
+  return {level, candidate:c, ready:c.signal,
     title:c.signal?(d>0?t("做多条件暂满足","Provisional long"):t("做空条件暂满足","Provisional short")):
       now?t("本根已到回踩区","Retest reached"):t("上根已到回踩区","Previous retest"),
     text:t("现价 ","Last ")+num(b.c)+" · EMA20 "+num(level)+" · "+
