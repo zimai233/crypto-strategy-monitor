@@ -1927,8 +1927,16 @@ summary {
 .modelCard:hover{border-color:#349f88}
 @media(max-width:440px){.modelBoard .modelCard{grid-template-columns:1fr 1fr;align-items:center}.modelCard strong{grid-column:1;grid-row:2}.modelCard span{text-align:right;grid-column:2;grid-row:2;font-size:15px}}
 
-.minuteTrend,.otherLive button{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;font-size:14px}
+.otherLive button{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;font-size:14px}
 .otherLive{margin:14px 0;font-size:14px}
 .otherLive button{width:100%;height:auto;text-align:left;white-space:normal;border-top:1px solid #8884;background:transparent;justify-content:flex-start}
 .otherLive strong{flex-shrink:0}
 .otherLive small{display:block;line-height:1.5;margin-top:3px}
+
+.trendWindows{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:12px 0 5px;padding:10px 0;background:#8881;border-radius:12px;font-variant-numeric:tabular-nums}
+.trendWindows>div{display:grid;gap:4px;text-align:center}
+.trendWindows>div+div{border-left:1px solid #8883}
+.trendWindows strong{font-size:14px}
+.trendWindows span,.trendWindows small{font-size:12px}
+.trendHint{display:block;text-align:right;font-size:11px;margin-bottom:6px}
+@media(max-width:480px){.trendWindows strong{font-size:12px}.trendWindows span,.trendWindows small{font-size:10px}}

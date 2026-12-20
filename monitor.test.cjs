@@ -22,3 +22,16 @@ for(const dir of [1,-1]){
     assert.match(ctx.watchHeadline({...q,signal:true},false,false,null,false),/机会已过/);
   });
 }
+
+test("rolling windows measure their own start and do not invent missing history",()=>{
+  const bars=Array.from({length:240},(_,i)=>({o:100+i,c:101+i}));
+  for(const n of [5,10,15,60,240]){
+    const result=ctx.minuteBias(bars,n);
+    assert.equal(result.dir,1);
+    assert.equal(result.change,100*(340/(340-n)-1));
+    assert.equal(ctx.minuteBias(bars.slice(0,n-1),n),null);
+  }
+  bars.at(-1).c=330;
+  assert.equal(ctx.minuteBias(bars,5).dir,-1);
+  assert.equal(ctx.minuteBias(bars,240).dir,1);
+});

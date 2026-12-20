@@ -341,9 +341,10 @@ function entryAction(q,m,levels,active){
     (q.mode==="supertrend"?'<small>'+t("趋势翻转时退出，参考目标不代表固定止盈。","Exit on a trend flip. Target for reference only.")+'</small>':"")+
     '<small>'+t("离开下方区间或超过有效时间就跳过。","Skip outside the zone or after expiry.")+'</small></div>';
 }
-function minuteBias(bars){
-  const ten=bars.slice(-10),last=ten.at(-1).c,change=100*(last/ten[0].o-1);
-  const recent=last-ten.at(-3).o;
+function minuteBias(bars,minutes=10){
+  if(bars.length<minutes)return null;
+  const last=bars.at(-1).c,change=100*(last/bars.at(-minutes).o-1);
+  const recent=last-bars.at(-Math.ceil(minutes/4)).o;
   return {change,dir:Math.abs(change)>=.05&&change*recent>0?Math.sign(change):0};
 }
 function minuteFeed(m){
@@ -351,22 +352,29 @@ function minuteFeed(m){
   const now=Date.now(),slot=Math.floor(now/60000)*60000;
   if(m.minuteEnd===slot)return m.minuteBars;
   if(!m.minuteBusy&&now-(m.minuteTry||0)>12000){
-    const s=sym;
+    const s=sym,old=m.minuteBars||[];
+    const incremental=old.length>=240&&slot>m.minuteEnd&&slot-m.minuteEnd<=600000;
     m.minuteBusy=true;m.minuteTry=now;
-    get("klines?symbol="+s+"&interval=1m&limit=12").then(raw=>{
-      const bars=parseK(raw).filter(b=>b.t<slot);
-      if(!completeBars(bars,60000,10)||bars.at(-1).t!==slot-60000)return;
-      m.minuteBars=bars;m.minuteEnd=slot;
+    get("klines?symbol="+s+"&interval=1m&limit="+(incremental?12:242)).then(raw=>{
+      const update=parseK(raw).filter(b=>b.t<slot);
+      if(!completeBars(update,60000,10)||update.at(-1).t!==slot-60000)return;
+      const bars=incremental?old.filter(b=>b.t<update[0].t).concat(update):update;
+      if(!completeBars(bars,60000,10))return;
+      m.minuteBars=bars.slice(-240);m.minuteEnd=slot;
       if(s===sym)scheduleMarketPaint();
     }).catch(()=>{}).finally(()=>m.minuteBusy=false);
   }
   return null;
 }
 function minuteOutlook(m){
-  const bars=minuteFeed(m);
-  if(!bars)return '<small>'+t("分钟行情待更新 · 暂不判断","Waiting for minute data")+'</small>';
-  const {dir,change}=minuteBias(bars);
-  return '<div class="minuteTrend" title="'+t("近10分钟涨跌至少0.05%，最近3分钟同向才标注方向。仅反映已收盘走势。","10m move ≥0.05% with matching 3m direction. Closed bars only.")+'"><span>'+t("近 10 分钟","Last 10 min")+' · '+pct(change)+'</span><strong class="'+tone(dir)+'">'+(dir>0?t("短线看涨","Bullish"):dir<0?t("短线看跌","Bearish"):t("震荡观望","Mixed"))+'</strong></div>';
+  const bars=minuteFeed(m)||[];
+  const cells=[5,10,15,60,240].map(n=>{
+    const label=n<60?n+t("分钟","m"):n/60+t("小时","h");
+    const bias=minuteBias(bars,n),dir=bias?.dir||0;
+    const text=!bias?t("待更新","—"):dir>0?t("看涨","Bullish"):dir<0?t("看跌","Bearish"):t("震荡","Mixed");
+    return '<div><small>'+label+'</small><strong class="'+(dir?tone(dir):"")+'">'+text+'</strong><span>'+(bias?pct(bias.change):"—")+'</span></div>';
+  }).join("");
+  return '<div class="trendWindows">'+cells+'</div><small class="trendHint">'+t("各周期涨跌幅 · 按已收盘分钟线滚动更新","Trailing returns · Closed 1m candles")+'</small>';
 }
 function retestWindow(q,bars,price,level){
   const [a,b]=bars.slice(-2),d=q.dir;
