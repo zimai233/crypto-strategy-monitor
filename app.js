@@ -414,7 +414,8 @@ function decision(m, active) {
  <div class="row strip"><div><small>${hit ? t("信号收盘价", "Signal close") : t("观察价", "Watch level")}</small><b>${num(hit ? q.entry : q.preview?.level ?? q.level)}</b></div><div style="text-align:right"><small>${t("策略方向", "Strategy bias")}</small><b class="${tone(q.dir)}">${side(q.dir)}</b></div></div>
  <div class="details">${detail(t("当前策略", "Strategy"), `<button class="text" data-do="rule" data-id="${q.id}">${name(q)}${icon("right")}</button>`)}
  ${detail(t("退出方式", "Exit method"), exitLabel(q))}
- ${early ? detail(t("提前止损 / 止盈","Early SL / TP"),num(early.sl)+" / "+num(early.tp)) : hit||quick ? "" : entryDistance(q,m)}
+ ${early ? detail(t("提前止损 / 止盈","Early SL / TP"),num(early.sl)+" / "+num(early.tp)) : ""}
+ ${entryDistance(q,m,!!((hit||quick)&&levels&&!q.experimental))}
  ${hit ? detail(t("入场区间","Entry zone"),num(q.entry-driftLimit(q))+" – "+num(q.entry+driftLimit(q)))+detail(t("最晚有效至","Expires by"),time(entryDeadline(q))) : quick ? detail(t("失效参考线","Invalidation"),num(quick.level)) : detail(q.tf+t(" 策略收盘", " strategy close"), time(q.end + intervals[q.tf]) + ' · <span id="timer"></span>')}</div>
  ${early?button("earlyPlan",q.id,t("提前试算 · 未确认","Early preview only"),"outline"):""}${otherEntries(m)}${aiReviewButton()}<div class="bottom two">${button("lab", 0, t("切换策略", "Rankings"))}${button("plan", q.id, hit ? t("开仓计划", "Entry plan") : quick?t("盘中试算","Preview plan"):t("仅模拟试算","Simulation only"), hit ? "primary" : "outline")}</div>`;
 }
@@ -1653,20 +1654,24 @@ system.addEventListener("change", locale);
 window.addEventListener("languagechange", locale);
 window.addEventListener("resize", chart);
 
-function entryDistance(q,m) {
-  if (!(q.level > 0)) return "";
-  const note = entryNote(q,m);
-  if (note) return '<div class="route"><b>'+note.text+'</b></div>';
-  const delta = q.level - m.price;
-  const pctGap = gap(q,m)*100;
-  const proximity = Math.max(0, 100*(1-pctGap));
+function entryDistance(q,m,ready=false){
+  const level=q.preview?.level??q.level;
+  if(ready)return '<div class="route">'+detail(t("入场条件已满足","Entry ready"),num(m.price)+" USDT")+progressWidget(t("入场进度","Entry progress"),100,"entryLevel",[90])+'</div>';
+  if(!(level>0))return "";
+  const note=entryNote(q,m);
+  if(q.signal||q.counterLevel!=null||q.noPattern||q.block||q.dir===0)
+    return note?'<div class="route"><b>'+note.text+'</b></div>':"";
+  const delta=level-m.price,dist=Math.abs(delta);
+  const near=dist<=level*.001;
+  const pre=level-Math.sign(delta)*level*.001;
+  const stage=q.preview?.ready&&near?95:near?90:Math.min(89,Math.max(0,Math.round(100-10000*dist/m.price)));
+  const status=near?t("已进预警区，尚未确认","Near level, not confirmed"):t("预警价 ","Alert at ")+num(pre);
   return '<div class="route">'+detail(t("距观察价","To watch level"),
-    (delta > 0 ? t("上方 ","Rise ") : delta < 0 ? t("下方 ","Fall ") : "") +
-    num(Math.abs(delta)) + " USDT · " + num(pctGap,2) + "%")+
-    progressWidget(t("观察价接近度","Level proximity"),proximity,"entryLevel")+
-    '<small>'+t("相差 ≥1% 为空，触价满格。仍需收盘确认，入场时间未定。","Empty at ≥1% away, full at level. Close confirmation required. Entry time unknown.")+'</small></div>';
+    (delta>0?t("上方 ","Rise "):delta<0?t("下方 ","Fall "):"")+num(dist)+" USDT")+
+    progressWidget(t("入场进度","Entry progress"),stage,"entryLevel",[90])+
+    '<b>'+status+'</b><small>'+t("90% 距观察价 ≤0.1% · 100% 才可入场","90% within 0.1% · 100% ready")+'</small>'+
+    (q.preview?.ready?t("盘中还需两根分钟线站稳、价格与盈亏比合格。","Check two 1m closes, price and reward/risk."):note?.text||"")+'</div>';
 }
-
 // Only the live monitor reads the open candle. The engine confirms on completed bars.
 function entryDeadline(q){
   return q.end + ({"15m":3,"1h":10,"4h":15}[q.tf]||3)*60000;

@@ -233,6 +233,8 @@ test("entry distance and action priorities in both directions",()=>{
   assert.match(scale,/role="progressbar".*aria-valuenow="65.5".*width:65.5%.*left:60%.*left:85%/);
   assert.doesNotMatch(ui.progressWidget("TP",null,"totalTarget"),/role="progressbar"/);
   assert.match(ui.entryDistance({level:99.5},{price:100}),/下方 0.5.*aria-valuenow="50"/);
+  assert.match(ui.entryDistance({level:100,dir:1},{price:100}),/aria-valuenow="90"/);
+  assert.match(ui.entryDistance({level:100,dir:1},{price:100},true),/aria-valuenow="100"/);
   for(const d of [1,-1]){
     const o={dir:d===1?"LONG":"SHORT",entry:100,sl:100-d,first:100+d,tp2:100+4*d};
     const m={price:100,context:{ema:100+1.5*d,atr:1}};
