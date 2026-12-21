@@ -204,9 +204,13 @@ function indicators(bars) {
   const c = bars.map((b) => b.c),
     ema = {};
   for (const n of [9, 20, 21, 50, 144, 169, 200]) ema[n] = calcEMA(c, n);
+  const atr14 = calcATR(bars, 14);
   return {
     bars,
     ema,
+    atr: atr14,
+    atr14,
+    atr50: calcATR(bars, 50),
     r: calcRSI(c),
     bb: calcBoll(c),
     mac: calcMACD(c),
@@ -758,6 +762,38 @@ function scan(data, tf, i, options = {}) {
     ["扫除前日 UTC 高/低点流动性后收回，反向影线 ≥40% 且放量确认",
      "Sweep prior UTC day high/low liquidity, reclaim inside with ≥40% wick and volume"],
     prevDayBars >= 12 && !!liqDir && barRange > 0 && liqWick >= barRange * 0.4 && vol > 0 && b.v >= vol * 1.1 && body === liqDir, 2);
+
+  // Added from btw-scalp-lab: 1) Donchian30 + 4h Vol-Expansion Breakout (bidirectional)
+  if (i >= 31) {
+    let d30Hi = -Infinity, d30Lo = Infinity;
+    for (let k = i - 30; k < i; k++) {
+      if (a.bars[k].h > d30Hi) d30Hi = a.bars[k].h;
+      if (a.bars[k].l < d30Lo) d30Lo = a.bars[k].l;
+    }
+    const pAtr14 = p?.atr14?.[j];
+    const pAtr50 = p?.atr50?.[j];
+    const volRatio4h = pAtr14 > 0 && pAtr50 > 0 ? pAtr14 / pAtr50 : null;
+    const volExpOk = volRatio4h === null ? false : volRatio4h >= 0.90;
+    const d30Dir = b.c > d30Hi ? 1 : b.c < d30Lo ? -1 : 0;
+    const d30Risk = Math.max(b.c * 0.008, (a.atr[i] || b.c * 0.01) * 2.2);
+    add("donchian30_break", "Donchian30·4h波动扩张", "Donchian30 4h vol-exp", d30Dir, d30Dir > 0 ? d30Hi : d30Lo,
+      ["4h 波动扩张(ATR14/ATR50 ≥0.90)且收盘突破前 30 根高/低点，2.2×ATR 止损（btc-server 原版用 15 根反向通道出场）",
+       "4h vol expansion (ATR14/ATR50 >=0.90) + 30-bar high/low close break, 2.2x ATR stop"],
+      !!d30Dir && volExpOk, 3, { risk: d30Risk });
+  }
+
+  // Added from btw-scalp-lab: 2) Anti-Climax OFI Momentum Long-Only (1.3 <= vol/SMA20 <= 3.0, tbv/v >= 0.56)
+  const brOfi = b.v > 0 && b.tbv > 0 ? b.tbv / b.v : null;
+  const ofiVolRatio = vol > 0 ? b.v / vol : 0;
+  const ofiVolOk = ofiVolRatio >= 1.3 && ofiVolRatio <= 3.0;
+  const ofiBrOk = brOfi !== null && brOfi >= 0.56;
+  const ofiBull = body > 0 && b.c > e && e > a.ema[50][i];
+  const ofiRisk = Math.min(b.c * 0.06, Math.max(b.c * 0.008, (a.atr[i] || b.c * 0.01) * 1.8));
+  add("ofi_mom_long", "反高潮吃单流纯多", "Anti-Climax OFI long", 1, e,
+    ["放量 1.3×–3.0×(反高潮) + 主动买盘 tbv/v ≥56% + 阳线且 C>EMA20>EMA50，1.8×ATR 止损 / 2.5R 止盈",
+     "Volume 1.3x-3.0x (anti-climax), taker buy ratio >=56%, bullish C>EMA20>EMA50, 1.8x ATR SL / 2.5R TP"],
+    ofiVolOk && ofiBrOk && ofiBull, 2.5, { risk: ofiRisk });
+
   return results;
 }
 // Closed candles only. Stops already active at the open take precedence.

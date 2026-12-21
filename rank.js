@@ -281,6 +281,8 @@ function strategyIntro(q){
     struct_amd:["窄幅吸筹区间被单边刺破扫损后，放量收回中轴，捕捉吸筹-操纵-派发反转。","Wait for a tight box to get swept on one side, then reclaim past midpoint on volume."],
     struct_vwap:["当日锚定 VWAP 是机构成交中枢。偏离超过 1.5 倍标准差后收回，博弈均值回归。","Intraday VWAP tracks average traded price. Fade excursions beyond 1.5σ that close back inside."],
     struct_liq_sweep:["前日高低点聚集大量止损单。刺穿扫损后迅速拉回并留下长影线，说明反向承接极强。","Prior day extremes attract stop liquidity. A strong wick reclaim signals reversal absorption."],
+    donchian30_break:["仅在 4h 波动率扩张期(ATR14/50 ≥0.90)做 30 根高低点突破，过滤死水震荡期的假突破磨损。","Trade 30-bar breakouts only when 4h volatility expands (ATR14/50 >=0.90), avoiding dead chop."],
+    ofi_mom_long:["反高潮吃单流纯多：要求放量 1.3×–3.0×、主动买盘 ≥56% 且均线多头，剔除爆仓喷发的耗竭阳线。","Anti-climax taker-flow long: 1.3x-3.0x volume, >=56% taker buy ratio, EMA20>EMA50."],
   };
   return (items[q.baseId||q.id.replace(/^h4_/,"")]||q.rule)[zh?0:1];
 }
