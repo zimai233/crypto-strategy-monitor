@@ -4,7 +4,7 @@ const tradFi={
   NVDAUSDT:["英伟达","NVIDIA"], TSLAUSDT:["特斯拉","Tesla"]
 };
 const $ = (s) => document.querySelector(s),
-  coins = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", ...(useOKX?[]:Object.keys(tradFi))],
+  coins = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "BTWUSDT", "ZECUSDT", ...(useOKX?[]:Object.keys(tradFi))],
   market = {},
   system = matchMedia("(prefers-color-scheme: dark)");
 const venueName=useOKX?"OKX":"Binance";

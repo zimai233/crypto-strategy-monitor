@@ -429,7 +429,7 @@ function showModule(id) {
     return openPlan(selected[sym]);
   }
   if(id==="studio"){
-    const symbol=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"].includes(sym)?sym:"BTCUSDT";
+    const symbol=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","BTWUSDT","ZECUSDT"].includes(sym)?sym:"BTCUSDT";
     window.open("http://127.0.0.1:8787/studio.html?pair="+symbol+(sym===symbol&&!useOKX?"&rule="+encodeURIComponent(selected[sym]):""),"_blank","noopener,noreferrer");
     return;
   }

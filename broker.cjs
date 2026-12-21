@@ -1,6 +1,6 @@
 const {createHmac,randomUUID}=require("node:crypto");
 const {root,publicGet,eligible}=require("./market.cjs");
-const LIVE_PAIRS=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"];
+const LIVE_PAIRS=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","BTWUSDT","ZECUSDT"];
 const fail=msg=>{throw Error(msg)};
 function decimal(v,step,up=false){
   const n=up?Math.ceil(v/step-1e-8):Math.floor(v/step+1e-8);

@@ -42,7 +42,7 @@
 <p id="notifyStatus" role="status">尚未配置告警通道</p></details></section>
 
 <section class="ticker">
-<div class="row"><select id="symbol" aria-label="分析标的"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option></select>
+<div class="row"><select id="symbol" aria-label="分析标的"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>BTWUSDT</option><option>ZECUSDT</option></select>
 <strong id="price">—</strong><button id="review">AI 复核</button></div>
 <details class="observe"><summary>行情分析与 AI 复核</summary><p id="local">正在读取币安…</p><small id="microInfo" class="microBar"></small><div id="advice" class="callout">本地规则持续盯盘。AI 观察建议不会下单。</div>
 <label class="check"><input type="checkbox" id="autoReview">仅此页可见时，新信号或顺势回踩自动复核 · 只观察</label>
@@ -123,6 +123,8 @@
       <label class="chipCheck"><input type="checkbox" value="ETHUSDT"><span>ETHUSDT</span></label>
       <label class="chipCheck"><input type="checkbox" value="SOLUSDT"><span>SOLUSDT</span></label>
       <label class="chipCheck"><input type="checkbox" value="BNBUSDT"><span>BNBUSDT</span></label>
+      <label class="chipCheck"><input type="checkbox" value="BTWUSDT"><span>BTWUSDT</span></label>
+      <label class="chipCheck"><input type="checkbox" value="ZECUSDT"><span>ZECUSDT</span></label>
     </div>
     <div class="styleBar">
       <div class="styleSeg" id="riskStyleSeg">
@@ -231,7 +233,7 @@
 <section id="training" hidden>
 <div class="row"><h2>历史自训练</h2><small>币安永续 · 不下单</small></div>
 <fieldset id="trainFields">
-<div id="trainCoins"><label><input type="checkbox" value="BTCUSDT" checked> BTC</label><label><input type="checkbox" value="ETHUSDT" checked> ETH</label><label><input type="checkbox" value="SOLUSDT"> SOL</label><label><input type="checkbox" value="BNBUSDT"> BNB</label></div>
+<div id="trainCoins"><label><input type="checkbox" value="BTCUSDT" checked> BTC</label><label><input type="checkbox" value="ETHUSDT" checked> ETH</label><label><input type="checkbox" value="SOLUSDT"> SOL</label><label><input type="checkbox" value="BNBUSDT"> BNB</label><label><input type="checkbox" value="BTWUSDT"> BTW</label><label><input type="checkbox" value="ZECUSDT"> ZEC</label></div>
 <div class="trainDates"><label>训练范围 · UTC<select id="trainPeriod"><option value="30">最近 30 天</option><option value="90">最近 90 天</option><option value="180">最近 180 天</option><option value="365">最近 365 天</option><option value="0">自定义日期</option></select></label>
 <label>开始日期<input type="date" id="trainFrom"></label><label>结束日期<input type="date" id="trainTo"></label></div>
 <label class="check"><input type="checkbox" id="trainReplace">仅保留所选区间，替换所选币种以往的训练结果</label>

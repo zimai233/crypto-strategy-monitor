@@ -1,6 +1,6 @@
 const {routeState,exclusion,entryContext,current,netRR,eligible,candidates,engine,adaptiveScore}=require("./market.cjs");
 const {tradingBudget}=require("./limits.js");
-const ALL_SYMBOLS=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"];
+const ALL_SYMBOLS=["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","BTWUSDT","ZECUSDT"];
 const LIVE_SYMBOLS=["BTCUSDT"];
 const RISK_STYLES=["conservative","normal","aggressive","auto"];
 const STYLE_PROFILES={
