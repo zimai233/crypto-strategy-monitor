@@ -928,3 +928,59 @@ test("approach progress bar prepares before trigger and missed signals fade out"
  now+=100000;
  assert.equal(ui.missedInfo(lowRR,m),null);
 });
+
+test("preparing cards show win rate & profit and 95%+ or live triggers cross-page popup and system notification",()=>{
+ const app=fs.readFileSync(__dirname+"/app.js","utf8");
+ const helpers=app.slice(app.indexOf("const MISSED_LINGER_MS"),app.indexOf("const signalText ="));
+ const popupSrc=app.slice(app.indexOf("const popupSeen = new Map();"),app.indexOf("function monitor(s)"));
+ let popupHtml="", notifs=[], docTitle="合约小雷达", timers=[];
+ const ui={
+   Date, Math, Map, Set, Array, Number, Object,
+   t:x=>x, num:(n,d=2)=>Number(n).toFixed(d), short:s=>s.replace("USDT",""), name:q=>q.zh||q.id,
+   tone:d=>d>0?"up":"down", fresh:()=>true, current:()=>true, inWindow:()=>true,
+   entryDeadline:q=>q.end+600000, referenceLevels:ctx.referenceLevels,
+   styleFor:()=>"balanced", styleLevels:(_,v)=>v,
+   periodStats:m=>m._stats, compositeScore:s=>(s?.net||0),
+   read:()=>true, beep:()=>{},
+   setTimeout:(fn)=>{const id=timers.length+1;timers.push(fn);return id}, clearTimeout:()=>{},
+   document:{hidden:true, get title(){return docTitle}, set title(v){docTitle=v},
+     getElementById:id=>id==="signalPopups"?{get innerHTML(){return popupHtml}, set innerHTML(v){popupHtml=v}}:null},
+   Notification:Object.assign(function(title,opts){notifs.push({title,opts});return {close(){}}}, {permission:"granted"}),
+   coins:["BTCUSDT","ETHUSDT"],
+   market:{},
+ };
+ vm.runInNewContext(helpers+"\n"+popupSrc+"\nthis.valid=valid;",ui);
+ // 1) Approaching 95%+ within 0.05% of trigger
+ const prepRow={id:"turtle_donchian",zh:"海龟唐奇安",tf:"1h",dir:-1,level:45000,end:1000};
+ const bars=Array.from({length:21},()=>({h:46000,l:44000,c:45000}));
+ const liveRow={id:"mid_fixed15",zh:"懒人固定 1.5R",tf:"1h",signal:true,dir:-1,entry:2500,sl:2550,tp:2400,end:1000};
+ const ethBars=Array.from({length:21},()=>({h:2600,l:2350,c:2500}));
+ ui.market.BTCUSDT={price:45015,ready:true,rows:[prepRow],data:{"1h":{bars}},
+   _stats:{turtle_donchian:{n:8,w:6,net:4.5,dd:1.2,trades:[{result:1.5,risk:500,entry:45000}]}}};
+ ui.market.ETHUSDT={price:2500,ready:true,rows:[liveRow],data:{"1h":{bars:ethBars}},
+   _stats:{mid_fixed15:{n:10,w:7,net:6.2,dd:1.1,trades:[]}}};
+ const ap=ui.entryApproach(prepRow,ui.market.BTCUSDT);
+ assert.ok(ap && ap.stage>=95 && ap.imminent);
+ // 2) Cross-page popup includes win rate, profit, AND summary of currently actionable strategies
+ const pushed=ui.pushSignalPopup({kind:"approach95",sym:"BTCUSDT",q:prepRow,dir:-1,price:45015,level:45000,stage:ap.stage,stats:ui.market.BTCUSDT._stats.turtle_donchian});
+ assert.equal(pushed,true);
+ assert.match(popupHtml,/接近 9\d% 马上可做空.*BTC/);
+ assert.match(popupHtml,/胜率 75\.0%.*8笔.*盈利 \+4\.50R.*回撤 1\.20R/);
+ assert.match(popupHtml,/当前可直接做单（1）.*ETH.*懒人固定 1\.5R/);
+ // 3) Duplicate popup for same signal is suppressed
+ assert.equal(ui.pushSignalPopup({kind:"approach95",sym:"BTCUSDT",q:prepRow,dir:-1,price:45015,level:45000,stage:ap.stage,stats:ui.market.BTCUSDT._stats.turtle_donchian}),false);
+ // 4) System Notification fired while document.hidden === true & tab title reflects live + 95%
+ assert.equal(notifs.length,1);
+ assert.match(notifs[0].title,/BTC.*海龟唐奇安/);
+ assert.match(notifs[0].opts.body,/胜率 75\.0%.*当前共 1 个策略可直接入场/s);
+ ui.updateTabTitle();
+ assert.match(docTitle,/可做单 1.*95%准备 1/);
+ // 5) rank.js alternativeSignals prep section renders win rate & net profit
+ const rui={document:{addEventListener(){}},sym:"BTCUSDT",selected:{BTCUSDT:"other"},page:"home",
+   valid:()=>false, entryApproach:ui.entryApproach, formatStratStats:ui.formatStratStats,
+   t:x=>x, name:q=>q.zh||q.id, num:(n,d=2)=>Number(n).toFixed(d), tone:d=>d>0?"up":"down",
+   entrySide:()=>"现在可做空", time:()=>"17:00", icon:()=>"", side:()=>"看空"};
+ vm.runInNewContext(fs.readFileSync(__dirname+"/rank.js","utf8"),rui);
+ const html=rui.alternativeSignals(ui.market.BTCUSDT,ui.market.BTCUSDT._stats,7);
+ assert.match(html,/准备做空 9\d%.*海龟唐奇安.*胜率 75\.0%.*8笔.*盈利 \+4\.50R/);
+});

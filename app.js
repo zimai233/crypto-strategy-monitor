@@ -278,6 +278,28 @@ function signalRR(q, m) {
   const d = q.dir, risk = d * (m.price - levels.sl), reward = d * (levels.tp - m.price);
   return risk > 0 && reward > 0 ? reward / risk : 0;
 }
+function formatStratStats(s) {
+  if (!s) return { text: t("统计加载中", "Stats loading"), cls: "", verdict: "" };
+  if (!s.n) return { text: t("暂无平仓样本", "No closed trades"), cls: "", verdict: "" };
+  const win = (100 * s.w) / s.n;
+  const roi = Array.isArray(s.trades)
+    ? s.trades.reduce((acc, x) => acc + ((x.result * x.risk) / x.entry) * 100, 0)
+    : null;
+  const netStr = (s.net > 0 ? "+" : "") + num(s.net, 2) + "R";
+  const roiStr = roi != null && Number.isFinite(roi) ? " (" + (roi > 0 ? "+" : "") + num(roi, 1) + "%)" : "";
+  const ddStr = typeof s.dd === "number" ? " · " + t("回撤 ", "DD ") + num(s.dd, 2) + "R" : "";
+  const sampleNote = s.n < 5 ? t(" · 样本少", " · Small sample") : "";
+  const cls = s.net > 0 && win >= 50 ? "up" : s.net < 0 ? "down" : "";
+  const verdict =
+    s.n < 5 ? t("样本偏少，谨慎参考", "Small sample") :
+    s.net > 0 && win >= 50 ? t("胜率与收益占优", "Strong win & profit") :
+    s.net > 0 ? t("总体盈利", "Net positive") :
+    t("近期亏损，谨慎跟单", "Recent loss — caution");
+  const text =
+    t("胜率 ", "Win ") + num(win, 1) + "% · " + s.n + t("笔", " trades") +
+    " · " + t("盈利 ", "Net ") + netStr + roiStr + ddStr + sampleNote;
+  return { text, cls, verdict, win, net: s.net, dd: s.dd, n: s.n };
+}
 function entryApproach(q, m) {
   if (!q || !m || !(m.price > 0) || q.signal || q.expired || q.counterLevel != null || q.noPattern || q.block || !q.dir)
     return null;
@@ -285,13 +307,25 @@ function entryApproach(q, m) {
   if (!(level > 0)) return null;
   const delta = level - m.price, dist = Math.abs(delta);
   const near = dist <= level * 0.001;
-  const stage = q.preview?.ready && near ? 95 : near ? 90 : Math.min(89, Math.max(0, Math.round(100 - 10000 * dist / m.price)));
+  const imminent = dist <= level * 0.0005;
+  let stage;
+  if (q.preview?.ready && near) {
+    stage = imminent ? 98 : 95;
+  } else if (imminent) {
+    stage = Math.min(99, 95 + Math.round((1 - dist / (level * 0.0005)) * 4));
+  } else if (near) {
+    stage = Math.min(94, 90 + Math.round((1 - (dist - level * 0.0005) / (level * 0.0005)) * 4));
+  } else {
+    stage = Math.min(89, Math.max(0, Math.round(100 - (10000 * dist) / m.price)));
+  }
   if (stage < 75) return null;
   const dirLabel = q.dir > 0 ? t("做多", "long") : t("做空", "short");
-  const status = stage >= 90
-    ? t("已入准备区 · 关注收盘确认" + dirLabel, "Ready zone · Watch close for " + dirLabel)
-    : t("接近触发价 · 提前准备" + dirLabel, "Approaching · Prepare " + dirLabel);
-  return { dir: q.dir, level, delta, dist, distPct: (dist / m.price) * 100, stage, near, status };
+  const status = stage >= 95
+    ? t("即将触发（" + stage + "%）· 马上准备" + dirLabel, "Imminent (" + stage + "%) · Ready to " + dirLabel)
+    : stage >= 90
+      ? t("已入准备区 · 关注收盘确认" + dirLabel, "Ready zone · Watch close for " + dirLabel)
+      : t("接近触发价 · 提前准备" + dirLabel, "Approaching · Prepare " + dirLabel);
+  return { dir: q.dir, level, delta, dist, distPct: (dist / m.price) * 100, stage, near, imminent: stage >= 95, status };
 }
 function missedInfo(q, m) {
   if (!q?.signal || !m?.ready) return null;
@@ -484,10 +518,11 @@ function otherEntries(m){
     const until=confirmed?time(entryDeadline(q))+t(" 前有效"," expiry"):t("盘中 · 每分钟复核","Intrabar · Check each minute");
     return '<button data-do="rule" data-id="'+q.id+'"><strong class="'+tone(q.dir)+'">'+entrySide(q)+'</strong><span>'+name(q)+' · '+exitLabel(q)+(rr!=null?' · R:R '+num(rr,2)+':1':'')+'<small>'+strategyIntro(q)+'</small><small>'+t("原策略近 7 天胜率 ","Rule 7d win ")+(s?.n?num(100*s.w/s.n,1)+"% · "+s.n+t(" 笔"," trades")+(s.n<5?t(" · 样本少"," · Few trades"):""):t("暂无样本","No sample"))+' · '+until+'</small></span></button>';
   }).join("")+'</div>':"";
-  const prepHtml=prep.length?'<div class="otherLive otherPrep"><b>'+t("提前准备 · 接近触发","Preparing · Approaching")+' · '+prep.length+'</b>'+prep.slice(0,4).map(q=>{
+  const prepHtml=prep.length?'<div class="otherLive otherPrep"><b>'+t("提前准备 · 接近触发","Preparing · Approaching")+' · '+prep.length+'</b>'+prep.sort((a,b)=>(entryApproach(b,m)?.stage||0)-(entryApproach(a,m)?.stage||0)).slice(0,4).map(q=>{
     const a=entryApproach(q,m);
+    const st=formatStratStats(stats?.[q.id]);
     const dirLabel=q.dir>0?t("准备做多","Prep long"):t("准备做空","Prep short");
-    return '<button class="prepItem" data-do="rule" data-id="'+q.id+'"><strong class="prepBadge '+tone(q.dir)+'">'+dirLabel+' '+a.stage+'%</strong><span>'+name(q)+' · '+q.tf+'<small>'+t("到达 "+num(a.level)+" 附近触发（还差 "+num(a.dist)+"）","Trigger near "+num(a.level)+" ("+num(a.dist)+" away)")+'</small><span class="miniProgress" aria-hidden="true"><i class="miniProgressFill" style="width:'+a.stage+'%"></i></span></span></button>';
+    return '<button class="prepItem'+(a.stage>=95?' signalImminent':'')+'" data-do="rule" data-id="'+q.id+'"><strong class="prepBadge '+(a.stage>=95?'prepHot ':'')+tone(q.dir)+'">'+dirLabel+' '+a.stage+'%</strong><span>'+name(q)+' · '+q.tf+'<small>'+t("到达 "+num(a.level)+" 附近触发（还差 "+num(a.dist)+"）","Trigger near "+num(a.level)+" ("+num(a.dist)+" away)")+'</small><small class="prepPerf '+st.cls+'">'+t("7天 ","7d ")+st.text+(st.verdict?' · '+st.verdict:'')+'</small><span class="miniProgress" aria-hidden="true"><i class="miniProgressFill'+(a.stage>=95?' hot':'')+'" style="width:'+a.stage+'%"></i></span></span></button>';
   }).join("")+'</div>':"";
   const missedHtml=missed.length?'<div class="otherLive otherMissed"><b>'+t("已错过时机 · 即将消失","Missed · Fading out")+' · '+missed.length+'</b>'+missed.slice(0,4).map(q=>{
     const info=missedInfo(q,m);
@@ -1223,6 +1258,34 @@ document.addEventListener("click", (e) => {
     quote(sym);
     return sync(sym);
   }
+  if (k === "jumpSignal") {
+    const targetSym = b.dataset.sym, targetId = b.dataset.id, openMode = b.dataset.open;
+    if (b.dataset.popup) dismissSignalPopup(b.dataset.popup);
+    if (targetSym && coins.includes(targetSym)) sym = targetSym;
+    if (targetId && market[sym]?.rows?.some((q) => q.id === targetId)) {
+      selected[sym] = targetId;
+      save("pulse_selected", selected);
+      chartKey = "";
+    }
+    if ($("dialog")?.open) $("dialog").close();
+    page = "home";
+    render();
+    window.scrollTo(0, 0);
+    if (openMode === "plan" && targetId) openPlan(targetId);
+    return;
+  }
+  if (k === "dismissPopup") return dismissSignalPopup(id);
+  if (k === "enableDesktop") {
+    if (typeof Notification !== "undefined") {
+      Notification.requestPermission().then((perm) => {
+        desktop = perm === "granted";
+        save("pulse_desktop", desktop);
+        toast(desktop ? t("已开启浏览器后台弹窗提醒", "Desktop notifications enabled") : t("浏览器未授权通知权限", "Notification permission not granted"));
+        renderSignalPopups();
+      }).catch(() => {});
+    }
+    return;
+  }
   if (k === "rule") return rule(m.rows.find((q) => q.id === id));
   if (k === "choose") {
     save("pulse_flex_"+sym,false);
@@ -1255,7 +1318,7 @@ document.addEventListener("click", (e) => {
 function alertText(a) {
   if(a.id && !a.uid){
     const m=market[a.sym], q=m?.rows?.find(r=>r.id===a.id && r.end===a.end);
-    if(!q || !(a.preview ? m.ready && fresh(m) && current(m) && q.preview?.ready : valid(q,m)))
+    if(!q || !(a.approach95 ? m.ready && fresh(m) && current(m) && (entryApproach(q,m)?.stage||0)>=95 : a.preview ? m.ready && fresh(m) && current(m) && q.preview?.ready : valid(q,m)))
       return t("历史提醒 · ","Past alert · ")+formatAlert(a);
   }
   const held = a.uid && orders.find(o=>o.uid===a.uid);
@@ -1283,7 +1346,11 @@ function formatAlert(a) {
     (a.state
       ? labels()[a.state] +
         (a.entry ? " · " + side(a.dir) + " @ " + num(a.entry) : "")
-      : (a.preview?t("盘中满足，尚未收盘 · ","Provisional only · "):t("入场信号 · ", "Entry signal · ")) +
+      : (a.approach95
+          ? t("即将触发（" + (a.stage || 95) + "%）· ", "Imminent (" + (a.stage || 95) + "%) · ")
+          : a.preview
+            ? t("盘中满足，尚未收盘 · ", "Provisional only · ")
+            : t("入场信号 · ", "Entry signal · ")) +
         a[zh ? "zh" : "en"] +
         " · " +
         side(a.dir)) +
@@ -1340,6 +1407,152 @@ function notify(a) {
   beep();
 }
 const lastState = new WeakMap();
+const popupSeen = new Map();
+let activePopups = [];
+function collectActionableSummary() {
+  const liveList = [], prep95List = [];
+  if (typeof coins === "undefined" || typeof market === "undefined") return { liveList, prep95List };
+  for (const s of coins) {
+    const m = market[s];
+    if (!m?.ready || !fresh(m) || !current(m)) continue;
+    const stats = typeof periodStats === "function" ? periodStats(m, 7) : null;
+    for (const q of m.rows || []) {
+      if (q.experimental) continue;
+      if (valid(q, m)) {
+        liveList.push({ sym: s, q, m, rr: signalRR(q, m), stats: stats?.[q.id] });
+      } else {
+        const a = entryApproach(q, m);
+        if (a && a.stage >= 95) prep95List.push({ sym: s, q, m, approach: a, stats: stats?.[q.id] });
+      }
+    }
+  }
+  const byScore = (a, b) =>
+    (typeof compositeScore === "function" ? compositeScore(b.stats) - compositeScore(a.stats) : 0);
+  liveList.sort(byScore);
+  prep95List.sort((a, b) => b.approach.stage - a.approach.stage || byScore(a, b));
+  return { liveList, prep95List };
+}
+function updateTabTitle() {
+  if (typeof document === "undefined") return;
+  const { liveList, prep95List } = collectActionableSummary();
+  const base = t("合约小雷达", "Contract Radar");
+  if (!liveList.length && !prep95List.length) {
+    if (document.title !== base) document.title = base;
+    return;
+  }
+  const parts = [];
+  if (liveList.length) parts.push(t("可做单 " + liveList.length, liveList.length + " Live"));
+  if (prep95List.length) parts.push(t("95%准备 " + prep95List.length, prep95List.length + " Ready"));
+  document.title = "【" + parts.join(" · ") + "】" + base;
+}
+function dismissSignalPopup(uid) {
+  const idx = activePopups.findIndex((p) => p.uid === uid);
+  if (idx >= 0) {
+    clearTimeout(activePopups[idx].timer);
+    activePopups.splice(idx, 1);
+    renderSignalPopups();
+  }
+}
+function renderSignalPopups() {
+  if (typeof document === "undefined") return;
+  const box = document.getElementById("signalPopups");
+  if (!box) return;
+  const askDesktop = typeof Notification !== "undefined" && Notification.permission === "default";
+  box.innerHTML = activePopups.map((p) => {
+    const dirLabel = p.dir > 0 ? t("做多", "Long") : t("做空", "Short");
+    const head = p.kind === "live"
+      ? "⚡ " + t("现在可" + dirLabel + " · " + short(p.sym), "Actionable " + dirLabel + " · " + short(p.sym)) + (p.extraCount ? t(" 等 " + (p.extraCount + 1) + " 个策略", " +" + p.extraCount + " more") : "")
+      : "🔥 " + t("接近 " + p.stage + "% 马上可" + dirLabel + " · " + short(p.sym), p.stage + "% Imminent " + dirLabel + " · " + short(p.sym));
+    const st = formatStratStats(p.stats);
+    const liveSummary = p.liveSummary?.length
+      ? '<div class="signalPopupSummary"><strong>' + t("当前可直接做单（" + p.liveSummary.length + "）", "Actionable right now (" + p.liveSummary.length + ")") + '</strong>' +
+        p.liveSummary.slice(0, 4).map((x) => {
+          const xs = formatStratStats(x.stats);
+          return '<span>' + short(x.sym) + ' · ' + name(x.q) + ' (<b class="' + tone(x.q.dir) + '">' + (x.q.dir > 0 ? t("多", "L") : t("空", "S")) + '</b>' + (x.rr != null ? ' · R:R ' + num(x.rr, 2) + ':1' : '') + ') · ' + xs.text + '</span>';
+        }).join("") + '</div>'
+      : "";
+    const prepSummary = p.kind === "live" && p.prepSummary?.length
+      ? '<div class="signalPopupSummary"><strong>' + t("95%+ 即将触发（" + p.prepSummary.length + "）", "95%+ Imminent (" + p.prepSummary.length + ")") + '</strong>' +
+        p.prepSummary.slice(0, 2).map((x) => '<span>' + short(x.sym) + ' · ' + name(x.q) + ' (' + x.approach.stage + '% · ' + (x.q.dir > 0 ? t("准备多", "Prep L") : t("准备空", "Prep S")) + ')</span>').join("") + '</div>'
+      : "";
+    return '<div class="signalPopup' + (p.kind === "live" ? " isLive" : "") + (p.dir < 0 ? " isShort" : "") + '">' +
+      '<div class="signalPopupHead"><span class="' + tone(p.dir) + '">' + head + '</span><button class="signalPopupClose" data-do="dismissPopup" data-id="' + p.uid + '" aria-label="' + t("关闭", "Close") + '">×</button></div>' +
+      '<div class="signalPopupBody">' +
+      '<div><strong>' + name(p.q) + '</strong> · ' + p.q.tf + (p.rr != null ? ' · <span class="rrChip">R:R ' + num(p.rr, 2) + ':1</span>' : '') + '</div>' +
+      '<div class="signalPopupMeta">' +
+        (p.kind === "approach95"
+          ? '<span>' + t("现价 ", "Last ") + num(p.price) + '</span><span>' + t("触发价 ", "Trigger ") + num(p.level) + '</span>'
+          : '<span>' + t("现价 ", "Last ") + num(p.price) + '</span>' + (p.sl ? '<span>' + t("止损 ", "SL ") + num(p.sl) + '</span>' : '') + (p.tp ? '<span>' + t("止盈 ", "TP ") + num(p.tp) + '</span>' : '')) +
+      '</div>' +
+      '<div class="prepPerf ' + st.cls + '">' + t("近7天 ", "7d ") + st.text + (st.verdict ? ' · ' + st.verdict : '') + '</div>' +
+      liveSummary + prepSummary +
+      '</div>' +
+      '<div class="signalPopupActions">' +
+        '<button class="primary" data-do="jumpSignal" data-sym="' + p.sym + '" data-id="' + p.q.id + '" data-open="' + (p.kind === "live" ? "plan" : "view") + '" data-popup="' + p.uid + '">' +
+          (p.kind === "live" ? t("查看开仓计划", "Open entry plan") : t("切换过去准备", "Switch & prepare")) +
+        '</button>' +
+        (askDesktop ? '<button class="outline" data-do="enableDesktop">' + t("开启后台提醒", "Enable desktop alerts") + '</button>' : '') +
+      '</div></div>';
+  }).join("");
+}
+function pushSignalPopup(payload) {
+  const uid = payload.kind + "_" + payload.sym + "_" + payload.q.id + "_" + payload.q.end;
+  if (popupSeen.has(uid)) return false;
+  popupSeen.set(uid, Date.now());
+  if (popupSeen.size > 120) {
+    const oldest = popupSeen.keys().next().value;
+    popupSeen.delete(oldest);
+  }
+  const summary = collectActionableSummary();
+  const entry = {
+    ...payload,
+    uid,
+    liveSummary: summary.liveList,
+    prepSummary: summary.prep95List,
+    timer: setTimeout(() => dismissSignalPopup(uid), 25000),
+  };
+  activePopups.unshift(entry);
+  while (activePopups.length > 3) {
+    const removed = activePopups.pop();
+    clearTimeout(removed.timer);
+  }
+  renderSignalPopups();
+  if (typeof beep === "function") beep();
+  const canSystemNotify =
+    typeof Notification !== "undefined" &&
+    Notification.permission === "granted" &&
+    (typeof read !== "function" || read("pulse_desktop", true) !== false);
+  if (canSystemNotify && typeof document !== "undefined" && document.hidden) {
+    try {
+      const dirLabel = payload.dir > 0 ? t("做多", "Long") : t("做空", "Short");
+      const st = formatStratStats(payload.stats);
+      const title = payload.kind === "live"
+        ? t("【可" + dirLabel + "】" + short(payload.sym) + " · " + name(payload.q), "[" + dirLabel + " NOW] " + short(payload.sym) + " · " + name(payload.q))
+        : t("【" + payload.stage + "% 即将" + dirLabel + "】" + short(payload.sym) + " · " + name(payload.q), "[" + payload.stage + "% Ready] " + short(payload.sym) + " · " + name(payload.q));
+      const extraLive = summary.liveList.length
+        ? "\n" + t("当前共 " + summary.liveList.length + " 个策略可直接入场：" + summary.liveList.slice(0, 3).map((x) => short(x.sym) + " " + name(x.q)).join("、"),
+            summary.liveList.length + " actionable now: " + summary.liveList.slice(0, 3).map((x) => short(x.sym) + " " + name(x.q)).join(", "))
+        : "";
+      const body =
+        (payload.kind === "approach95"
+          ? t("现价 " + num(payload.price) + " → 触发价 " + num(payload.level), "Last " + num(payload.price) + " → Trigger " + num(payload.level))
+          : t("现价 " + num(payload.price) + (payload.rr != null ? " · 盈亏比 " + num(payload.rr, 2) + ":1" : ""), "Last " + num(payload.price) + (payload.rr != null ? " · R:R " + num(payload.rr, 2) + ":1" : ""))) +
+        "\n" + st.text + extraLive;
+      const n = new Notification(title, { body, requireInteraction: payload.kind === "live" });
+      n.onclick = () => {
+        window.focus();
+        sym = payload.sym;
+        selected[sym] = payload.q.id;
+        save("pulse_selected", selected);
+        page = "home";
+        if ($("dialog")?.open) $("dialog").close();
+        render();
+        n.close();
+      };
+    } catch {}
+  }
+  return true;
+}
 function monitor(s) {
   const m = market[s];
   if (!fresh(m)) return;
@@ -1374,17 +1587,69 @@ function monitor(s) {
     if (state!=="checking") lastState.set(o, blocked ? null : state);
   }
   if (!m.ready || !current(m)) return;
+  const stats = typeof periodStats === "function" ? periodStats(m, 7) : null;
+  const newLive = [], newPrep95 = [];
   for (const q of m.rows) {
     refreshEntry(q,m);
     q.preview=q.id===selected[s]?previewRetest(m.data,q):null;
     if(q.preview?.ready && !alerts.some(a=>a.preview && a.sym===s && a.id===q.id && a.end===q.end))
       notify({sym:s,id:q.id,price:m.price,end:q.end,preview:true,dir:q.dir,zh:q.zh,en:q.en});
+    if (q.experimental) continue;
+    if (valid(q, m)) {
+      const key = "live_" + s + "_" + q.id + "_" + q.end;
+      if (!popupSeen.has(key)) newLive.push(q);
+    } else {
+      const a = entryApproach(q, m);
+      if (a && a.stage >= 95) {
+        const key = "approach95_" + s + "_" + q.id + "_" + q.end;
+        if (!popupSeen.has(key)) newPrep95.push({ q, approach: a });
+      }
+    }
+  }
+  if (newLive.length) {
+    newLive.sort((a, b) => (typeof compositeScore === "function" ? compositeScore(stats?.[b.id]) - compositeScore(stats?.[a.id]) : 0));
+    const lead = newLive[0];
+    const lv = signalLevels(lead, m);
+    for (const extra of newLive.slice(1)) popupSeen.set("live_" + s + "_" + extra.id + "_" + extra.end, Date.now());
+    pushSignalPopup({
+      kind: "live",
+      sym: s,
+      q: lead,
+      dir: lead.dir,
+      price: m.price,
+      sl: lv?.sl,
+      tp: lv?.tp,
+      rr: signalRR(lead, m),
+      stats: stats?.[lead.id],
+      extraCount: newLive.length - 1,
+    });
+  }
+  if (newPrep95.length) {
+    newPrep95.sort((a, b) => b.approach.stage - a.approach.stage || (typeof compositeScore === "function" ? compositeScore(stats?.[b.q.id]) - compositeScore(stats?.[a.q.id]) : 0));
+    const top = newPrep95[0];
+    for (const extra of newPrep95.slice(1)) popupSeen.set("approach95_" + s + "_" + extra.q.id + "_" + extra.q.end, Date.now());
+    pushSignalPopup({
+      kind: "approach95",
+      sym: s,
+      q: top.q,
+      dir: top.q.dir,
+      price: m.price,
+      level: top.approach.level,
+      stage: top.approach.stage,
+      stats: stats?.[top.q.id],
+    });
+    if (!alerts.some((a) => a.approach95 && a.sym === s && a.id === top.q.id && a.end === top.q.end)) {
+      alerts.unshift({ sym: s, id: top.q.id, price: m.price, end: top.q.end, approach95: true, stage: top.approach.stage, dir: top.q.dir, zh: top.q.zh, en: top.q.en, at: Date.now() });
+      alerts.length = Math.min(alerts.length, 30);
+      save("perps_alerts", alerts);
+      unread = true;
+    }
   }
   const q = m.rows.find((q) => q.id === selected[s]);
   if (
     q &&
     valid(q, m) &&
-    !alerts.some((a) => !a.preview && a.sym === s && a.id === q.id && a.end === q.end)
+    !alerts.some((a) => !a.preview && !a.approach95 && a.sym === s && a.id === q.id && a.end === q.end)
   )
     notify({
       sym: s,
@@ -1395,6 +1660,7 @@ function monitor(s) {
       en: q.en,
       dir: q.dir,
     });
+  updateTabTitle();
 }
 const api = "https://fapi.binance.com/fapi/v1/";
 async function get(path) {
@@ -1769,10 +2035,15 @@ function entryDistance(q,m,ready=false){
     :stage>=75
       ?t("接近触发价"+(dirLabel?" · 提前准备"+dirLabel:"")+"（到 "+num(level)+" 确认）","Approaching"+(dirLabel?" · Prepare "+dirLabel:"")+" (trigger "+num(level)+")")
       :t("预警价 ","Alert at ")+num(pre);
+  const perfHtml=(()=>{
+    if(stage<75||!q.id||!m?.data||typeof periodStats!=="function"||typeof formatStratStats!=="function")return "";
+    const st=formatStratStats(periodStats(m,7)?.[q.id]);
+    return '<small class="prepPerf '+st.cls+'">'+t("近7天表现：","7d stats: ")+st.text+(st.verdict?" · "+st.verdict:"")+'</small>';
+  })();
   return '<div class="route">'+detail(t("距观察价","To watch level"),
     (delta>0?t("上方 ","Rise "):delta<0?t("下方 ","Fall "):"")+num(dist)+" USDT")+
     progressWidget(t("入场进度","Entry progress"),stage,"entryLevel",[75,90])+
-    '<b>'+status+'</b><small>'+t("75% 提前准备 · 90% 距观察价 ≤0.1% · 100% 确认"+(dirLabel||"入场"),"75% prepare · 90% within 0.1% · 100% confirm"+(dirLabel?" "+dirLabel:""))+'</small>'+
+    '<b>'+status+'</b>'+perfHtml+'<small>'+t("75% 提前准备 · 90% 预警 · 95% 全站弹窗 · 100% 确认"+(dirLabel||"入场"),"75% prepare · 90% alert · 95% popup · 100% confirm"+(dirLabel?" "+dirLabel:""))+'</small>'+
     (q.preview?.ready?t("盘中还需两根分钟线站稳、价格与盈亏比合格。","Check two 1m closes, price and reward/risk."):note?.text||"")+'</div>';
 }
 // Only the live monitor reads the open candle. The engine confirms on completed bars.

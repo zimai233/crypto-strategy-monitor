@@ -82,10 +82,23 @@ function alternativeSignals(m,stats,days) {
   }
   const score=q=>compositeScore(stats?.[q.id]);
   candidates.sort((a,b)=>score(b)-score(a) || b.end-a.end || a.id.localeCompare(b.id));
-  prep.sort((a,b)=>(entryApproach(b,m)?.stage||0)-(entryApproach(a,m)?.stage||0) || a.id.localeCompare(b.id));
+  prep.sort((a,b)=>(entryApproach(b,m)?.stage||0)-(entryApproach(a,m)?.stage||0) || score(b)-score(a) || a.id.localeCompare(b.id));
   missed.sort((a,b)=>(missedInfo(b,m)?.expiredAt||0)-(missedInfo(a,m)?.expiredAt||0));
   const expanded=openSignalGroup===key;
   const period=page==="lab" && chosenRange ? chosenRange.label : days===1?"24h":days+t("天","d");
+  const statsLine=(s)=>{
+    if(typeof formatStratStats==="function") return formatStratStats(s);
+    if(!s) return {text:t("历史统计待加载","Stats pending"),cls:"",verdict:""};
+    if(!s.n) return {text:t("暂无平仓样本","No closed trades"),cls:"",verdict:""};
+    const win=100*s.w/s.n;
+    const netStr=(s.net>0?"+":"")+num(s.net,2)+"R";
+    const ddStr=typeof s.dd==="number"?" · "+t("回撤 ","DD ")+num(s.dd,2)+"R":"";
+    return {
+      text:t("胜率 ","Win ")+num(win,1)+"% · "+s.n+t("笔"," trades")+" · "+t("盈利 ","Net ")+netStr+ddStr+(s.n<5?t(" · 样本少"," · Small sample"):""),
+      cls:s.net>0&&win>=50?"up":s.net<0?"down":"",
+      verdict:s.n<5?t("样本偏少","Small sample"):s.net>0?t("正收益策略","Profitable"):t("近期亏损·谨慎","Recent loss"),
+    };
+  };
   const liveSection=(()=>{
     if (!candidates.length) return "";
     const toggle=candidates.length>1 ?
@@ -113,17 +126,19 @@ function alternativeSignals(m,stats,days) {
     if (!prep.length) return "";
     const list=prep.slice(0,expanded?prep.length:3).map(q=>{
       const a=entryApproach(q,m);
+      const st=statsLine(stats?.[q.id]);
       const dirLabel=q.dir>0?t("准备做多","Prep long"):t("准备做空","Prep short");
-      return '<button class="signalOption signalPrep" data-do="rule" data-id="'+q.id+'">'+
-        '<span class="signalSide prepBadge '+tone(q.dir)+'">'+dirLabel+' '+a.stage+'%</span>'+
+      return '<button class="signalOption signalPrep'+(a.stage>=95?' signalImminent':'')+'" data-do="rule" data-id="'+q.id+'">'+
+        '<span class="signalSide prepBadge '+(a.stage>=95?'prepHot ':'')+tone(q.dir)+'">'+dirLabel+' '+a.stage+'%</span>'+
         '<span class="signalName">'+name(q)+
         ' <small>'+q.tf+' · '+t("目标触发 ","Trigger ")+num(a.level)+t(" · 还差 "," · ")+num(a.dist)+'</small>'+
-        '<span class="miniProgress" aria-hidden="true"><i class="miniProgressFill" style="width:'+a.stage+'%"></i></span></span>'+
+        '<small class="prepPerf '+st.cls+'">'+st.text+(st.verdict?' · '+st.verdict:'')+'</small>'+
+        '<span class="miniProgress" aria-hidden="true"><i class="miniProgressFill'+(a.stage>=95?' hot':'')+'" style="width:'+a.stage+'%"></i></span></span>'+
         '<small class="signalStats">'+a.status+'</small>'+icon("right")+'</button>';
     }).join("");
     return '<section class="signalGroup signalPrepGroup"><div class="signalHeader"><span>'+
       t("提前准备 · 接近信号","Preparing · Approaching")+' · '+prep.length+
-      '</span><small>'+t("进度 ≥75% 预警，100% 确认触发","≥75% alert · 100% trigger")+'</small></div>'+list+'</section>';
+      '</span><small>'+t("回测 ","Backtest ")+period+' · '+t("≥75% 预警 · ≥95% 弹窗提醒","≥75% alert · ≥95% popup")+'</small></div>'+list+'</section>';
   })();
   const missedSection=(()=>{
     if (!missed.length) return "";
