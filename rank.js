@@ -278,6 +278,9 @@ function strategyIntro(q){
     lab_day:["看过去一天的方向，等价格重新穿过均线、动力恢复，再观察趋势延续。","Follow the daily direction after price reclaims its average and momentum returns."],
     swing50:["大趋势一致时等更深的回调，给价格留出波动空间，机会相对少。","Wait for a deeper pullback within a clear trend. Signals can be less frequent."],
     swing_channel:["大方向一致，再等放量走出近期通道，寻找持续性更强的波段。","Look for a volume-backed channel break in an established trend."],
+    struct_amd:["窄幅吸筹区间被单边刺破扫损后，放量收回中轴，捕捉吸筹-操纵-派发反转。","Wait for a tight box to get swept on one side, then reclaim past midpoint on volume."],
+    struct_vwap:["当日锚定 VWAP 是机构成交中枢。偏离超过 1.5 倍标准差后收回，博弈均值回归。","Intraday VWAP tracks average traded price. Fade excursions beyond 1.5σ that close back inside."],
+    struct_liq_sweep:["前日高低点聚集大量止损单。刺穿扫损后迅速拉回并留下长影线，说明反向承接极强。","Prior day extremes attract stop liquidity. A strong wick reclaim signals reversal absorption."],
   };
   return (items[q.baseId||q.id.replace(/^h4_/,"")]||q.rule)[zh?0:1];
 }

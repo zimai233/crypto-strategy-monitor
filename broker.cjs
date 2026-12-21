@@ -62,13 +62,16 @@ function broker(api,publicData=publicGet){
     return {step,tick,min,minQty,maxQty,leverage:+cfg.leverage};
   }
   const opposite=p=>p.dir===1?"SELL":"BUY";
+  const stopTrigger=p=>p?.stopWorkingType==="MARK_PRICE"?"MARK_PRICE":"CONTRACT_PRICE";
   async function guard(p,stop,price){
     const id=tag(),triggerPrice=decimal(price,p.tick,stop?p.dir>0:p.dir<0);
     if(!(Number.isFinite(+triggerPrice)&&+triggerPrice>0))fail("保护触发价异常");
+    const workingType=stop?stopTrigger(p):"CONTRACT_PRICE";
+    const priceProtect=stop?(workingType==="MARK_PRICE"?"true":"false"):"true";
     const res=await api("POST","v1/algoOrder",{symbol:p.symbol,side:opposite(p),algoType:"CONDITIONAL",
       type:stop?"STOP_MARKET":"TAKE_PROFIT_MARKET",triggerPrice,
-      // The mandatory stop must not wait for mark/contract price convergence.
-      quantity:decimal(p.qty,p.step),reduceOnly:"true",workingType:"CONTRACT_PRICE",priceProtect:stop?"false":"true",clientAlgoId:id});
+      // CONTRACT_PRICE stops avoid mark/contract lag; MARK_PRICE stops reduce wick-hunting when opted in.
+      quantity:decimal(p.qty,p.step),reduceOnly:"true",workingType,priceProtect,clientAlgoId:id});
     if(res.clientAlgoId!==id || res.algoStatus!=="NEW")fail("保护单未确认");
     return id;
   }
@@ -82,6 +85,21 @@ function broker(api,publicData=publicGet){
       newClientOrderId:tag(),reduceOnly:"true",newOrderRespType:"RESULT"});
     if(order.status!=="FILLED" || !Number.isFinite(+order.executedQty) || Math.abs(+order.executedQty-qty)>=p.step/2)fail("减仓回报待核对");
     return order;
+  }
+  async function emergencyClose(p){
+    let pos=null;
+    for(let attempt=0;attempt<2;attempt++){
+      pos=await position(p.symbol).catch(()=>null);
+      if(pos)break;
+      if(attempt===0)await new Promise(r=>setTimeout(r,150));
+    }
+    if(!pos)return null;
+    const amt=+pos.positionAmt;
+    if(Math.sign(amt)!==p.dir)fail("应急退出发现反向仓位，请立即人工核对");
+    const closeQty=+decimal(Math.min(Math.abs(amt),p.qty),p.step);
+    if(!(closeQty>0))return null;
+    return api("POST","v1/order",{symbol:p.symbol,side:opposite(p),type:"MARKET",quantity:decimal(closeQty,p.step),
+      newClientOrderId:tag(),reduceOnly:"true",newOrderRespType:"RESULT"});
   }
   function same(pos,p){
     return pos && Math.abs(+pos.positionAmt-p.dir*p.qty)<p.step/2 && Math.abs(+pos.entryPrice-p.entry)<p.tick*2;
@@ -132,7 +150,7 @@ function broker(api,publicData=publicGet){
       p.pending="保护失败，尝试只减仓退出";
       // A disk write failure must never prevent the emergency reduce-only request.
       try{save()}catch{}
-      await reduce(p,p.qty);
+      await emergencyClose(p);
       fail("成交或保护异常，已发只减仓退出，请立即核对仓位与剩余委托");
     }
     p.pending=null;save();return true;
@@ -188,9 +206,10 @@ function broker(api,publicData=publicGet){
       const matches=(id,stop)=>{
         const a=open(id),price=stop?p.stop:p.tp;
         const expected=+decimal(price,p.tick,stop?p.dir>0:p.dir<0);
+        const expectedWT=stop?stopTrigger(p):"CONTRACT_PRICE";
         return a&&a.symbol===p.symbol&&a.side===opposite(p)&&a.positionSide==="BOTH"&&
           a.algoStatus==="NEW"&&a.orderType===(stop?"STOP_MARKET":"TAKE_PROFIT_MARKET")&&
-          String(a.reduceOnly)==="true"&&a.workingType==="CONTRACT_PRICE"&&
+          String(a.reduceOnly)==="true"&&a.workingType===expectedWT&&
           Math.abs(+a.quantity-p.qty)<p.step/2&&Math.abs(+a.triggerPrice-expected)<p.tick/2;
       };
       if(!same(pos,p)||!matches(p.stopId,true)||!matches(p.tpId,false)||algos.length!==2)
@@ -212,9 +231,18 @@ function broker(api,publicData=publicGet){
     if(!rows.length||!(p.initial>0&&p.step>0))fail("成交费用无法核准");
     const amount=side=>rows.filter(t=>t.side===side).reduce((n,t)=>n+Number(t.qty),0);
     if(!["BUY","SELL"].every(side=>Math.abs(amount(side)-p.initial)<p.step/2))fail("成交数量无法核准");
-    const pnl=rows.reduce((n,t)=>n+Number(t.realizedPnl)-Number(t.commission),0);
+    const fee=rows.reduce((n,t)=>n+Number(t.commission),0);
+    const tradePnl=rows.reduce((n,t)=>n+Number(t.realizedPnl)-Number(t.commission),0);
+    let funding=0;
+    for(let startTime=p.opened-3000;startTime<=now;startTime+=week){
+      const endTime=Math.min(startTime+week-1,now);
+      const fundPage=await api("GET","v1/income",{symbol:p.symbol,incomeType:"FUNDING_FEE",startTime,endTime,limit:1000});
+      if(!Array.isArray(fundPage)||fundPage.length>=1000||fundPage.some(f=>f.income==null||!Number.isFinite(+f.income)||(f.asset&&f.asset!=="USDT")))fail("资金费无法核准");
+      funding+=fundPage.reduce((n,f)=>n+Number(f.income),0);
+    }
+    const pnl=tradePnl+funding;
     if(!Number.isFinite(pnl))fail("损益异常");
-    return {pnl,reason:"交易所平仓（含 USDT 手续费，不含资金费）"};
+    return {pnl,tradePnl,fee,funding,reason:"交易所平仓（含 USDT 手续费与资金费）"};
   }
   return {check,setLeverage,enter,updateLevels,closeAll,reconcile,intervene};
 }

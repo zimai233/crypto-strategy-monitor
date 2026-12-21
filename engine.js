@@ -360,6 +360,9 @@ function scan(data, tf, i, options = {}) {
       boll_rev: "布林外轨反包",
       supertrend_4h1h: "超级趋势追踪",
       ema9_21_cross: "双均线交叉 9/21",
+      struct_amd: "AMD 结构 · 诱空/诱多派发",
+      struct_vwap: "VWAP 结构 · 偏离回归",
+      struct_liq_sweep: "流动性扫损 · 前日高低",
     };
 
     const breakout=["volume","breakout","inside","turtle_donchian","swing_channel","lab_drive","lab_squeeze","lab_retest"].includes(baseId);
@@ -483,6 +486,22 @@ function scan(data, tf, i, options = {}) {
        "Prior hour agrees with trend, 4-bar break on volume and 60% body"],
       impulse===trend && body===impulse && b.v>vol && Math.abs(b.c-b.o)>=range*.6 &&
       (impulse>0?b.c>high(4):b.c<low(4)));
+    // AMD structure: 4h tight accumulation box -> manipulation sweep -> distribution reclaim
+    const amdBox = a.bars.slice(i - 18, i - 2);
+    const amdHi = Math.max(...amdBox.map(k => k.h));
+    const amdLo = Math.min(...amdBox.map(k => k.l));
+    const amdMid = (amdHi + amdLo) / 2;
+    const amdSpan = amdHi - amdLo;
+    const amdTight = amdSpan > 0 && amdSpan / b.c <= 0.025;
+    const amdSweeps = a.bars.slice(i - 2, i);
+    const sweepLow = amdSweeps.some(k => k.l < amdLo) && !amdSweeps.some(k => k.h > amdHi);
+    const sweepHigh = amdSweeps.some(k => k.h > amdHi) && !amdSweeps.some(k => k.l < amdLo);
+    const amdDir = sweepLow ? 1 : sweepHigh ? -1 : 0;
+    add("struct_amd", "AMD 结构", "AMD structure", amdDir, amdDir > 0 ? amdLo : amdHi,
+      ["4小时窄幅吸筹箱体被单边刺破诱盘后，放量反包站回箱体中轴",
+       "4h tight accumulation swept on one side, then volume reclaim past midpoint"],
+      amdTight && !!amdDir && body === amdDir && vol > 0 && b.v > vol * 1.2 &&
+      (b.c - amdMid) * amdDir > 0, 2);
     return results;
   }
   const swing = trend === slope ? trend : 0;
@@ -706,6 +725,39 @@ function scan(data, tf, i, options = {}) {
     ["4h 三线排列，1h 收盘突破前20小时区间，成交量高于均量",
      "4h EMA stack, 1h close breaks 20h range on above-average volume"],
     (b.c - boundary) * aligned > 0 && b.v > vol);
+  // UTC-day anchored VWAP ±1.5σ deviation reclaim (freeze band from prior closed bars before the sweep)
+  const dayMs = 86400000, curDay = Math.floor(b.t / dayMs);
+  let vSum = 0, pvSum = 0, pv2Sum = 0, dayBars = 0;
+  for (let k = i - 1; k >= 0 && Math.floor(a.bars[k].t / dayMs) === curDay; k--) {
+    const bk = a.bars[k], tp = (bk.h + bk.l + bk.c) / 3, vk = bk.v || 0;
+    vSum += vk; pvSum += tp * vk; pv2Sum += tp * tp * vk; dayBars++;
+  }
+  const vwap = vSum > 0 ? pvSum / vSum : b.c;
+  const vwapVar = vSum > 0 ? Math.max(0, pv2Sum / vSum - vwap * vwap) : 0;
+  const vwapSd = Math.sqrt(vwapVar);
+  const vwapUp = vwap + 1.5 * vwapSd, vwapDn = vwap - 1.5 * vwapSd;
+  const vwapDir = vwapSd > 0 ? (b.l < vwapDn && b.c > vwapDn ? 1 : b.h > vwapUp && b.c < vwapUp ? -1 : 0) : 0;
+  add("struct_vwap", "VWAP 结构", "VWAP deviation", vwapDir, vwapDir > 0 ? vwapDn : vwapUp,
+    ["刺穿当日 UTC 锚定 VWAP ±1.5σ 通道后反向收回，仍有回归空间",
+     "Sweep outside UTC-anchored VWAP ±1.5σ band and close back inside toward VWAP"],
+    dayBars >= 3 && vwapSd > 0 && !!vwapDir && body === vwapDir && (b.c - vwap) * vwapDir < 0, 2);
+  // Previous UTC day high/low liquidity sweep & rejection
+  let pdh = -Infinity, pdl = Infinity, prevDayBars = 0;
+  for (let k = i - 1; k >= 0; k--) {
+    const bk = a.bars[k], kd = Math.floor(bk.t / dayMs);
+    if (kd === curDay - 1) {
+      if (bk.h > pdh) pdh = bk.h;
+      if (bk.l < pdl) pdl = bk.l;
+      prevDayBars++;
+    } else if (kd < curDay - 1) break;
+  }
+  const barRange = b.h - b.l;
+  const liqDir = prevDayBars >= 12 ? (b.l < pdl && b.c > pdl && !(b.h > pdh) ? 1 : b.h > pdh && b.c < pdh && !(b.l < pdl) ? -1 : 0) : 0;
+  const liqWick = liqDir > 0 ? Math.min(b.o, b.c) - b.l : b.h - Math.max(b.o, b.c);
+  add("struct_liq_sweep", "流动性扫损", "PDH/PDL sweep", liqDir, liqDir > 0 ? pdl : pdh,
+    ["扫除前日 UTC 高/低点流动性后收回，反向影线 ≥40% 且放量确认",
+     "Sweep prior UTC day high/low liquidity, reclaim inside with ≥40% wick and volume"],
+    prevDayBars >= 12 && !!liqDir && barRange > 0 && liqWick >= barRange * 0.4 && vol > 0 && b.v >= vol * 1.1 && body === liqDir, 2);
   return results;
 }
 // Closed candles only. Stops already active at the open take precedence.

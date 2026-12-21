@@ -116,8 +116,8 @@ test("all strategies use closed child and parent candles only", () => {
     ["4h","1h", "15m"].flatMap((tf) => scan(data, tf, data[tf].bars.length - 2));
   const rows = run(),
     before = backtest(data);
-  assert.equal(new Set(rows.map((q) => q.id)).size, 32);
-  assert.equal(Object.keys(before).length, 32);
+  assert.equal(new Set(rows.map((q) => q.id)).size, 35);
+  assert.equal(Object.keys(before).length, 35);
   const slow = rows.filter(q=>q.tf==="4h");
   assert.equal(slow.length,4);
   assert.ok(slow.every(q=>q.end===end && q.id==="h4_"+q.baseId));

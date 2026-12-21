@@ -103,7 +103,8 @@ function renderScopeBar(b,live){
     mk("span","scopePill","杠杆 "+(cfg.minLeverage||1)+"–"+(cfg.maxLeverage||cfg.leverage||5)+"×"),
     mk("span","scopePill","最多 "+(live?1:(cfg.maxPositions||3))+" 单"),
     mk("span","scopePill",cfg.maxHoldMin>0?"默认定时 "+fmtRemain(cfg.maxHoldMin*60000):"默认不限时"),
-    mk("span","scopePill"+(cfg.exitOnProfit!==false?" good":""),cfg.exitOnProfit!==false?"🧘 失效等回本平:开":"到期直接平"),
+    mk("span","scopePill"+(cfg.exitOnProfit?" warn":""),cfg.exitOnProfit?"⚠️ 失效等回本平:开":"失效/到期直接平"),
+    mk("span","scopePill",cfg.stopWorkingType==="MARK_PRICE"?"标记价止损(防插针)":"合约价止损"),
     mk("span","scopePill"+(cfg.autoPartialTp?" good":""),cfg.autoPartialTp?"按风格分批止盈:开":"分批止盈:关"),
     mk("span","scopePill",cfg.cooldownMin>0?"亏后冷静 "+cfg.cooldownMin+"m":"无冷静期")
   ];
@@ -215,7 +216,8 @@ function syncRuntimePanel(b,live){
     $("maxPositions").value=live?1:(cfg.maxPositions||3);
     $("maxHoldMin").value=String(cfg.maxHoldMin||0);
     $("cooldownMin").value=String(cfg.cooldownMin||0);
-    $("exitOnProfit").checked=cfg.exitOnProfit!==false;
+    $("exitOnProfit").checked=!!cfg.exitOnProfit;
+    $("stopWorkingType").value=cfg.stopWorkingType||"CONTRACT_PRICE";
     $("autoPartialTp").checked=!!cfg.autoPartialTp;
     $("dynamicTp").checked=!!cfg.dynamicTp;
     $("trailing").checked=cfg.trailing!==false;
@@ -283,7 +285,7 @@ function modes(){
   explain();
 }
 const status=b=>b.fault?"异常锁定":b.locked?"已熔断":b.enabled?"运行中":positionsOf(b).length?"只跟踪":"已关闭";
-const advice=a=>time(a.at)+" · "+names[a.action]+" "+a.id+" @ "+num(a.price)+"\n"+a.reason+"\n复核条件 · "+a.watch;
+const advice=a=>time(a.at)+" · "+names[a.action]+(a.id?" "+a.id:"")+" @ "+num(a.price)+"\n"+a.reason+(a.why_this_could_fail?"\n⚠️ 潜在风险/反方 · "+a.why_this_could_fail:"")+"\n复核条件 · "+a.watch;
 
 function livePriceFor(sym){
   if(market?.symbol===sym&&Date.now()-market.at<30000)return market.price;
@@ -497,6 +499,7 @@ function renderPosList(b,live){
       ab.append(
         mk("b","",(posAdv.adherence==="override"?"⚡ 大行情异动判断 · ":"✅ 既定策略复核 · ")+(names[posAdv.action]||posAdv.action)+" @ "+num(posAdv.price)),
         mk("div","",posAdv.reason),
+        ...(posAdv.why_this_could_fail?[mk("small","riskWarn","⚠️ 潜在风险/反方："+posAdv.why_this_could_fail)]:[]),
         mk("small","","下一复核条件："+(posAdv.watch||"—")+" · "+time(posAdv.at))
       );
       card.append(ab);
@@ -650,10 +653,95 @@ function renderPairs(pairs){
     const row=mk("div","pairItem");
     row.append(mk("b","",x.symbol+" · "+(x.ai?.name||"AI 跳过")+" / "+x.base.name),
       mk("small","",time(x.at)+" · "+(x.invalid?"数据不足":x.done?"AI "+signed(x.aiR,2)+"R  /  规则 "+signed(x.ruleR,2)+"R":"观察中")),
-      mk("small","",x.reason||""));
+      mk("small","",x.reason||""),
+      ...(x.why_this_could_fail?[mk("small","riskWarn","⚠️ 反方风险："+x.why_this_could_fail)]:[]));
     return row;
   }));
   if(!pairs.length)say("pairList","动态择策做出首次入场或跳过判断后，这里会自动记录。");
+}
+const EQ_COLORS=["#66e3b5","#7db0ff","#ffbe6b","#ff8fa3","#c09dff"];
+function renderAnalytics(b){
+  const list=(b.history||[]).slice().reverse().filter(h=>Number.isFinite(h.pnl));
+  const totalPnl=list.reduce((s,h)=>s+h.pnl,0);
+  const wins=list.filter(h=>h.pnl>0),losses=list.filter(h=>h.pnl<0);
+  const grossWin=wins.reduce((s,h)=>s+h.pnl,0),grossLoss=Math.abs(losses.reduce((s,h)=>s+h.pnl,0));
+  const pf=grossLoss>0?grossWin/grossLoss:(grossWin>0?Infinity:0);
+  const fundingSum=list.reduce((s,h)=>s+(Number.isFinite(h.funding)?h.funding:0),0);
+  let eq=0,peak=0,maxDD=0;
+  const totalCurve=[0];
+  const byStrat=new Map();
+  for(const h of list){
+    eq+=h.pnl;peak=Math.max(peak,eq);maxDD=Math.max(maxDD,peak-eq);
+    totalCurve.push(eq);
+    const id=h.strategy||"未知";
+    const g=byStrat.get(id)||{id,n:0,w:0,pnl:0,gw:0,gl:0,rSum:0,rN:0,eq:0,peak:0,dd:0,curve:[0]};
+    g.n++;if(h.pnl>0){g.w++;g.gw+=h.pnl;}else if(h.pnl<0){g.gl+=Math.abs(h.pnl);}
+    g.pnl+=h.pnl;g.eq+=h.pnl;g.peak=Math.max(g.peak,g.eq);g.dd=Math.max(g.dd,g.peak-g.eq);
+    if(Number.isFinite(h.netR)){g.rSum+=h.netR;g.rN++;}
+    g.curve.push(g.eq);
+    byStrat.set(id,g);
+  }
+  say("analyticsSub",list.length+" 笔已平仓（最近最多 30 笔可视化）");
+  $("analyticsMetrics").replaceChildren(...[
+    ["累计净盈亏 USDT",signed(totalPnl,2),totalPnl>=0?"up":"down"],
+    ["胜率",list.length?num(100*wins.length/list.length,1)+"%":"—",""],
+    ["盈亏比 PF",list.length?(pf===Infinity?"∞":num(pf,2)):"—",""],
+    ["最大回撤 / 资金费",num(maxDD,2)+" / "+signed(fundingSum,2),""]
+  ].map(([k,v,cls])=>{
+    const el=mk("small","",k);el.append(mk("b",cls,v));return el;
+  }));
+  const strats=[...byStrat.values()].sort((a,b)=>b.pnl-a.pnl);
+  const svg=$("equitySvg"),ns="http://www.w3.org/2000/svg";
+  svg.replaceChildren();
+  const topStrats=strats.slice(0,4);
+  const series=[{name:"总权益曲线",vals:totalCurve,color:EQ_COLORS[0],width:2.5}];
+  topStrats.forEach((g,idx)=>{
+    // Align each strategy curve to the same x-axis steps for fair visual comparison
+    const pts=[0];let cur=0;
+    for(const h of list){if((h.strategy||"未知")===g.id)cur+=h.pnl;pts.push(cur);}
+    series.push({name:g.id,vals:pts,color:EQ_COLORS[idx+1],width:1.6});
+  });
+  const allVals=series.flatMap(s=>s.vals);
+  const minV=Math.min(0,...allVals),maxV=Math.max(0,...allVals);
+  const span=Math.max(maxV-minV,1e-6);
+  const W=640,H=180,PX=16,PY=14;
+  const xOf=(i,n)=>PX+(n<=1?0:(i/(n-1))*(W-PX*2));
+  const yOf=v=>H-PY-((v-minV)/span)*(H-PY*2);
+  const zeroY=minV===maxV?H/2:yOf(0);
+  if(list.length){
+    const zLine=document.createElementNS(ns,"line");
+    zLine.setAttribute("x1",PX);zLine.setAttribute("x2",W-PX);zLine.setAttribute("y1",zeroY);zLine.setAttribute("y2",zeroY);
+    zLine.setAttribute("stroke","#384c5a");zLine.setAttribute("stroke-dasharray","4 4");
+    svg.append(zLine);
+    for(const s of series){
+      const poly=document.createElementNS(ns,"polyline");
+      poly.setAttribute("fill","none");
+      poly.setAttribute("stroke",s.color);
+      poly.setAttribute("stroke-width",String(s.width));
+      poly.setAttribute("points",s.vals.map((v,i)=>xOf(i,s.vals.length).toFixed(1)+","+yOf(v).toFixed(1)).join(" "));
+      svg.append(poly);
+    }
+  }else{
+    const txt=document.createElementNS(ns,"text");
+    txt.setAttribute("x",String(W/2));txt.setAttribute("y",String(H/2));
+    txt.setAttribute("text-anchor","middle");txt.setAttribute("fill","#8da1a7");txt.setAttribute("font-size","13");
+    txt.textContent="暂无已平仓记录，完成首笔结算后自动绘制净值曲线";
+    svg.append(txt);
+  }
+  $("equityLegend").replaceChildren(...series.map(s=>{
+    const item=mk("span","");const dot=mk("i","");dot.style.background=s.color;
+    item.append(dot,document.createTextNode(s.name+" ("+signed(s.vals.at(-1),2)+")"));return item;
+  }));
+  $("attributionRows").replaceChildren(...strats.map(g=>{
+    const tr=document.createElement("tr");
+    const gpf=g.gl>0?num(g.gw/g.gl,2):(g.gw>0?"∞":"—");
+    for(const [val,cls] of [
+      [g.id,""],[g.n+" 笔",""],[num(100*g.w/g.n,1)+"%",""],
+      [signed(g.pnl,2),g.pnl>=0?"up":"down"],[gpf,""],
+      [g.rN?signed(g.rSum/g.rN,2)+"R":"—",""],[num(g.dd,2),""]
+    ]){const td=tr.insertCell();td.textContent=val;if(cls)td.className=cls;}
+    return tr;
+  }));
 }
 function paint(s){
   const live=which==="live",b=s[which],list=positionsOf(b);
@@ -688,10 +776,14 @@ function paint(s){
   $("summary").hidden=!list.length&&!b.count&&!b.enabled&&!customOpen;
   $("banner").hidden=!live&&!b.locked&&!b.fault&&!customOpen;
   renderTraining(s);
+  renderAnalytics(b);
   renderPairs(b.comparisons||[]);
   syncRuntimePanel(b,live);
   renderBTC(b,live,!!(b.enabled||list.length));
   renderPosList(b,live);
+
+  const ns=s.notify||{};
+  say("notifyStatus",ns.configured?"已连接 "+ns.channel+" · 已发送 "+ns.sentCount+" 条"+(ns.lastError?" · 最近异常："+ns.lastError:""):"尚未配置告警通道（仅内存暂存）");
 
   say("last",[b.error||b.note,b.lastCheck?"上次检查 "+time(b.lastCheck):""].filter(Boolean).join(" · "));
   const adv=$("adviceCard");
@@ -702,6 +794,7 @@ function paint(s){
       mk("b","",(b.advice.adherence==="override"?"⚡ AI 大行情异动预警 · ":"✅ AI 策略复核 · ")+(names[b.advice.action]||b.advice.action)+(b.advice.symbol?" · "+b.advice.symbol:"")+" @ "+num(b.advice.price)),
       ...(b.advice.id?[mk("div","","本次复核 · "+(market?.rows.find(q=>q.id===b.advice.id)?.name||b.advice.id))]:[]),
       mk("div","",b.advice.reason),
+      ...(b.advice.why_this_could_fail?[mk("small","riskWarn","⚠️ 潜在风险/反方："+b.advice.why_this_could_fail)]:[]),
       mk("small","","复核条件："+(b.advice.watch||"—")+" · "+time(b.advice.at))
     );
   }else{adv.hidden=true;adv.replaceChildren();}
@@ -725,7 +818,7 @@ function paint(s){
   say("start",live?"确认配置并授权实盘":"按当前设置启动模拟");
   $("start").className=live?"warn":"accent";
   say("log",b.events.map(e=>time(e.time)+" · "+e.text).join("\n")||"暂无执行记录");
-  say("history",b.history.map(h=>time(h.time)+" "+h.symbol+" "+(h.leverage?h.leverage+"× ":"")+(h.style?"["+(styleLabels[h.style]||h.style)+"] ":"")+h.strategy+" "+(h.dir>0?"多":"空")+" "+signed(h.pnl,2)+" USDT · "+h.reason).join("\n"));
+  say("history",b.history.map(h=>time(h.time)+" "+h.symbol+" "+(h.leverage?h.leverage+"× ":"")+(h.style?"["+(styleLabels[h.style]||h.style)+"] ":"")+h.strategy+" "+(h.dir>0?"多":"空")+" "+signed(h.pnl,2)+" USDT"+(Number.isFinite(h.funding)?"（资金费 "+signed(h.funding,3)+"）":"")+" · "+h.reason).join("\n"));
 }
 async function refresh(){try{paint(await call("state"))}catch{say("health","本机离线");notice("无法连接本地服务，请检查进程和交易所保护单。")}}
 const regimes={up:"上涨趋势",down:"下跌趋势",range:"震荡",mixed:"方向不明",transition:"突破与小时趋势冲突"};
@@ -871,6 +964,8 @@ async function prices(){
     if(account!==which||symbol!==$("symbol").value)return;
     market=m;priceCache.set(symbol,{price:m.price,atr:m.context?.atr||0,at:Date.now(),loading:false});
     say("price",num(m.price));say("local",m.local);say("updated",time(m.at));
+    const mc=m.micro;
+    say("microInfo",mc?["微观结构：",mc.fundingRate!=null?"资金费 "+signed(mc.fundingRate*100,4)+"%":"",mc.basisPct!=null?"基差 "+signed(mc.basisPct,4)+"%":"",mc.openInterest!=null?"OI "+num(mc.openInterest,1):""].filter(Boolean).join(" · "):"");
     if(state)renderPosList(state[which],which==="live");
     const c=m.context;
     const key=m.rows.filter(q=>q.active&&q.compatible!==false).map(q=>symbol+q.id+q.end+m.regime?.key).sort().join("/")||
@@ -903,6 +998,7 @@ function runtimeValues(){
     maxHoldMin:+$("maxHoldMin").value||0,
     cooldownMin:+$("cooldownMin").value||0,
     exitOnProfit:$("exitOnProfit").checked,
+    stopWorkingType:$("stopWorkingType").value,
     autoPartialTp:$("autoPartialTp").checked,
     dynamicTp:$("dynamicTp").checked,trailing:$("trailing").checked,
     allowAdd:$("allowAdd").checked,
@@ -933,7 +1029,7 @@ document.querySelectorAll("#riskStyleSeg button").forEach(btn=>{
     markRuntimeDirty();
   };
 });
-for(const id of ["minLeverage","maxLeverage","leverage","maxTotalMargin","maxTotalNotional","maxPositions","maxHoldMin","cooldownMin","exitOnProfit","autoPartialTp","dynamicTp","trailing","allowAdd","allowHedge"]){
+for(const id of ["minLeverage","maxLeverage","leverage","maxTotalMargin","maxTotalNotional","maxPositions","maxHoldMin","cooldownMin","exitOnProfit","stopWorkingType","autoPartialTp","dynamicTp","trailing","allowAdd","allowHedge"]){
   $(id).onchange=markRuntimeDirty;
 }
 $("toggleEditScope").onclick=()=>{
@@ -986,6 +1082,20 @@ action("saveBinance",async()=>{
   notice("币安密钥已暂存。核对实盘参数并确认授权后才会启动跟单。");
 });
 action("clear",async()=>{await call("clear");say("keyResult","密钥已清除。")});
+$("notifyChannel").onchange=()=>{
+  const isTg=$("notifyChannel").value==="telegram";
+  $("notifyTgFields").hidden=!isTg;$("notifyHookField").hidden=isTg;
+};
+action("saveNotify",async()=>{
+  const channel=$("notifyChannel").value;
+  try{
+    if(channel==="telegram")await call("notifySet",{channel,token:$("notifyToken").value.trim(),chatId:$("notifyChatId").value.trim()});
+    else await call("notifySet",{channel,url:$("notifyUrl").value.trim()});
+  }finally{$("notifyToken").value=$("notifyUrl").value="";}
+  say("notifyStatus","告警配置已暂存内存，点击「发送测试」验证推送。");
+});
+action("testNotify",async()=>{await call("notifyTest");notice("已发送测试告警，请检查手机通知。")});
+action("clearNotify",async()=>{await call("notifyClear");say("notifyStatus","已清除告警通道。")});
 action("review",async()=>{
   if(!state.ai){$("keys").hidden=false;notice("请先接入 AI。本地规则提示仍可使用。");return}
   const symbol=$("symbol").value;$("advice").closest("details").open=true;say("advice","复核中 · 本地提示继续有效");

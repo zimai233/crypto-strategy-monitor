@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI 策略台 · 合约小雷达</title><link href="studio.css?v=17" rel="stylesheet"><script defer src="limits.js?v=1"></script><script defer src="studio.js?v=17"></script></head>
+<title>AI 策略台 · 合约小雷达</title><link href="studio.css?v=18" rel="stylesheet"><script defer src="limits.js?v=1"></script><script defer src="studio.js?v=18"></script></head>
 <body data-view="simple"><header><div class="wrap row"><a href="index.html">‹ 盯盘</a><strong>AI 策略台</strong><span id="health">连接本机…</span></div></header>
 <main class="wrap">
 <div id="alert" role="alert" hidden></div>
@@ -27,12 +27,24 @@
 <label>API Key<input id="bkey" type="password" autocomplete="off"></label>
 <label>Secret<input id="bsecret" type="password" autocomplete="off"></label>
 <button id="saveBinance">暂存币安密钥</button>
-<p>密钥暂存不启动交易。未完成实盘订单时禁止换密钥。</p></details></section>
+<p>密钥暂存不启动交易。未完成实盘订单时禁止换密钥。</p></details>
+<details id="notifyBox"><summary>本地主动告警 · Telegram / 飞书 / Discord（可选）</summary>
+<p>仅保存在当前后端进程内存，重启后清除。开仓、平仓、连亏熔断与实盘异常会非阻塞推送到手机，发送失败不会阻塞交易或应急平仓。</p>
+<label>告警通道<select id="notifyChannel"><option value="telegram">Telegram Bot</option><option value="feishu">飞书 Webhook</option><option value="discord">Discord Webhook</option></select></label>
+<div id="notifyTgFields">
+  <label>Bot Token<input id="notifyToken" type="password" autocomplete="off" placeholder="123456:ABC..."></label>
+  <label>Chat ID<input id="notifyChatId" autocomplete="off" placeholder="例如 123456789 或 -100..."></label>
+</div>
+<div id="notifyHookField" hidden>
+  <label>HTTPS Webhook URL<input id="notifyUrl" type="password" autocomplete="off" placeholder="https://open.feishu.cn/... 或 https://discord.com/api/webhooks/..."></label>
+</div>
+<div class="actions"><button id="saveNotify" type="button" class="accent">保存告警</button><button id="testNotify" type="button">发送测试</button><button id="clearNotify" type="button">清除告警</button></div>
+<p id="notifyStatus" role="status">尚未配置告警通道</p></details></section>
 
 <section class="ticker">
 <div class="row"><select id="symbol" aria-label="分析标的"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option></select>
 <strong id="price">—</strong><button id="review">AI 复核</button></div>
-<details class="observe"><summary>行情分析与 AI 复核</summary><p id="local">正在读取币安…</p><div id="advice" class="callout">本地规则持续盯盘。AI 观察建议不会下单。</div>
+<details class="observe"><summary>行情分析与 AI 复核</summary><p id="local">正在读取币安…</p><small id="microInfo" class="microBar"></small><div id="advice" class="callout">本地规则持续盯盘。AI 观察建议不会下单。</div>
 <label class="check"><input type="checkbox" id="autoReview">仅此页可见时，新信号或顺势回踩自动复核 · 只观察</label>
 <div class="row"><small id="cost"></small><small id="updated"></small></div></details></section>
 
@@ -161,9 +173,15 @@
         </select>
       </label>
       <label>24 小时连续亏损熔断 · 笔<input id="lossLimit" type="number" min="1" max="10" step="1" value="2"></label>
+      <label>实盘止损触发价源
+        <select id="stopWorkingType">
+          <option value="CONTRACT_PRICE">合约最新价（低延迟）</option>
+          <option value="MARK_PRICE">标记价（防插针 + priceProtect）</option>
+        </select>
+      </label>
     </div>
     <div class="runtimeChecks">
-      <label class="check"><input type="checkbox" id="exitOnProfit" checked>到期或策略失效仍浮亏时等待回本，保留原止损</label>
+      <label class="check"><input type="checkbox" id="exitOnProfit">到期或策略失效仍浮亏时等待回本（默认关闭，避免失效单死扛）</label>
       <label class="check"><input type="checkbox" id="autoPartialTp" checked>自动分批止盈（到达保本 R 时自动平 50% 锁利 + 止损推保本）</label>
       <label class="check"><input type="checkbox" id="dynamicTp">自动调整止盈 · 顺势且减仓锁利后延伸一次，反转时收近一次</label>
       <label class="check"><input type="checkbox" id="trailing" checked>防插针实时移动止损（保留 ATR 防扫损缓冲，实盘开启 priceProtect）</label>
@@ -199,6 +217,11 @@
 <div id="posList"></div>
 <p id="last"></p>
 <div id="adviceCard" class="adviceBox" hidden></div>
+<details id="analyticsCard" open><summary>净值曲线与策略归因 <span id="analyticsSub"></span></summary>
+<div id="analyticsMetrics" class="metrics"></div>
+<div class="equityWrap"><svg id="equitySvg" viewBox="0 0 640 180" role="img" aria-label="累计净盈亏曲线"></svg><div id="equityLegend" class="eqLegend"></div></div>
+<div class="scroll"><table><thead><tr><th>策略</th><th>笔数</th><th>胜率</th><th>净盈亏 USDT</th><th>盈亏比 PF</th><th>平均净 R</th><th>最大回撤 USDT</th></tr></thead><tbody id="attributionRows"></tbody></table></div>
+</details>
 <details id="comparison"><summary>AI 决策对照 <span id="pairCount"></span></summary><div id="pairMetrics" class="metrics"></div>
 <p>对比同一批信号下的 AI 选择和本地评分首名。下一根完整 15 分钟线开盘计入，最多观察 4 根，先碰止损优先，双边成本假设 0.14%。跳过按 0R 计。仅比较入场决策，不含后续调仓，非账户收益。</p><div id="pairList"></div></details>
 <p id="legacy" hidden>本机服务仍在运行旧版本。请在任务结束时重启本地服务再启用新版功能。</p>

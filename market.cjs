@@ -73,13 +73,14 @@ function regime(data,context){
 }
 function family(q){
   const id=q.baseId||q.id;
+  if(["struct_amd","struct_vwap","struct_liq_sweep"].includes(id))return "structure";
   if(["fake_2b","boll_rev","night_owl","lab_range","lab_wick"].includes(id))return "reversal";
   if(["volume","breakout","inside","turtle_donchian","swing_channel","lab_drive","lab_squeeze","lab_retest"].includes(id))return "breakout";
   return "trend";
 }
 function fit(q,r){
   if(!r||r.key==="mixed"||r.key==="transition")return "neutral";
-  if(r.key==="range")return family(q)==="reversal"?"match":"neutral";
+  if(r.key==="range")return ["reversal","structure"].includes(family(q))?"match":"neutral";
   return family(q)!=="reversal"&&(r.key==="up"?1:-1)===q.dir?"match":"against";
 }
 function enrich(q,history,r){
@@ -137,6 +138,32 @@ function ranked(rows,stats){
 }
 const caches=new Map();
 const loading=new Map();
+const microCache=new Map();
+async function fetchMicrostructure(symbol,get=publicGet){
+  const now=Date.now(),cached=microCache.get(symbol);
+  if(cached&&now-cached.at<60000)return cached.value;
+  try{
+    const [prem,oi]=await Promise.all([
+      get("/fapi/v1/premiumIndex?symbol="+symbol,AbortSignal.timeout(3000)),
+      get("/fapi/v1/openInterest?symbol="+symbol,AbortSignal.timeout(3000)).catch(()=>null)
+    ]);
+    const markPrice=Number(prem?.markPrice),indexPrice=Number(prem?.indexPrice),fundingRate=Number(prem?.lastFundingRate);
+    const openInterest=Number(oi?.openInterest);
+    const basisPct=Number.isFinite(markPrice)&&Number.isFinite(indexPrice)&&indexPrice>0?+((markPrice-indexPrice)/indexPrice*100).toFixed(4):null;
+    const value={
+      markPrice:Number.isFinite(markPrice)?markPrice:null,
+      fundingRate:Number.isFinite(fundingRate)?fundingRate:null,
+      basisPct,
+      openInterest:Number.isFinite(openInterest)?openInterest:null,
+      at:now
+    };
+    microCache.set(symbol,{at:now,value});
+    return value;
+  }catch{
+    microCache.set(symbol,{at:now,value:null});
+    return null;
+  }
+}
 async function snapshot(symbol,force=false){
   const task=loading.get(symbol);
   if(task && !force)return task;
@@ -178,6 +205,7 @@ async function readMarket(symbol,force=false){
   const enriched=rows.map(q=>enrich(q,history,m.regime));
   m.rows=ranked(enriched,stats);m.stats=stats;
   m.board=m.rows.concat(enriched.filter(q=>q.experimental));
+  m.micro=await fetchMicrostructure(symbol).catch(()=>null);
   caches.set(symbol,m);
   return m;
 }
@@ -227,4 +255,4 @@ function candidates(m,config,history=[],weights,report=null){
     .sort((a,b)=>adaptiveScore(b)-adaptiveScore(a));
   return active;
 }
-module.exports={liveBars,routeState,exclusion,learn,compatible,entryContext,netRR,root,publicGet,snapshot,eligible,current,candidates,quality,ranked,engine,regime,enrich,adaptiveScore};
+module.exports={fetchMicrostructure,family,liveBars,routeState,exclusion,learn,compatible,entryContext,netRR,root,publicGet,snapshot,eligible,current,candidates,quality,ranked,engine,regime,enrich,adaptiveScore};

@@ -1,10 +1,11 @@
 "use strict";
 const fs=require("node:fs"), http=require("node:http"),path=require("node:path");
 const {createHash}=require("node:crypto");
-const market=require("./market.cjs"),pilot=require("./pilot.cjs"),ai=require("./advisor.cjs"),exchange=require("./broker.cjs");
+const market=require("./market.cjs"),pilot=require("./pilot.cjs"),ai=require("./advisor.cjs"),exchange=require("./broker.cjs"),{createNotifier}=require("./notify.cjs");
 const host="127.0.0.1:8787",origin="http://"+host;
 const dir=path.join(__dirname,".local"),file=path.join(dir,"pilot.json");
 const keys={provider:"deepseek",model:"deepseek-flash"};
+const notifier=createNotifier();
 const state=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):
   {paper:pilot.box(),live:pilot.box()};
 delete state.limit; // Discard the legacy daily quota.
@@ -57,7 +58,7 @@ async function trackedSnapshot(symbol,force){
   if(paper||live)save();
   return m;
 }
-const run=pilot.buildRunner({save,screen:btcScreen.start,weights:trainer.weights,snapshot:trackedSnapshot,ask,api,range});
+const run=pilot.buildRunner({save,screen:btcScreen.start,weights:trainer.weights,snapshot:trackedSnapshot,ask,api,range,notify:notifier.emit});
 async function cycle(which){
   const b=state[which];
   const hasPos=pilot.ensurePositions(b).length>0;
@@ -68,7 +69,7 @@ async function cycle(which){
     b.lastCheck=Date.now();b.error=null;
   }catch(e){
     b.error=safeError(e);
-    if(which==="live")pilot.failSafe(b,b.error);
+    if(which==="live"){pilot.failSafe(b,b.error);notifier.emit("fault","实盘异常锁定",b.error);}
     save();
   }finally{busy.delete(which)}
 }
@@ -79,7 +80,7 @@ function view(){
     const cfg={...pilot.defaults,...b.config,symbols:Array.isArray(b.config?.symbols)&&b.config.symbols.length?b.config.symbols:[b.config?.symbol||"BTCUSDT"]};
     return {...box,config:cfg,budget:pilot.budgetUsage(b),positions,position:positions[0]||null,history:b.history.slice(0,30),events:b.events.slice(0,20)};
   };
-  return {version:13,screen:btcScreen.status(),training:trainer.status(),ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
+  return {version:14,notify:notifier.status(),screen:btcScreen.status(),training:trainer.status(),ai:!!keys.ai,binance:!!keys.key,provider:keys.provider,model:keys.model,
     usage:ai.meter(state),paper:redact(state.paper),live:redact(state.live),busy:[...busy]};
 }
 function reviewCandidates(m,which){
@@ -111,13 +112,20 @@ function overview(m,which,review){
   const local=(c.hot?"波动偏高，自动规则暂停开仓。":eligible.length?eligible.length+" 条信号仍在入场区。":"暂无有效入场信号。")+
     (c.h1*c.h4<0?"1h 与 4h 方向冲突。":"")+
     "近 20 小时范围 "+c.low+" – "+c.high+"，1h EMA20 "+c.ema.toFixed(2)+"。";
-  return {symbol:m.symbol,price:m.price,at:m.at,rows,local,learning,scene:market.routeState(m),regime:m.regime,context:c};
+  return {symbol:m.symbol,price:m.price,at:m.at,rows,local,learning,micro:m.micro||null,scene:market.routeState(m),regime:m.regime,context:c};
 }
 const checkSymbol=s=>requireThat(symbols.includes(s),"当前仅支持 BTC、ETH、SOL、BNB");
 const secureString=(s,min,max)=>typeof s==="string"&&s.length>=min&&s.length<=max&&!/\s/.test(s);
 
 async function command(o){
   if(o.cmd==="state")return view();
+  if(o.cmd==="notifySet"){notifier.configure(o);return view()}
+  if(o.cmd==="notifyClear"){notifier.clear();return view()}
+  if(o.cmd==="notifyTest"){
+    const r=await notifier.send("test","告警通道测试","本地 AI 策略台推送连接正常 · "+new Date().toLocaleString("zh-CN",{hour12:false}));
+    if(!r.sent)throw Error(r.error||"尚未配置告警通道");
+    return view();
+  }
   if(o.cmd==="assessBTC"){btcScreen.start();return view()}
   if(["trainStart","trainStop","trainUse","trainClear"].includes(o.cmd)){
     trainer.command(o,keys,state.live.enabled||state.live.positions.length||busy.has("live"));
@@ -144,6 +152,7 @@ async function command(o){
     if(trainer.status().job.running)trainer.command({cmd:"trainStop"});
     requireThat(!state.live.positions.length&&!state.live.enabled&&!state.paper.enabled&&!busy.size,"请先停止任务并核对未平仓位");
     delete keys.ai;delete keys.key;delete keys.secret;delete keys.account;
+    notifier.clear();
     advisor=ai.createAdvisor(state,save);return view();
   }
   if(["market","observe","replay"].includes(o.cmd)){
@@ -201,7 +210,7 @@ async function command(o){
       p.tp=previousTp;
       if(nextTp!==previousTp){
         try{await api().updateLevels(p,p.stop,nextTp,save)}
-        catch(e){pilot.failSafe(b,safeError(e));save();throw e}
+        catch(e){const msg=safeError(e);pilot.failSafe(b,msg);notifier.emit("fault","实盘保护单更新失败",msg);save();throw e}
       }
     }
     save();return view();

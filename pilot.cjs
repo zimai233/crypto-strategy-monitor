@@ -8,12 +8,14 @@ const STYLE_PROFILES={
   normal:{label:"正常",riskMul:1.0,beR:1.0,trailR:1.5,atrBuf:1.1,pctBuf:0.006,addR:1.0,maxAdds:2},
   aggressive:{label:"激进",riskMul:1.15,beR:1.2,trailR:1.8,atrBuf:1.3,pctBuf:0.0075,addR:0.8,maxAdds:2}
 };
+const STOP_WORKING_TYPES=["CONTRACT_PRICE","MARK_PRICE"];
 const defaults={
   symbol:"BTCUSDT",symbols:["BTCUSDT"],mode:"best",strategy:"mid_rsi",
   amount:150,risk:3,leverage:5,minLeverage:1,maxLeverage:10,
   maxTotalMargin:100,maxTotalNotional:500,maxPositions:3,
   riskStyle:"normal",trailing:true,allowAdd:true,allowHedge:false,
-  maxHoldMin:0,autoPartialTp:false,cooldownMin:0,exitOnProfit:true,
+  maxHoldMin:0,autoPartialTp:false,cooldownMin:0,exitOnProfit:false,
+  stopWorkingType:"CONTRACT_PRICE",
   duration:"once",lossLimit:2,filter:false,manage:false
 };
 const box=()=>({enabled:false,config:{...defaults,symbols:[...defaults.symbols]},positions:[],position:null,history:[],events:[],losses:[],cooldownUntil:0,locked:false,used:{},revision:0});
@@ -173,14 +175,16 @@ function settings(o,live,connected){
   const maxHoldMin=horizon?Math.min(timer||Infinity,horizon==="fast"?480:4320):timer;
   const cooldownMin=parseCooldownMin(o.cooldownMin);
   const autoPartialTp=!!o.autoPartialTp;
-  const exitOnProfit=horizon?false:o.exitOnProfit!==undefined?!!o.exitOnProfit:true;
+  const exitOnProfit=horizon?false:o.exitOnProfit!==undefined?!!o.exitOnProfit:false;
+  const stopWorkingType=o.stopWorkingType===undefined?"CONTRACT_PRICE":o.stopWorkingType;
+  if(!STOP_WORKING_TYPES.includes(stopWorkingType))throw Error("止损触发价类型无效");
   const trailing=o.trailing!==undefined?!!o.trailing:true;
   const allowAdd=live?false:(o.allowAdd!==undefined?!!o.allowAdd:true);
   const allowHedge=live?false:!!o.allowHedge;
   const review=!!o.review&&!live&&connected&&mode==="radar"&&!o.manage&&!o.filter;
   return {symbol,symbols,mode,strategy,duration,lossLimit,amount,risk,leverage,minLeverage,maxLeverage,
     horizon,verified:live||o.verified===true,simpleBudget:o.simpleBudget===true,lossBudget:o.simpleBudget===true?o.lossBudget:null,
-    maxTotalMargin,maxTotalNotional,maxPositions,riskStyle,maxHoldMin,cooldownMin,autoPartialTp,exitOnProfit,
+    maxTotalMargin,maxTotalNotional,maxPositions,riskStyle,maxHoldMin,cooldownMin,autoPartialTp,exitOnProfit,stopWorkingType,
     dynamicTp:o.dynamicTp===true,trailing,allowAdd,allowHedge,review,filter:!!o.filter,manage:!!o.manage};
 }
 function event(b,text){
@@ -480,6 +484,10 @@ function updateRuntimeConfig(b,patch,live){
   if(patch.cooldownMin!==undefined)next.cooldownMin=parseCooldownMin(patch.cooldownMin);
   if(patch.autoPartialTp!==undefined)next.autoPartialTp=!!patch.autoPartialTp;
   if(patch.exitOnProfit!==undefined)next.exitOnProfit=!!patch.exitOnProfit;
+  if(patch.stopWorkingType!==undefined){
+    if(!STOP_WORKING_TYPES.includes(patch.stopWorkingType))throw Error("止损触发价类型无效");
+    next.stopWorkingType=patch.stopWorkingType;
+  }
   if(patch.dynamicTp!==undefined)next.dynamicTp=patch.dynamicTp===true;
   if(patch.trailing!==undefined)next.trailing=!!patch.trailing;
   if(patch.allowAdd!==undefined)next.allowAdd=live?false:!!patch.allowAdd;
@@ -589,7 +597,7 @@ function logComparison(b,m,rows,choice,answer){
   const base=rows.reduce((a,r)=>a.score>=r.score?a:r);
   const at=Date.now(),start=(Math.floor(at/900000)+1)*900000;
   const list=b.comparisons??=[];
-  list.unshift({at,start,symbol:m.symbol,regime:m.regime?.key,base:snapshot(base),ai:snapshot(choice),reason:answer.reason});
+  list.unshift({at,start,symbol:m.symbol,regime:m.regime?.key,base:snapshot(base),ai:snapshot(choice),reason:answer.reason,why_this_could_fail:answer.why_this_could_fail||""});
   list.length=Math.min(120,list.length);
 }
 function settleComparisons(b,m){
@@ -615,7 +623,8 @@ function settleComparisons(b,m){
   }
   return changed;
 }
-function buildRunner({save,snapshot,ask,api,range,weights,screen}){
+function buildRunner({save,snapshot,ask,api,range,weights,screen,notify}){
+  const emit=(kind,title,detail)=>{try{notify?.(kind,title,detail)}catch{}};
   return async function run(b,live){
     if(b.fault||(live&&b.locked))return;
     const listPos=ensurePositions(b);
@@ -645,7 +654,11 @@ function buildRunner({save,snapshot,ask,api,range,weights,screen}){
       if(!listPos.includes(p))continue;
       if(live){
         const receipt=await api().reconcile(p);
-        if(receipt){finish(b,receipt,p.id);save();continue;}
+        if(receipt){
+          finish(b,receipt,p.id);
+          emit(b.locked?"lock":"close",(live?"实盘":"模拟")+"平仓 · "+p.symbol,p.strategy+" "+receipt.reason+" · 净盈亏 "+receipt.pnl.toFixed(2)+" USDT"+(Number.isFinite(receipt.funding)?"（含资金费 "+receipt.funding.toFixed(3)+"）":""));
+          save();continue;
+        }
         if(!allowed())return;
       }
       let m,extremes;
@@ -661,7 +674,11 @@ function buildRunner({save,snapshot,ask,api,range,weights,screen}){
       if(live&&!allowed())return;
       if(!live){
         if(!listPos.includes(p))continue;
-        if(paperManage(b,m,extremes,p)){save();continue;}
+        if(paperManage(b,m,extremes,p)){
+          const last=b.history[0];
+          if(last)emit(b.locked?"lock":"close","模拟平仓 · "+last.symbol,last.strategy+" "+last.reason+" · 净盈亏 "+last.pnl.toFixed(2)+" USDT");
+          save();continue;
+        }
         p.checked=m.at;
         if(!allowed()){save();continue;}
       }
@@ -968,6 +985,7 @@ function buildRunner({save,snapshot,ask,api,range,weights,screen}){
       const now=Date.now();
       const order={id:"live_"+now+"_"+m.symbol,symbol:m.symbol,entryContext:entryContext(m,q),strategy:q.id,dir:q.dir,stop:q.sl,tp:q.tp,origStop:q.sl,origTp:q.tp,
         risk:q.risk,leverage:lev,style,styleSource:c.riskStyle==="auto"?(answer?.style?"AI 判断":"本地规则"):"人工指定",
+        stopWorkingType:c.stopWorkingType||"CONTRACT_PRICE",
         aiLocked:false,trailing:c.trailing!==false,autoPartialTp:!!c.autoPartialTp,
         exitOnProfit:c.exitOnProfit!==false,scratchMode:false,scratchReason:"",
         maxHoldMin:holdMin,holdUntil:holdMin>0?now+holdMin*60000:0,adherence:"follow"};
@@ -984,9 +1002,12 @@ function buildRunner({save,snapshot,ask,api,range,weights,screen}){
         }
         throw e;
       }
-      if(entered){order.risk=Math.abs(order.entry-order.stop);openedPos=order;event(b,"已核准交易所成交及双保护单");}
+      if(entered){order.risk=Math.abs(order.entry-order.stop);openedPos=order;event(b,"已核准交易所成交及双保护单");emit("open","实盘开仓 · "+order.symbol,(order.dir>0?"做多":"做空")+" "+order.leverage+"× · "+order.strategy+" @ "+order.entry.toFixed(2)+" · SL "+order.stop.toFixed(2)+" / TP "+order.tp.toFixed(2)+"（"+order.stopWorkingType+"）");}
       else{const idx=listPos.indexOf(order);if(idx>=0)listPos.splice(idx,1);b.position=listPos[0]||null;event(b,"限价未成交，不追价");}
-    }else openedPos=paperOpen(b,m,q,{aiLev:answer?.leverage,aiStyle:answer?.style});
+    }else{
+      openedPos=paperOpen(b,m,q,{aiLev:answer?.leverage,aiStyle:answer?.style});
+      if(openedPos)emit("open","模拟开仓 · "+openedPos.symbol,(openedPos.dir>0?"做多":"做空")+" "+openedPos.leverage+"× · "+openedPos.strategy+" @ "+openedPos.entry.toFixed(2)+" · SL "+openedPos.stop.toFixed(2)+" / TP "+openedPos.tp.toFixed(2));
+    }
     save();
     if(!live&&c.review&&openedPos&&allowed()){
       b.advice=null;
@@ -1006,4 +1027,4 @@ function buildRunner({save,snapshot,ask,api,range,weights,screen}){
     }
   };
 }
-module.exports={reviewDue,logComparison,settleComparisons,targetAdjustment,ALL_SYMBOLS,LIVE_SYMBOLS,RISK_STYLES,STYLE_PROFILES,defaults,box,ensurePositions,findPos,budgetUsage,resolveStyle,resolveLeverage,breakevenExitPrice,isNetProfitable,enterScratchMode,exitScratchMode,settings,active,arm,disable,finish,event,failSafe,buildRunner,permission,paperOpen,paperExit,paperAdd,applyAutoPartialTp,applyTrailingStop,isExpiredHold,canScaleIn,updatePaperLevels,setPositionLock,setPositionTrailing,setPositionOptions,setAllowedSymbols,updateRuntimeConfig,synthetic};
+module.exports={STOP_WORKING_TYPES,reviewDue,logComparison,settleComparisons,targetAdjustment,ALL_SYMBOLS,LIVE_SYMBOLS,RISK_STYLES,STYLE_PROFILES,defaults,box,ensurePositions,findPos,budgetUsage,resolveStyle,resolveLeverage,breakevenExitPrice,isNetProfitable,enterScratchMode,exitScratchMode,settings,active,arm,disable,finish,event,failSafe,buildRunner,permission,paperOpen,paperExit,paperAdd,applyAutoPartialTp,applyTrailingStop,isExpiredHold,canScaleIn,updatePaperLevels,setPositionLock,setPositionTrailing,setPositionOptions,setAllowedSymbols,updateRuntimeConfig,synthetic};
