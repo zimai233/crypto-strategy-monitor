@@ -69,33 +69,77 @@ function bestCompositeStrat(m, s = sym) {
 let openSignalGroup = "";
 function alternativeSignals(m,stats,days) {
   const candidates=m.rows.filter(q=>q.id!==selected[sym] && valid(q,m));
+  const prep=typeof entryApproach==="function"
+    ? m.rows.filter(q=>q.id!==selected[sym] && !q.experimental && !valid(q,m) && entryApproach(q,m))
+    : [];
+  const missed=typeof missedInfo==="function"
+    ? m.rows.filter(q=>q.id!==selected[sym] && !q.experimental && !valid(q,m) && missedInfo(q,m))
+    : [];
   const key=page+"/"+sym;
-  if (!candidates.length) {
+  if (!candidates.length && !prep.length && !missed.length) {
     if (openSignalGroup===key) openSignalGroup="";
     return "";
   }
   const score=q=>compositeScore(stats?.[q.id]);
   candidates.sort((a,b)=>score(b)-score(a) || b.end-a.end || a.id.localeCompare(b.id));
+  prep.sort((a,b)=>(entryApproach(b,m)?.stage||0)-(entryApproach(a,m)?.stage||0) || a.id.localeCompare(b.id));
+  missed.sort((a,b)=>(missedInfo(b,m)?.expiredAt||0)-(missedInfo(a,m)?.expiredAt||0));
   const expanded=openSignalGroup===key;
   const period=page==="lab" && chosenRange ? chosenRange.label : days===1?"24h":days+t("天","d");
-  const toggle=candidates.length>1 ?
-    '<button class="text" data-do="signalGroup" aria-expanded="'+expanded+'">'+
-    (expanded?t("收起","Collapse"):t("展开全部","Show all"))+'</button>' : "";
-  const list=candidates.slice(0,expanded?candidates.length:1).map(q=>{
-    const s=stats?.[q.id];
-    const info=!stats ? t("历史统计待加载","Stats pending") : !s?.n ?
-      t("暂无平仓样本","No closed trades") :
-      t("胜率 ","Win ")+num(100*s.w/s.n,1)+"% · "+s.n+t("笔"," trades")+
-      " · "+(s.net>0?"+":"")+num(s.net,2)+"R"+(s.n<5?t(" · 样本少"," · Small sample"):"");
-    return '<button class="signalOption" data-do="rule" data-id="'+q.id+'">'+
-      '<span class="signalSide '+tone(q.dir)+'">'+entrySide(q)+'</span>'+
-      '<span class="signalName">'+name(q)+(q.experimental?t(" · 试验"," · Trial"):"")+
-      ' <small>'+q.tf+' · '+time(q.end)+t(" 确认"," close")+'</small></span>'+
-      '<small class="signalStats">'+info+'</small>'+icon("right")+'</button>';
-  }).join("");
-  return '<section class="signalGroup"><div class="signalHeader"><span>'+
-    t("其他已确认信号","Other live signals")+' · '+candidates.length+
-    '</span><small>'+t("回测 ","Backtest ")+period+'</small>'+toggle+'</div>'+list+'</section>';
+  const liveSection=(()=>{
+    if (!candidates.length) return "";
+    const toggle=candidates.length>1 ?
+      '<button class="text" data-do="signalGroup" aria-expanded="'+expanded+'">'+
+      (expanded?t("收起","Collapse"):t("展开全部","Show all"))+'</button>' : "";
+    const list=candidates.slice(0,expanded?candidates.length:1).map(q=>{
+      const s=stats?.[q.id];
+      const rr=typeof signalRR==="function"?signalRR(q,m):null;
+      const info=!stats ? t("历史统计待加载","Stats pending") : !s?.n ?
+        t("暂无平仓样本","No closed trades") :
+        t("胜率 ","Win ")+num(100*s.w/s.n,1)+"% · "+s.n+t("笔"," trades")+
+        " · "+(s.net>0?"+":"")+num(s.net,2)+"R"+(s.n<5?t(" · 样本少"," · Small sample"):"");
+      return '<button class="signalOption" data-do="rule" data-id="'+q.id+'">'+
+        '<span class="signalSide '+tone(q.dir)+'">'+entrySide(q)+'</span>'+
+        '<span class="signalName">'+name(q)+(q.experimental?t(" · 试验"," · Trial"):"")+
+        (rr!=null?' <small class="rrChip">R:R '+num(rr,2)+':1</small>':'')+
+        ' <small>'+q.tf+' · '+time(q.end)+t(" 确认"," close")+'</small></span>'+
+        '<small class="signalStats">'+info+'</small>'+icon("right")+'</button>';
+    }).join("");
+    return '<section class="signalGroup"><div class="signalHeader"><span>'+
+      t("其他已确认信号","Other live signals")+' · '+candidates.length+
+      '</span><small>'+t("回测 ","Backtest ")+period+'</small>'+toggle+'</div>'+list+'</section>';
+  })();
+  const prepSection=(()=>{
+    if (!prep.length) return "";
+    const list=prep.slice(0,expanded?prep.length:3).map(q=>{
+      const a=entryApproach(q,m);
+      const dirLabel=q.dir>0?t("准备做多","Prep long"):t("准备做空","Prep short");
+      return '<button class="signalOption signalPrep" data-do="rule" data-id="'+q.id+'">'+
+        '<span class="signalSide prepBadge '+tone(q.dir)+'">'+dirLabel+' '+a.stage+'%</span>'+
+        '<span class="signalName">'+name(q)+
+        ' <small>'+q.tf+' · '+t("目标触发 ","Trigger ")+num(a.level)+t(" · 还差 "," · ")+num(a.dist)+'</small>'+
+        '<span class="miniProgress" aria-hidden="true"><i class="miniProgressFill" style="width:'+a.stage+'%"></i></span></span>'+
+        '<small class="signalStats">'+a.status+'</small>'+icon("right")+'</button>';
+    }).join("");
+    return '<section class="signalGroup signalPrepGroup"><div class="signalHeader"><span>'+
+      t("提前准备 · 接近信号","Preparing · Approaching")+' · '+prep.length+
+      '</span><small>'+t("进度 ≥75% 预警，100% 确认触发","≥75% alert · 100% trigger")+'</small></div>'+list+'</section>';
+  })();
+  const missedSection=(()=>{
+    if (!missed.length) return "";
+    const list=missed.slice(0,3).map(q=>{
+      const info=missedInfo(q,m);
+      return '<button class="signalOption signalMissed" style="opacity:'+info.opacity+'" data-do="rule" data-id="'+q.id+'">'+
+        '<span class="signalSide missedBadge">'+t("错过时机","Missed")+'</span>'+
+        '<span class="signalName">'+name(q)+
+        ' <small>'+q.tf+' · '+info.label+'</small></span>'+
+        '<small class="signalStats">'+info.remainingSec+t("秒后消失","s left")+'</small>'+icon("right")+'</button>';
+    }).join("");
+    return '<section class="signalGroup signalMissedGroup"><div class="signalHeader"><span>'+
+      t("已错过时机 · 逐步消退","Missed · Fading out")+' · '+missed.length+
+      '</span><small>'+t("请勿追单，等待下一次确认","Do not chase · Wait for next setup")+'</small></div>'+list+'</section>';
+  })();
+  return liveSection+prepSection+missedSection;
 }
 function signalBadge(m){
   if(!m?.ready || !fresh(m) || !current(m)) return "";

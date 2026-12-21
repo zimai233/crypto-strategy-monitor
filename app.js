@@ -260,8 +260,72 @@ const esc = (v) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 const gap = (q, m) => Math.abs(m.price - q.level) / m.price;
-const valid = (q, m) =>
-  !!q?.signal && m.ready && fresh(m) && current(m) && inWindow(q,m.price) && !q.expired;
+const MISSED_LINGER_MS = 180000;
+function signalLevels(q, m) {
+  if (!q?.dir || !(m?.price > 0) || !m?.data?.[q.tf]?.bars?.length) return null;
+  const bars = m.data[q.tf].bars.slice(0, -1);
+  if (bars.length < 20) return null;
+  if (typeof referenceLevels !== "function") return null;
+  const raw = referenceLevels(bars, m.price, m.price, q.dir, q);
+  if (!raw) return null;
+  return typeof styleLevels === "function" && typeof styleFor === "function"
+    ? styleLevels(styleFor(), raw, m.price, q.dir)
+    : raw;
+}
+function signalRR(q, m) {
+  const levels = signalLevels(q, m);
+  if (!levels) return null;
+  const d = q.dir, risk = d * (m.price - levels.sl), reward = d * (levels.tp - m.price);
+  return risk > 0 && reward > 0 ? reward / risk : 0;
+}
+function entryApproach(q, m) {
+  if (!q || !m || !(m.price > 0) || q.signal || q.expired || q.counterLevel != null || q.noPattern || q.block || !q.dir)
+    return null;
+  const level = q.preview?.level ?? q.level;
+  if (!(level > 0)) return null;
+  const delta = level - m.price, dist = Math.abs(delta);
+  const near = dist <= level * 0.001;
+  const stage = q.preview?.ready && near ? 95 : near ? 90 : Math.min(89, Math.max(0, Math.round(100 - 10000 * dist / m.price)));
+  if (stage < 75) return null;
+  const dirLabel = q.dir > 0 ? t("做多", "long") : t("做空", "short");
+  const status = stage >= 90
+    ? t("已入准备区 · 关注收盘确认" + dirLabel, "Ready zone · Watch close for " + dirLabel)
+    : t("接近触发价 · 提前准备" + dirLabel, "Approaching · Prepare " + dirLabel);
+  return { dir: q.dir, level, delta, dist, distPct: (dist / m.price) * 100, stage, near, status };
+}
+function missedInfo(q, m) {
+  if (!q?.signal || !m?.ready) return null;
+  const now = Date.now();
+  let reason = q.expiredReason || "";
+  if (!reason) {
+    if (q.reachedEdge != null) reason = "edge";
+    else if (q.expired) reason = "drift";
+    else if (typeof entryDeadline === "function" && now >= entryDeadline(q)) reason = "time";
+    else {
+      const rr = signalRR(q, m);
+      if (rr !== null && rr < 1) reason = "rr";
+    }
+  }
+  if (!reason) return null;
+  const expiredAt = q.expiredAt || (reason === "time" && typeof entryDeadline === "function" ? entryDeadline(q) : now);
+  if (!q.expiredAt) q.expiredAt = expiredAt;
+  if (!q.expiredReason) q.expiredReason = reason;
+  const age = now - expiredAt;
+  if (age < 0 || age >= MISSED_LINGER_MS) return null;
+  const opacity = +Math.max(0.22, 0.82 - 0.6 * (age / MISSED_LINGER_MS)).toFixed(2);
+  const remainingSec = Math.max(0, Math.ceil((MISSED_LINGER_MS - age) / 1000));
+  const label =
+    reason === "rr" ? t("盈亏比不足 · 错过时机", "Low R:R · Missed") :
+    reason === "edge" ? t("已触及目标边界 · 错过时机", "Target edge hit · Missed") :
+    reason === "drift" ? t("价格已走远 · 错过时机", "Drifted away · Missed") :
+    t("已超时 · 错过时机", "Expired · Missed");
+  return { reason, expiredAt, age, opacity, remainingSec, label };
+}
+const valid = (q, m) => {
+  if (!(!!q?.signal && m.ready && fresh(m) && current(m) && inWindow(q, m.price) && !q.expired)) return false;
+  const rr = typeof signalRR === "function" ? signalRR(q, m) : null;
+  return rr === null || rr >= 1;
+};
 const signalText = (q, m) =>
   valid(q, m)
     ? entrySide(q)
@@ -328,15 +392,20 @@ function entryAction(q,m,levels,active){
   const d=q.dir,p=m.price;
   if(!levels||d*(p-levels.sl)<=0||d*(levels.tp-p)<=0)
     return '<strong class="entryInstruction">'+t("已越过保护位或目标，跳过本次入场。","Outside protective levels. Skip this entry.")+'</strong>';
+  const risk=d*(p-levels.sl),reward=d*(levels.tp-p),rr=risk>0?reward/risk:0;
+  const lowRR=rr<1;
   const dir=d>0?t("做多","long"):t("做空","short");
   const action=active?t("已有持仓，先管理当前订单，不重复开仓。","Manage the existing order before another entry."):
+    lowRR?t("当前盈亏比低于 1:1（"+num(rr,2)+":1），已错过好位置，建议跳过。","Reward:risk below 1:1 ("+num(rr,2)+":1). Missed ideal entry — consider skipping."):
     q.experimental?t("试验信号，仅供模拟观察。","Experimental signal. Paper only."):
     t("现在有"+dir+"机会，策略提示立即"+dir+"。","Confirmed "+dir+" opportunity. Enter only inside the zone.");
-  const split=q.mode==="split", risk=Math.abs(p-levels.sl);
+  const split=q.mode==="split";
   const first=risk<Math.abs(levels.tp-p)?p+d*risk:(p+levels.tp)/2;
-  return '<div class="entryCall" data-entry-end="'+q.end+'"><strong>'+action+'</strong>'+
+  return '<div class="entryCall'+(lowRR?' entryLowRR':'')+'" data-entry-end="'+q.end+'"><strong>'+action+'</strong>'+
     '<div class="entryQuotes">'+metric(t("现价","Last"),num(p))+metric(t("止损离场","Stop"),'<span class="down">'+num(levels.sl)+'</span>')+
-    metric(q.mode==="supertrend"?t("参考目标","Reference"):t("止盈离场","Target"),'<span class="up">'+num(levels.tp)+'</span>')+'</div>'+
+    metric(q.mode==="supertrend"?t("参考目标","Reference"):t("止盈离场","Target"),'<span class="up">'+num(levels.tp)+'</span>')+
+    metric(t("盈亏比","R:R"),'<span class="'+(lowRR?'down':'up')+'">'+num(rr,2)+' : 1</span>')+'</div>'+
+    (levels.capped?'<small class="cappedNote">'+t("目标已受近 20 根边界封顶，非策略原始止盈。","Target capped by recent 20-bar boundary.")+'</small>':"")+
     (split?'<small>'+t("先到 "+num(first)+" 减仓 "+prefs().closePct+"%，余仓再看目标。","Trim "+prefs().closePct+"% at "+num(first)+", then track the rest.")+'</small>':"")+
     (q.mode==="supertrend"?'<small>'+t("趋势翻转时退出，参考目标不代表固定止盈。","Exit on a trend flip. Target for reference only.")+'</small>':"")+
     '<small>'+t("离开下方区间或超过有效时间就跳过。","Skip outside the zone or after expiry.")+'</small></div>';
@@ -405,13 +474,26 @@ function watchHeadline(q,hit,quick,levels,active){
 }
 function otherEntries(m){
   const others=m.rows.filter(q=>q.id!==selected[sym]&&!q.experimental&&(valid(q,m)||quickRetest(m,q)));
-  if(!others.length)return "";
+  const prep=m.rows.filter(q=>q.id!==selected[sym]&&!q.experimental&&!valid(q,m)&&!quickRetest(m,q)&&entryApproach(q,m));
+  const missed=m.rows.filter(q=>q.id!==selected[sym]&&!q.experimental&&!valid(q,m)&&missedInfo(q,m));
+  if(!others.length&&!prep.length&&!missed.length)return "";
   const stats=periodStats(m,7);
-  return '<div class="otherLive"><b>'+t("其他可入场策略","Other entries")+' · '+others.length+'</b>'+others.map(q=>{
+  const liveHtml=others.length?'<div class="otherLive"><b>'+t("其他可入场策略","Other entries")+' · '+others.length+'</b>'+others.map(q=>{
     const s=stats?.[q.id],confirmed=valid(q,m);
+    const rr=confirmed?signalRR(q,m):null;
     const until=confirmed?time(entryDeadline(q))+t(" 前有效"," expiry"):t("盘中 · 每分钟复核","Intrabar · Check each minute");
-    return '<button data-do="rule" data-id="'+q.id+'"><strong class="'+tone(q.dir)+'">'+entrySide(q)+'</strong><span>'+name(q)+' · '+exitLabel(q)+'<small>'+strategyIntro(q)+'</small><small>'+t("原策略近 7 天胜率 ","Rule 7d win ")+(s?.n?num(100*s.w/s.n,1)+"% · "+s.n+t(" 笔"," trades")+(s.n<5?t(" · 样本少"," · Few trades"):""):t("暂无样本","No sample"))+' · '+until+'</small></span></button>';
-  }).join("")+'</div>';
+    return '<button data-do="rule" data-id="'+q.id+'"><strong class="'+tone(q.dir)+'">'+entrySide(q)+'</strong><span>'+name(q)+' · '+exitLabel(q)+(rr!=null?' · R:R '+num(rr,2)+':1':'')+'<small>'+strategyIntro(q)+'</small><small>'+t("原策略近 7 天胜率 ","Rule 7d win ")+(s?.n?num(100*s.w/s.n,1)+"% · "+s.n+t(" 笔"," trades")+(s.n<5?t(" · 样本少"," · Few trades"):""):t("暂无样本","No sample"))+' · '+until+'</small></span></button>';
+  }).join("")+'</div>':"";
+  const prepHtml=prep.length?'<div class="otherLive otherPrep"><b>'+t("提前准备 · 接近触发","Preparing · Approaching")+' · '+prep.length+'</b>'+prep.slice(0,4).map(q=>{
+    const a=entryApproach(q,m);
+    const dirLabel=q.dir>0?t("准备做多","Prep long"):t("准备做空","Prep short");
+    return '<button class="prepItem" data-do="rule" data-id="'+q.id+'"><strong class="prepBadge '+tone(q.dir)+'">'+dirLabel+' '+a.stage+'%</strong><span>'+name(q)+' · '+q.tf+'<small>'+t("到达 "+num(a.level)+" 附近触发（还差 "+num(a.dist)+"）","Trigger near "+num(a.level)+" ("+num(a.dist)+" away)")+'</small><span class="miniProgress" aria-hidden="true"><i class="miniProgressFill" style="width:'+a.stage+'%"></i></span></span></button>';
+  }).join("")+'</div>':"";
+  const missedHtml=missed.length?'<div class="otherLive otherMissed"><b>'+t("已错过时机 · 即将消失","Missed · Fading out")+' · '+missed.length+'</b>'+missed.slice(0,4).map(q=>{
+    const info=missedInfo(q,m);
+    return '<button class="missedItem" style="opacity:'+info.opacity+'" data-do="rule" data-id="'+q.id+'"><strong class="missedBadge">'+t("错过时机","Missed")+'</strong><span>'+name(q)+' · '+q.tf+'<small>'+info.label+' · '+info.remainingSec+'s</small></span></button>';
+  }).join("")+'</div>':"";
+  return liveHtml+prepHtml+missedHtml;
 }
 function decision(m, active) {
   const q = m.rows.find((q) => q.id === selected[sym]) || m.rows[0],
@@ -1665,6 +1747,14 @@ window.addEventListener("resize", chart);
 function entryDistance(q,m,ready=false){
   const level=q.preview?.level??q.level;
   if(ready)return '<div class="route">'+detail(t("入场条件已满足","Entry ready"),num(m.price)+" USDT")+progressWidget(t("入场进度","Entry progress"),100,"entryLevel",[90])+'</div>';
+  const missed=typeof missedInfo==="function"&&missedInfo(q,m);
+  if(missed){
+    const pctLeft=Math.max(0,Math.round(100*(1-missed.age/180000)));
+    return '<div class="route missedBanner" style="opacity:'+missed.opacity+'">'+
+      detail(t("错过时机","Missed"),missed.label)+
+      progressWidget(t("信号消退倒计时","Signal fade-out"),pctLeft,"entryLevel")+
+      '<small>'+t("约 "+missed.remainingSec+" 秒后自动隐藏，等待下一次机会","Auto-hides in "+missed.remainingSec+"s · Wait for next setup")+'</small></div>';
+  }
   if(!(level>0))return "";
   const note=entryNote(q,m);
   if(q.signal||q.counterLevel!=null||q.noPattern||q.block||q.dir===0)
@@ -1673,11 +1763,16 @@ function entryDistance(q,m,ready=false){
   const near=dist<=level*.001;
   const pre=level-Math.sign(delta)*level*.001;
   const stage=q.preview?.ready&&near?95:near?90:Math.min(89,Math.max(0,Math.round(100-10000*dist/m.price)));
-  const status=near?t("已进预警区，尚未确认","Near level, not confirmed"):t("预警价 ","Alert at ")+num(pre);
+  const dirLabel=q.dir>0?t("做多","long"):q.dir<0?t("做空","short"):"";
+  const status=near
+    ?t("已进预警区"+(dirLabel?" · 准备"+dirLabel:""),"Near level"+(dirLabel?" · Prep "+dirLabel:""))
+    :stage>=75
+      ?t("接近触发价"+(dirLabel?" · 提前准备"+dirLabel:"")+"（到 "+num(level)+" 确认）","Approaching"+(dirLabel?" · Prepare "+dirLabel:"")+" (trigger "+num(level)+")")
+      :t("预警价 ","Alert at ")+num(pre);
   return '<div class="route">'+detail(t("距观察价","To watch level"),
     (delta>0?t("上方 ","Rise "):delta<0?t("下方 ","Fall "):"")+num(dist)+" USDT")+
-    progressWidget(t("入场进度","Entry progress"),stage,"entryLevel",[90])+
-    '<b>'+status+'</b><small>'+t("90% 距观察价 ≤0.1% · 100% 才可入场","90% within 0.1% · 100% ready")+'</small>'+
+    progressWidget(t("入场进度","Entry progress"),stage,"entryLevel",[75,90])+
+    '<b>'+status+'</b><small>'+t("75% 提前准备 · 90% 距观察价 ≤0.1% · 100% 确认"+(dirLabel||"入场"),"75% prepare · 90% within 0.1% · 100% confirm"+(dirLabel?" "+dirLabel:""))+'</small>'+
     (q.preview?.ready?t("盘中还需两根分钟线站稳、价格与盈亏比合格。","Check two 1m closes, price and reward/risk."):note?.text||"")+'</div>';
 }
 // Only the live monitor reads the open candle. The engine confirms on completed bars.
@@ -1703,12 +1798,17 @@ function refreshEntry(q,m) {
   if(q.signal && bars.length>=21 && q.tp && q.mode!=="supertrend"){
     const edge=Math.max(...bars.slice(-21,-1).map(b=>d>0?b.h:-b.l));
     if(edge>d*q.entry && edge<d*q.tp && (d>0?live.h:-live.l)>=edge){
-      q.expired=true;
+      if(!q.expired){q.expired=true;q.expiredAt=Date.now();q.expiredReason="edge";}
       q.reachedEdge=d*edge;
     }
   }
-  if (q.signal && Math.max(live.h-q.entry,q.entry-live.l,Math.abs(m.price-q.entry))>=driftLimit(q))
-    q.expired=true;
+  if (q.signal && Math.max(live.h-q.entry,q.entry-live.l,Math.abs(m.price-q.entry))>=driftLimit(q)) {
+    if(!q.expired){q.expired=true;q.expiredAt=Date.now();q.expiredReason="drift";}
+  }
+  if (q.signal && !q.expired && typeof signalRR === "function") {
+    const rr=signalRR(q,m);
+    if(rr!==null && rr<1){q.expired=true;q.expiredAt=Date.now();q.expiredReason="rr";}
+  }
   if (!d) return;
   if (!pullback && !breakout) {
     if (!q.signal && live.l<=q.level && live.h>=q.level) q.touched=true;

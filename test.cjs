@@ -883,3 +883,48 @@ test("comparison includes both adaptive rows, rejects sparse winner and measures
  assert.match(html,/adaptive_fast/);assert.match(html,/adaptive_swing/);
  assert.match(html,/regular/);assert.doesNotMatch(html,/sparse/);assert.match(html,/1.0h/);
 });
+
+test("breakout short and confirmed signals are not crushed below 1R by 20-bar edge",()=>{
+ // Reproduces BTC short at 45368, SL 46158, 20-bar low 45233, real TP 44183 (1.5R)
+ const bars=Array.from({length:20},()=>({h:46000,l:45233,c:45368}));
+ const anchorBreakout={id:"turtle_donchian",entry:45368,sl:46158,tp:44183};
+ const bLevels=ctx.referenceLevels(bars,45368,45368,-1,anchorBreakout);
+ assert.equal(bLevels.capped,false);
+ assert.equal(bLevels.tp,44183);
+ assert.equal(bLevels.sl,46158);
+ assert.equal(bLevels.rr,1.5);
+ const anchorFixed={id:"mid_fixed15",entry:45368,sl:46158,tp:44183};
+ const fLevels=ctx.referenceLevels(bars,45368,45368,-1,anchorFixed);
+ assert.equal(fLevels.capped,false);
+ assert.equal(fLevels.tp,44183);
+ assert.ok(fLevels.rr>=1);
+});
+
+test("approach progress bar prepares before trigger and missed signals fade out",()=>{
+ let now=1000000;
+ const app=fs.readFileSync(__dirname+"/app.js","utf8");
+ const helpers=app.slice(app.indexOf("const MISSED_LINGER_MS"),app.indexOf("const signalText ="));
+ const ui={Date:{now:()=>now},t:x=>x,fresh:()=>true,current:()=>true,inWindow:()=>true,
+   entryDeadline:q=>q.end+600000,referenceLevels:ctx.referenceLevels,
+   styleFor:()=>"balanced",styleLevels:(_,v)=>v};
+ vm.runInNewContext(helpers+"\nthis.valid=valid;",ui);
+ // Approaching short: level 100, price 99.8 (0.2% away => 80% stage)
+ const prep=ui.entryApproach({id:"short_aligned",dir:-1,level:100,tf:"1h"},{price:99.8});
+ assert.ok(prep && prep.stage===80);
+ assert.match(prep.status,/提前准备做空/);
+ // Too far: level 100, price 99.5 (0.5% away => 50% stage => no alert)
+ assert.equal(ui.entryApproach({id:"short_aligned",dir:-1,level:100,tf:"1h"},{price:99.5}),null);
+ // Live signal with R:R < 1 must be rejected by valid()
+ const bars=Array.from({length:21},()=>({h:103,l:97,c:100}));
+ const lowRR={id:"mid_fixed15",tf:"1h",signal:true,dir:-1,entry:100,sl:102,tp:99.5,end:now-1000};
+ const m={price:100,ready:true,data:{"1h":{bars}}};
+ assert.equal(ui.valid(lowRR,m),false);
+ // Missed signal lingers with decaying opacity, then disappears after 3 minutes
+ const missed1=ui.missedInfo(lowRR,m);
+ assert.ok(missed1 && missed1.reason==="rr" && missed1.opacity>0.7);
+ now+=90000;
+ const missed2=ui.missedInfo(lowRR,m);
+ assert.ok(missed2 && missed2.opacity<missed1.opacity);
+ now+=100000;
+ assert.equal(ui.missedInfo(lowRR,m),null);
+});

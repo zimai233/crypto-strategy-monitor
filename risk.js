@@ -284,6 +284,7 @@ function steadyPlan(order, raw, sample, strategy) {
 }
 
 // Levels are anchored to the setup or market, never projected from a late fill.
+const BREAKOUT_RULES=new Set(["volume","turtle_donchian","breakout","swing_channel","inside","lab_drive"]);
 function referenceLevels(bars,price,entry,d,anchor){
   if(!(entry>0 && price>0 && bars?.length>=20 && [1,-1].includes(d))) return null;
   const atr=calcATR(bars);
@@ -294,11 +295,17 @@ function referenceLevels(bars,price,entry,d,anchor){
   const stop=anchor ? d*anchor.sl : Math.max(support,base-1.5*atr);
   const ceiling=edge(20,d);
   const target=anchor ? d*anchor.tp : base+Math.min(2*(base-stop),2*atr);
-  const capped=ceiling>base && ceiling<target && anchor?.mode!=="supertrend";
+  const riskDist=base-stop;
+  const breakout=BREAKOUT_RULES.has(anchor?.baseId||anchor?.id);
+  // Do not slash a confirmed breakout target (or crush a confirmed signal below 1R) using the 20-bar edge.
+  const canCap=!breakout && anchor?.mode!=="supertrend" && !(anchor?.id && riskDist>0 && (ceiling-base)<riskDist);
+  const capped=canCap && ceiling>base && ceiling<target;
   const goal=capped?ceiling:target;
   const sl=+(d*stop).toFixed(2), tp=+(d*goal).toFixed(2);
   if(!(sl>0 && tp>0 && [price,entry].every(p=>(p-sl)*d>0 && (tp-p)*d>0))) return null;
-  return {sl,tp,capped};
+  const liveRisk=d*(entry-sl), liveReward=d*(tp-entry);
+  const rr=liveRisk>0&&liveReward>0?+(liveReward/liveRisk).toFixed(2):0;
+  return {sl,tp,capped,rr};
 }
 
 // Style overlays affect manual planning only. Ranked signals stay unchanged.
